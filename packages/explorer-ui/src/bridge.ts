@@ -328,6 +328,7 @@ export class ExplorerBridge extends EventTarget {
 
     if (isBridgeNotification(message)) {
       if (message.method === 'explorer.language.changed') applyLanguage(message.params);
+      if (message.method === 'explorer.installation.restart.failed') window.dispatchEvent(new Event(message.method));
       runtimeEvent("native-bridge", "notification", "received", {method:message.method});
       for (const listener of this.#listeners) listener(message);
       this.dispatchEvent(new CustomEvent(message.method, { detail: message.params }));

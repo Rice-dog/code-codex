@@ -5,6 +5,7 @@
 use std::env;
 use std::ffi::OsString;
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::{ExitCode, Output};
 
@@ -42,6 +43,11 @@ fn main() -> ExitCode {
     gui_support::localization::set_session(gui_support::localization::locale());
     let purge = arguments.iter().any(|a| a.to_string_lossy().eq_ignore_ascii_case("-PurgeSettings"));
     let mut progress = gui_support::ProgressDialog::open_uninstall(TITLE, &version, root.as_os_str(), purge);
+    if env::var_os("CLE_UNINSTALL_MENU_RECEIPT").as_deref() == Some(std::ffi::OsStr::new("1")) {
+        let mut receipt = std::io::stdout().lock();
+        let _ = receipt.write_all(if progress.window_ready() { b"1" } else { b"0" });
+        let _ = receipt.flush();
+    }
     let result = match progress.wait_for_uninstall_confirmation() {
         Ok(Some(purge)) => {
             arguments.retain(|a| !["-keepsettings", "-purgesettings"].contains(&a.to_string_lossy().to_lowercase().as_str()));
@@ -123,6 +129,9 @@ fn staged_uninstaller_command(target: &std::path::Path, root: &std::path::Path, 
     // Moving just the executable leaves that directory handle inherited by the
     // wizard and worker, preventing deletion of the otherwise empty root.
     command.current_dir(directory).args(arguments).env("CLE_UNINSTALL_STAGED", "1");
+    if env::var_os("CLE_UNINSTALL_MENU_RECEIPT").as_deref() == Some(std::ffi::OsStr::new("1")) {
+        command.stdout(std::process::Stdio::inherit());
+    }
     if !arguments.iter().any(|a| a.to_string_lossy().eq_ignore_ascii_case("-InstallRoot")) {
         command.arg("-InstallRoot").arg(root);
     }

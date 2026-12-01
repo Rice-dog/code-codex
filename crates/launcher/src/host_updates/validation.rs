@@ -191,6 +191,13 @@ pub(crate) async fn run(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
     } else {
         "The production header policy failed the official-routing or API-isolation fixture. Review the relay before switching accounts."
     }));
+    let relay_payload = crate::accounts::check_relay_payload_contract();
+    checks.push(check("regression.account-relay-payload", if relay_payload {"passed"} else {"issue"},
+        "local-synthetic-contract", if relay_payload {
+            "Production HTTP admission accepts the larger official request budget, rejects its boundary plus one byte, and leaves the API budget smaller. The official client WebSocket uses the matching frame and message limit. Real delivery is validated separately."
+        } else {
+            "Official HTTP/WebSocket and API request admission budgets no longer match the compatibility contract."
+        }));
     let native_overrides = crate::accounts::startup_backend::native_server_overrides();
     let saved_selection = crate::accounts::check_saved_selection_contract();
     checks.push(check("regression.account-saved-selection", if saved_selection {"passed"} else {"issue"}, "local-synthetic-contract",
@@ -202,6 +209,13 @@ pub(crate) async fn run(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
     } else {
         "The native startup fixture found an unexpected process-wide configuration override. Verify the official send path before enabling account routing."
     }));
+    let primary_store = crate::accounts::startup_backend::primary_store_contract_ok();
+    checks.push(check("regression.native-local-executor-auth", if primary_store {"passed"} else {"issue"},
+        "local-synthetic-contract", if primary_store {
+            "The native chat and local executor share the verified primary store selection. An explicit CLI store keeps precedence. No real registration was attempted."
+        } else {
+            "The native chat and local executor do not consistently use the verified primary store selection."
+        }));
     let manifest = tokio::task::spawn_blocking(crate::accounts::host::discover_modules).await;
     match manifest {
         Ok(Ok(manifest)) if manifest["version"]==report["version"] => {

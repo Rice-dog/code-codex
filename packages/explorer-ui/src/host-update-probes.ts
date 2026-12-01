@@ -230,11 +230,15 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  });
  const calls:string[]=[],feedback:string[]=[];
  const version=__CODE_CODEX_VERSION__,next=version.replace(/\d+$/,n=>String(Number(n)+1));
+ let startupRelease: (()=>void) | undefined;
+ let pauseStartup = false;
  const bridge={available:true,request:async(method:string,params:{latestVersion?:string})=>{
   calls.push(method);
   if(method==='explorer.update.install'){assert(params.latestVersion===next);return {latestVersion:next,launched:true,windowReady:false};}
-  const startup=method==='explorer.update.startup',latestVersion=startup?version:next;
-  return {currentVersion:version,latestVersion,status:startup?'upToDate':'updateAvailable',tagName:`v${latestVersion}`,releaseUrl:`https://github.com/Rice-dog/code-codex/releases/tag/v${latestVersion}`};
+  const startup=method==='explorer.update.startup';
+  if(startup&&pauseStartup)await new Promise<void>(resolve=>{startupRelease=resolve;});
+  const latest=startup&&!pauseStartup,latestVersion=latest?version:next;
+  return {currentVersion:version,latestVersion,status:latest?'upToDate':'updateAvailable',tagName:`v${latestVersion}`,releaseUrl:`https://github.com/Rice-dog/code-codex/releases/tag/v${latestVersion}`};
  }};
  const noop=()=>{},updatePopover=document.createElement('div');
  const host={bridge,connected:true,state:'ready',versionFeedback:{cancel:noop,show:(kind:string)=>feedback.push(kind)},
@@ -251,6 +255,14 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
   await controller.checkForUpdates();
   assert(calls.at(-1)==='explorer.update.check'&&!updatePopover.hidden&&controller.updateCandidate?.latestVersion===next);
   controller.closeUpdateDialog(false);assert(updatePopover.hidden);
+  const joined=new UpdatesController(host,noop),at=calls.length;
+  pauseStartup=true;
+  const startup=joined.checkStartupVersion(),manual=joined.checkForUpdates();
+  startupRelease?.();
+  await Promise.all([startup,manual]);
+  pauseStartup=false;
+  assert(calls.slice(at).join()==='explorer.update.startup'&&joined.updateDialogOpen);
+  joined.closeUpdateDialog(false);
  });
  await regression('regression.tree-version-install','Production installer entry: selected version delivery and separate process-launch and visible-window outcomes.',async()=>{
   await controller.checkForUpdates();

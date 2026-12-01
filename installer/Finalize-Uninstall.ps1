@@ -81,12 +81,12 @@ $script:RemovalUiText = @'
   "cancel primary-account authorization": "取消主账号授权",
   "primary-account authorization cancelled.": "已取消主账号授权。",
   "primary account changed to {email}.": "主账号已切换为 {email}。",
-  "switch to the selected signed-in account inside codex. the current primary will be preserved as a child account. finish all tasks first. no browser login is opened.": "在 Codex 内切换到所选已登录账号，原主账号保留为子账号。请先结束所有任务，无需跳转网页。",
+  "the current primary will be kept as a child account. finish all tasks first. if prompted to restart, reopen code-codex within two minutes to finish switching.": "原主账号将保留为子账号。请先结束所有任务。如果需要重启，请在两分钟内重新打开 Code-Codex 完成切换。",
   "{seconds}s": "{seconds} 秒",
   "confirming the official account identity…": "正在确认官方账号身份…",
   "checking that all conversations are idle…": "正在检查所有对话是否空闲…",
   "switching the primary account inside codex…": "正在 Codex 内切换主账号…",
-  "preparing the primary-account change…": "正在准备切换主账号…",
+  "preparing the primary account change. if preparation has finished, restart code-codex within two minutes.": "正在准备切换主账号。准备完成后请在两分钟内重启 Code-Codex。",
   "restoring the official execution connection…": "正在恢复官方执行连接…",
   "verifying the selected account…": "正在核验所选账号…",
   "change primary account": "切换主账号",
@@ -221,9 +221,13 @@ $script:RemovalUiText = @'
   "preview market": "插件市场",
   "open github repository": "打开 GitHub 仓库",
   "restart code-codex": "重启 Code-Codex",
+  "preparing restart…": "正在准备重启…",
+  "restarting code-codex…": "正在重启 Code-Codex…",
+  "checking for a download…": "正在检查可下载版本…",
   "runtime information": "运行信息",
   "show file tree": "显示文件树",
   "uninstall code-codex…": "卸载 Code-Codex…",
+  "opening uninstall wizard…": "正在打开卸载向导…",
   "check for updates…": "检查更新…",
   "beta": "测试",
   "ascii tiles background": "字符玻璃砖",
@@ -2480,6 +2484,18 @@ try {
     Set-UninstallProgress $progressDialog 56 "Waiting for uninstaller" "Allowing the previous removal step to close."
     Wait-ForProcessExit $ParentPid "The uninstall script" $progressDialog
     Wait-ForProcessExit $LauncherPid "The installed uninstaller" $progressDialog
+
+    # The official profile is not part of the installation root. Ask the
+    # installed core to remove only its exact managed setting before removal.
+    $installedCore = Get-ExistingItem (Join-Path $InstallFullPath 'CodeCodex.exe')
+    if ($installedCore -and -not $installedCore.PSIsContainer -and -not (Test-ReparsePoint $installedCore)) {
+        try {
+            & $installedCore.FullName restore-native-unload-config | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "The managed native account setting was not restored (exit $LASTEXITCODE)." }
+        } catch {
+            [Console]::Error.WriteLine('Code-Codex native account setting cleanup: '+$_.Exception.Message)
+        }
+    }
 
     if (-not [string]::IsNullOrWhiteSpace($MsiProductCode)) {
         Set-UninstallProgress $progressDialog 60 "Starting Windows Installer" "Checking the registered Code-Codex package."

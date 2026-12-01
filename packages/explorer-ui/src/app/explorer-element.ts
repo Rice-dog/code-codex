@@ -1306,8 +1306,9 @@ export class CodeCodexElement extends HTMLElement {
         else
             this.#previewMarketCloseButton.focus();
     }
-    checkForUpdates(): void {
-        void this.#updatesSettings.checkForUpdates();
+    async checkForUpdates(): Promise<boolean> {
+        await this.#updatesSettings.checkForUpdates();
+        return this.#updatesSettings.updateDialogOpen;
     }
     openInstallationFolder(): void {
         if (!this.#workspaceSession.bridge?.available) {

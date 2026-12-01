@@ -747,6 +747,9 @@ try {
         $start.UseShellExecute = $false
         $start.CreateNoWindow = $true
         $start.EnvironmentVariables['CODEX_CLI_PATH'] = $env:CLE_STARTUP_WRAPPER
+        if ([string]::IsNullOrWhiteSpace($start.EnvironmentVariables['CODEX_TPP_LOCAL_EXECUTOR_CLI_PATH'])) {
+            $start.EnvironmentVariables['CODEX_TPP_LOCAL_EXECUTOR_CLI_PATH'] = $env:CLE_STARTUP_WRAPPER
+        }
         $start.EnvironmentVariables['CODE_CODEX_STARTUP_BACKEND'] = $env:CLE_STARTUP_CONFIG
         $aliasProcess = [Diagnostics.Process]::Start($start)
         $activation = New-Object CodexLiveExplorerPackageGuard.ActivationResult

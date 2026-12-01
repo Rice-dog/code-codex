@@ -42,10 +42,14 @@ async checkStartupVersion(): Promise<void> {
   constructor(private readonly host: UpdatesControllerPorts,private readonly event=runtimeEvent) { }
   startupUpdateStarted=false;
   updateCheckOperation=0;
+  #checkTask: Promise<void> | undefined;
+  #manualCheckRequested = false;
   cancelUpdateCheck(): void {
     if(this.updateCheckPending) this.startupUpdateStarted=false;
     this.host.versionFeedback.cancel();
     this.updateCheckOperation+=1;
+    this.#checkTask=undefined;
+    this.#manualCheckRequested=false;
     this.updateCheckPending=false;
     this.updateInstallPending=false;
     this.updateCandidate=undefined;
@@ -58,8 +62,17 @@ async checkStartupVersion(): Promise<void> {
   }
   async checkForUpdates(automatic=false): Promise<void> {
     const versionVisible=this.host.state==="ready"||this.host.state==="empty"||this.host.state==="no-project";
-    if((!automatic&&!versionVisible)||this.updateCheckPending) return;
+    if(!automatic&&!versionVisible) return;
+    if(!automatic)this.#manualCheckRequested=true;
+    if(this.#checkTask)return this.#checkTask;
+    const task=this.#runUpdateCheck(automatic);
+    this.#checkTask=task;
+    try{await task;}finally{
+      if(this.#checkTask===task){this.#checkTask=undefined;this.#manualCheckRequested=false;}
+    }
+  }
 
+  async #runUpdateCheck(automatic:boolean): Promise<void> {
     const bridge=this.host.bridge;
     if(!bridge?.available) {
       this.updateCheckPresentation="error";
@@ -88,14 +101,14 @@ async checkStartupVersion(): Promise<void> {
       if(result.status==="updateAvailable") {
         this.updateCheckSummary=`Code-Codex v${result.latestVersion} is available. You are using v${result.currentVersion}.`;
         this.updateCandidate=result;
-        if(automatic) this.host.versionFeedback.show("update",result.latestVersion);
+        if(!this.#manualCheckRequested) this.host.versionFeedback.show("update",result.latestVersion);
         else { this.host.hideActionNotice(); this.openUpdateDialog(result); }
       } else if(result.status==="ahead") {
         this.updateCheckSummary=`This build (v${result.currentVersion}) is newer than GitHub’s latest published release (v${result.latestVersion}).`;
-        if(!automatic) this.host.showActionNotice(this.updateCheckSummary);
+        if(this.#manualCheckRequested) this.host.showActionNotice(this.updateCheckSummary);
       } else {
         this.updateCheckSummary=`Code-Codex v${result.currentVersion} is up to date.`;
-        if(automatic) this.host.versionFeedback.show("latest");
+        if(!this.#manualCheckRequested) this.host.versionFeedback.show("latest");
         else this.host.showActionNotice(this.updateCheckSummary);
       }
     } catch(error) {
@@ -105,7 +118,7 @@ async checkStartupVersion(): Promise<void> {
       this.updateCheckPresentation="error";
       this.updateCheckSummary=updateCheckError(error);
       this.event("renderer","version check","failed",{ automatic,code: errorCode(error),...runtimeErrorDetails(error) });
-      if(automatic) this.host.versionFeedback.show("error");
+      if(!this.#manualCheckRequested) this.host.versionFeedback.show("error");
       else this.host.showActionNotice(this.updateCheckSummary,"error");
     } finally {
       if(operation===this.updateCheckOperation) {

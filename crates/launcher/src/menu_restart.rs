@@ -13,8 +13,8 @@ fn launcher(root:&Path)->Result<PathBuf,String>{
 #[cfg(windows)] fn installation()->Result<crate::discovery::CodexInstallation,String>{
  crate::discovery::discover_codex(None,None,crate::discovery::ChannelPreference::Stable).map_err(|e|e.to_string())
 }
-pub(crate) async fn schedule(port:u16,root:PathBuf,current:impl Fn()->bool)->Result<(),String>{
- #[cfg(not(windows))]{let _=(port,root,current);Err("Restart is unavailable on this platform.".into())}
+pub(crate) async fn schedule(port:u16,root:PathBuf,current:impl Fn()->bool,on_failure:impl FnOnce()+Send+'static)->Result<(),String>{
+ #[cfg(not(windows))]{let _=(port,root,current,on_failure);Err("Restart is unavailable on this platform.".into())}
  #[cfg(windows)]{
  if PENDING.swap(true,Ordering::AcqRel){return Err("A Code-Codex restart is already pending.".into());}
  let result=async{
@@ -26,7 +26,17 @@ pub(crate) async fn schedule(port:u16,root:PathBuf,current:impl Fn()->bool)->Res
   let started=std::time::SystemTime::now();
   let pid=crate::activation_lifetime::broker(&exe,&args).await.map_err(|e|e.to_string())?;
   let handle=crate::process_guard::retain_native_identity(pid,started,&exe,None).map_err(|e|e.to_string())?;
-  tokio::spawn(async move{loop{match crate::process_guard::process_handle_exit_code(&handle){Ok(None)=>tokio::time::sleep(Duration::from_millis(500)).await,Ok(Some(_))=>{PENDING.store(false,Ordering::Release);break;},Err(_)=>break,}}});
+  tokio::spawn(async move {
+    let failed = loop {
+      match crate::process_guard::process_handle_exit_code(&handle) {
+        Ok(None) => tokio::time::sleep(Duration::from_millis(500)).await,
+        Ok(Some(code)) => break code != 0,
+        Err(_) => break true,
+      }
+    };
+    PENDING.store(false,Ordering::Release);
+    if failed { on_failure(); }
+  });
   crate::runtime_log::record("launcher","menu restart","scheduled",serde_json::json!({"code":"CC-MENU-RESTART-001","workerPid":pid,"targetPid":target.pid(),"force":false}));Ok(())
  }.await;
  if result.is_err(){PENDING.store(false,Ordering::Release);}result

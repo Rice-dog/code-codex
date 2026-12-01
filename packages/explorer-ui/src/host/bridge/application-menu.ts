@@ -11,5 +11,8 @@ export function connectApplicationMenu(request: Request): void { ownRequestSlot(
 export function requestApplicationMenu<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
   if (!methods.has(method)) return Promise.reject(new Error('Unsupported application menu capability.'));
   if (!connection.request) return Promise.reject(new Error('Code-Codex is disconnected.'));
-  return connection.request<T>(method, params, method === 'explorer.official.update.prepare' ? 45_000 : undefined);
+  const timeout = method === 'explorer.official.update.prepare' ? 45_000
+    : method === 'explorer.installation.restart' || method === 'explorer.installation.uninstall' ? 25_000
+    : undefined;
+  return connection.request<T>(method, params, timeout);
 }

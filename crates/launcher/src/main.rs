@@ -92,6 +92,9 @@ enum LogFormat {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Restore only Code-Codex's marked official thread-retention setting.
+    #[command(hide = true)]
+    RestoreNativeUnloadConfig,
     /// Read-only local official-package change ledger and per-user observation task.
     HostUpdates {
         #[arg(long)] force: bool,
@@ -343,6 +346,12 @@ async fn application_main() -> ExitCode {
             }
         };
     }
+    if matches!(&cli.command, Some(Commands::RestoreNativeUnloadConfig)) {
+        return match accounts::native_unload_config::reconcile(false) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(error) => { eprintln!("{}: {}", error.code, error.message); ExitCode::from(25) }
+        };
+    }
     // Small JSON/text protocol: no GUI diagnostics or CDP discovery in this worker.
     if let Some(Commands::StartupRecoveryWindow { pid, created_ms, image, close, after_official_update }) = &cli.command {
         return startup_conflict::window_operation(*pid, *created_ms, image, *close, *after_official_update);
@@ -357,6 +366,7 @@ async fn application_main() -> ExitCode {
         .unwrap_or_else(|| Commands::Run(default_run_args()));
     let mode = match &command {
         Commands::HostUpdates {..} => "host-updates",
+        Commands::RestoreNativeUnloadConfig => "restore-native-unload-config",
         Commands::MenuRestart {..} => "menu-restart",
         Commands::OfficialUpdateFollow {..} => "official-update-follow",
         Commands::Run(_) => "run",
@@ -376,6 +386,7 @@ async fn application_main() -> ExitCode {
     process_preflight::observe_origin(mode);
     let result = match command {
         Commands::HostUpdates {..} => unreachable!("handled before initialization"),
+        Commands::RestoreNativeUnloadConfig => unreachable!("handled before initialization"),
         Commands::MenuRestart {port,pid,created_ms} => menu_restart::run(port,pid,created_ms).await.map_err(AppError::StartupConflict),
         Commands::OfficialUpdateFollow {port,pid,created_ms,from_version,image,ready} => official_update::follow(port,pid,created_ms,from_version,image,ready).await.map_err(AppError::StartupConflict),
         Commands::Run(args) => run(args).await,

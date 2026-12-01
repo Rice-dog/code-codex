@@ -3,6 +3,7 @@ mod credential_worker;
 mod operations;
 mod model_catalog;
 pub(crate) mod host;
+pub(crate) use primary::apply_primary_restart;
 mod api;
 mod routing;
 mod environment;
@@ -31,10 +32,12 @@ mod relay;
 mod relay_diagnostics;
 
 pub(crate) fn check_relay_header_contract() -> bool { relay::check_relay_header_contract() }
+pub(crate) fn check_relay_payload_contract() -> bool { relay::check_relay_payload_contract() }
 mod context_handoff;
 mod context_recovery;
 mod official_context;
 mod native_route;
+pub(crate) mod native_unload_config;
 pub(crate) mod startup;
 pub(crate) mod startup_backend;
 mod draft;

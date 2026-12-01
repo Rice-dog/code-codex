@@ -2604,12 +2604,12 @@
         "name": "Multi-account Tasks",
         "category": "developer-tools",
         "api": 1,
-        "version": "1.0.129",
-        "releaseTag": "plugin-assets-2026-11-21",
-        "asset": "CodeCodex-plugin-multi-account-1.0.129.js",
-        "relativePath": "CodeCodex-plugin-multi-account-1.0.129.js",
-        "size": 232124,
-        "sha256": "01904dcb26e918a51c1b6c4391a86b1996de8629c1fe02b9493b06ad526ba8e9",
+        "version": "1.0.131",
+        "releaseTag": "v0.6.75",
+        "asset": "CodeCodex-plugin-multi-account-1.0.131.js",
+        "relativePath": "CodeCodex-plugin-multi-account-1.0.131.js",
+        "size": 233044,
+        "sha256": "248e9992f7cbd9bf15bb0b678b73bf57653fcf2b6660324b47be602b4a1857f9",
         "resources": [],
         "capabilities": [
           "developer-tools"
@@ -2641,7 +2641,7 @@
         "src/features/accounts/contracts.ts": "44502dbbb7cc1d13eaa792a2a44e54b57bc25d7d3d4174b02710cf281fb5d5d2",
         "src/components/menu-check.ts": "e5c7298d8edb995affb67c0fbcd791d6ac50b8b0fe82e358393f5bc2ce8db0fa",
         "src/adapters/codex-26.715.ts": "122c18724731fec798776d6d6e0c54822306ac0be302f030601a14770a0c59e2",
-        "src/features/accounts/composer-selector.ts": "d6437a1b3287d4a9c14ad28e6ba90d2ee92247dc6d533a6fe0fe5cf3f8da2298",
+        "src/features/accounts/composer-selector.ts": "11d29632d91b7715344043a5f1d9e156289d00af6371e6b80fbfbec34e83d130",
         "src/features/accounts/read-lane.ts": "57322ea0e09f9df108122fcae489bed2c0a860658c7ebb867703c3ea51811792",
         "../../resources/account-host-capabilities.js": "387bb499ee7274d413b9262cf274ce70d6cd62f4588b30e10943452e1b41ef33",
         "src/features/accounts/rpc-observation.ts": "82380bfcbe4fc067e2a2ea1325bafafddffe62e323b9f7094b5c6a9cee29f38d",
@@ -2660,7 +2660,7 @@
         "src/features/accounts/native-adapter.ts": "fba13ced947bcb26c59cbe33f2ea737dd05a6336adeff1eabbbb309d79467857",
         "src/components/application-dialog.ts": "7b676b096d0d2d97453e54585ac659a9abee2baa4f7e94a5a1bda516b02798d2",
         "src/features/accounts/primary-status.ts": "39c06270755d6fc7355982133005ee90dfcf49933de937fd7e79294565fd52f8",
-        "src/multi-account-runtime.ts": "d331dc03f445f909e7bca09b551f909c0f1e40e69eb52675151c668fe589ef6d",
+        "src/multi-account-runtime.ts": "7e01a5633fd99319e03b32d42478e76964583cf18cba6c0eefe2e18980143560",
         "scripts/utility-packages.mjs": "5486dceccd9e1e03e48101873e4fd3b583a4a4b3185342c3e906b83d2c9e5a3e",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "c64514125021558b1186b9a2beaaf378da6415e9ecbc25c26b825e1505cf39f0",
@@ -2671,7 +2671,7 @@
       },
       "inputFormat": "lf-v1",
       "buildMetadata": {
-        "definition": "d373715761b38393bc62d2a15a421823ec5c4307f52b6de4a17f08b8716d8415",
+        "definition": "93892deb9ff2f9a335f53ceda1fbcb74c3958997ccd41086ac218cf3d6c6cf22",
         "compiler": "0.25.12"
       },
       "artifactRoot": "releases/plugins/developer-tools/multi-account"
@@ -2907,13 +2907,6 @@
       "sha256": "1218a54d73b000953491755439e445d0eb726ae327c4a877ee673917854c3287"
     },
     {
-      "id": "multi-account",
-      "tag": "plugin-assets-2026-11-21",
-      "name": "CodeCodex-plugin-multi-account-1.0.129.js",
-      "size": 232124,
-      "sha256": "01904dcb26e918a51c1b6c4391a86b1996de8629c1fe02b9493b06ad526ba8e9"
-    },
-    {
       "id": "codex-startup-transition",
       "tag": "plugin-assets-2026-11-22",
       "name": "CodeCodex-plugin-codex-startup-transition-1.1.34.js",
@@ -2926,6 +2919,13 @@
       "name": "CodeCodex-background-liquid-ascii-1.0.2.js",
       "size": 42876,
       "sha256": "513a73d1f23874480f90e6f60c838cd957ed919453e4dd90ce2ad2787b5f1343"
+    },
+    {
+      "id": "multi-account",
+      "tag": "v0.6.75",
+      "name": "CodeCodex-plugin-multi-account-1.0.131.js",
+      "size": 233044,
+      "sha256": "248e9992f7cbd9bf15bb0b678b73bf57653fcf2b6660324b47be602b4a1857f9"
     }
   ]
 }

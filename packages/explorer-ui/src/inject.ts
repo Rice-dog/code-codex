@@ -557,7 +557,7 @@ const applicationMenuActions = {
   hostUpdateStatus: () => requestApplicationMenu<{latest?:{type?:string;counts?:{pluginDependency?:number;needsReview?:number}};scan?:{status?:string};analysis?:{status?:string;message?:string;manualRetryRequired?:boolean}}>('explorer.host.updates.status'),
   openHostUpdates: () => requestApplicationMenu<{opened:boolean}>('explorer.host.updates.open'),
   restartCodeCodex: () => requestApplicationMenu<{ scheduled: boolean }>('explorer.installation.restart'),
-  openUninstaller: () => requestApplicationMenu<{ opened: boolean }>('explorer.installation.uninstall'),
+  openUninstaller: () => requestApplicationMenu<{ opened: boolean; windowReady?: boolean }>('explorer.installation.uninstall'),
   openRuntimeInformation: () => { void openRuntimeInformation(); },
   openInstallationFolder: () => {
     const explorer = document.querySelector<CodeCodexElement>(EXPLORER_TAG) ?? revealExplorer();
@@ -585,13 +585,11 @@ const applicationMenuActions = {
       });
     }
   },
-  checkForUpdates: () => {
+  checkForUpdates: async () => {
     const explorer = revealExplorer();
-    if (explorer?.isConnected && isHomeWorkspaceView()) {
-      requestAnimationFrame(() => {
-        if (explorer.isConnected && isHomeWorkspaceView()) explorer.checkForUpdates();
-      });
-    }
+    if (!explorer?.isConnected || !isHomeWorkspaceView()) return false;
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    return explorer.isConnected && isHomeWorkspaceView() ? explorer.checkForUpdates() : false;
   },
 };
 
