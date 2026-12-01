@@ -3269,6 +3269,7 @@ export class CodeCodexElement extends HTMLElement {
         requestAnimationFrame(()=>{if(intent!==this.#shortcutIntent||!this.#previewMarketOpen||!card.isConnected||card.hidden||this.#previewMarketList.dataset.previewMarketCategory!==category)return;if(settings&&!settings.disabled){settings.click();}else{card.tabIndex=-1;card.focus({preventScroll:true});}});
     }
     #selectPreviewMarketCategory(category: PreviewMarketCategory, focus = true): void {
+        this.#backgroundPackageMarket?.closeHoverPreview();
         this.#previewMarketList.dataset.previewMarketCategory = category;
         for (const button of this.#previewMarketList.querySelectorAll<HTMLButtonElement>("button[data-preview-market-category]")) {
             const selected = button.dataset.previewMarketCategory === category;
@@ -3317,6 +3318,7 @@ export class CodeCodexElement extends HTMLElement {
         list.scrollTop = Math.max(0, Math.min(top, list.scrollHeight - list.clientHeight));
     }
     #closePreviewMarket(restoreFocus: boolean): void {
+        this.#backgroundPackageMarket?.closeHoverPreview();
         this.#shortcutIntent++;
         this.#customBackground?.close();
         this.#asciiTilesSettings.close();

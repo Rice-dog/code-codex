@@ -182,6 +182,7 @@ impl BridgeHandler for NativeBridge {
                 "explorer.plugins.status" => crate::plugin_store::status(),
                 "explorer.plugins.install"
                 | "explorer.plugins.cancel"
+                | "explorer.plugins.preview"
                 | "explorer.plugins.load" => {
                     let id = request
                         .params
@@ -191,6 +192,7 @@ impl BridgeHandler for NativeBridge {
                     match method.as_str() {
                         "explorer.plugins.install" => crate::plugin_store::install(id).await,
                         "explorer.plugins.cancel" => crate::plugin_store::cancel(id),
+                        "explorer.plugins.preview" => crate::plugin_store::hover_preview(id),
                         _ => crate::plugin_store::sources(id)
                             .map(|source| json!({"id":id,"verifiedSource":source})),
                     }

@@ -3,7 +3,7 @@ import {AccountUsageStore,quotaRemaining} from './features/accounts/quota';
 import {quotaElement,updateQuota} from './features/accounts/quota-view';
 import {AccountContinuationCycle,apiContinuationSettings,continueAfterQuota,isQuotaExhausted} from './features/accounts/auto-continue';
 // Separate, on-demand read-only entry. Never imported by the switch/send path.
-import {qualifyHostModules,managerRole,dispatcherRole,rpcManagerService} from '../../../resources/account-host-capabilities.js';
+import {qualifyHostModules,managerRole,dispatcherRole,rpcManagerService,loadHostResetClient} from '../../../resources/account-host-capabilities.js';
 import {codex26715Adapter,activePageElements,MAIN_SURFACE_SELECTOR} from './adapters/codex-26.715';
 import {nativeFiberChain,pickerOf} from './features/accounts/native-model-menu';
 import {capabilities as nativeQuotaCapabilities,composerQuotaSubscriptions} from './features/accounts/native-composer-quota';
@@ -96,6 +96,13 @@ export function inspectMarketScroll(root:Document):Pick<Check,'status'|'detail'>
  if(!lists.length)return {status:'manual',detail:'Open Plugin Market to inspect its native scroll container; wheel, keyboard and scrollbar interaction need their separate scenario.'};
  const blocked=lists.some(e=>!['auto','scroll'].includes(getComputedStyle(e).overflowY));
  return {status:blocked?'issue':'passed',detail:blocked?'The mounted plugin list blocks native vertical scrolling.':'The mounted plugin list permits native vertical scrolling. This read-only check does not move it.'};
+}
+export function inspectBackgroundHoverPreview(root: Document): Pick<Check, 'status' | 'detail'> {
+ const markets = Array.from(root.querySelectorAll<HTMLElement>('[data-code-codex-owned="true"]'))
+   .map(host => host.shadowRoot?.querySelector<HTMLElement>('.preview-market-popover:not([hidden])')).filter(market => market != null);
+ if (!markets.length) return {status:'manual',detail:'Plugin Market is not open in the observed document.'};
+ const qualified = markets.length === 1 && markets[0]?.dataset.backgroundHoverPreview === 'ready';
+ return {status:qualified?'passed':'issue',detail:qualified?'The visible market has the scoped background hover preview attached. Playback and disposal are verified separately.':'The visible market has no unique scoped background hover preview.'};
 }
 export async function probeHostUpdate(manifest:any, options?:{version:string;background:string[]}):Promise<{checks:Check[];documentVersion:string|null}>{
  const checks:Check[]=[];
@@ -291,6 +298,13 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
   const role=['conversation-manager','dispatcher','rpc-manager-service'].includes(error?.capability)?error.capability:'unknown';
   add('host.interfaces',issue?'issue':'manual',issue?`The initialized role ${role} did not qualify (matches: ${Number.isInteger(error?.matches)?error.matches:'unknown'}).`:'Official module qualification could not complete in this document. Recheck after the native page is ready.');
  }
+ try{
+  if(!profile)throw Error('HOST_UPDATE_PROFILE_UNAVAILABLE');
+  await loadHostResetClient(profile.shared,load);
+  add('host.account-manual-reset','passed','The authenticated official manual redemption client qualified. No redemption was sent.');
+ }catch(error:any){
+  add('host.account-manual-reset',error?.stage==='role-selection'&&error.matches>1?'issue':'manual','The official manual redemption client could not be qualified from initialized modules. No redemption was sent.');
+ }
  await readiness;
  const mains=activePageElements(document,MAIN_SURFACE_SELECTOR);
  add('host.layout',mains.length===0?'manual':codex26715Adapter.qualifiesRenderer(document)?'passed':'issue',mains.length===0?'No native workspace is mounted; check an existing conversation and New Chat.':'Production workspace qualification checked active-page ownership, native rail and main surface.');
@@ -449,6 +463,8 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  add('host.ownership',!owner||owner.pending?'manual':retired?.has?.(owner.nativeBinding)?'issue':'passed',!owner||owner.pending?'Document ownership has not completed in this page. Recheck when the file tree is ready.':'The current document owner is committed and its binding is not retired. No handoff was requested.');
  const marketScroll=inspectMarketScroll(document);
  add('host.market-scroll',marketScroll.status,marketScroll.detail);
+ const marketHoverPreview=inspectBackgroundHoverPreview(document);
+ add('host.background-hover-preview',marketHoverPreview.status,marketHoverPreview.detail);
  if(options){
   checks.push(...runBackgroundChecks(new Set(options.background),explorer));
   checks.push(...inspectCachedAccountCards(),...checkAccountRoutingContract());

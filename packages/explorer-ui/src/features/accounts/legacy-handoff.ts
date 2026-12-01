@@ -81,11 +81,14 @@ export async function retireLegacyAccountAdapter(recovery?:AccountRequest,curren
      handoff=await port.beginAccountHandoff();uninitialized();handoff.seal?.();handoff.release();retired.add(port);released=true;
      event('retired-uninitialized',{reason:'unsupported-account-profile',errorCode:'ACCOUNT_HOST_UNSUPPORTED',accountFeatureUnavailable:accountUnavailable,accountStateLoaded:false,nativeLeaseReleased:false,previousEndpointRetired:true});
     }else{
-    if(!(error&&typeof error==='object'&&'code' in error&&error.code==='TIMEOUT')||!recovery)throw error;
-    // A replacement can recover a dead endpoint only by acquiring the native
-    // exclusive lease. A live holder rejects this path; never steal or kill it.
-    stage='replacement-exclusive-check';info=await idle(recovery,await recovery<AccountsInfo>({action:'info'}));
-    released=true;retired.add(port);port.retireAfterExclusiveProbe?.();event('recovered',{reason:'previous-transport-timeout',exclusiveLeaseVerified:true,activeTasks:0});
+     const code=(error as {code?:unknown})?.code;
+     const previousReleased=code==='ACCOUNT_RUNTIME_RETIRED'&&error instanceof Error&&error.message.includes('stage=post-release-observation;');
+     if((code!=='TIMEOUT'&&!previousReleased)||!recovery)throw error;
+     // A live owner still rejects the replacement's exclusive lease probe.
+     stage='replacement-exclusive-check';info=await idle(recovery,await recovery<AccountsInfo>({action:'info'}));
+     if(!current())throw Object.assign(Error('ACCOUNT_HANDOFF_YIELDED: A newer activation cancelled this handoff.'),{code:'ACCOUNT_HANDOFF_YIELDED'});
+     released=true;retired.add(port);port.retireAfterExclusiveProbe?.();retireDocumentBinding(port.runtimeIdentity);
+     event('recovered',{reason:previousReleased?'previous-lease-already-released':'previous-transport-timeout',exclusiveLeaseVerified:true,activeTasks:0});
     }
    }
    if(!released){

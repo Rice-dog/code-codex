@@ -20,6 +20,31 @@ const MAX_PACKAGE: usize = 32 * 1024 * 1024;
 const MAX_RESOURCES: usize = 32;
 const RESOURCE_CHUNK: usize = 1024 * 1024;
 const CATEGORIES: [&str; 3] = ["appearance", "file-preview", "developer-tools"];
+
+/// Built-in market clips have a fixed allowlist and never resolve a caller path.
+pub fn hover_preview(id: &str) -> Result<Value, BridgeError> {
+    macro_rules! clip {
+        ($name:literal) => { include_bytes!(concat!("../../../resources/market-previews/", $name, ".webm")).as_slice() };
+    }
+    let bytes = match id {
+        "ascii-tiles" => clip!("ascii-tiles"),
+        "aurora-ionosphere" => clip!("aurora-ionosphere"),
+        "black-hole" => clip!("black-hole"),
+        "blinking-squares" => clip!("blinking-squares"),
+        "cloud-train" => clip!("cloud-train"),
+        "glow-horizon" => clip!("glow-horizon"),
+        "heavenly-cloud" => clip!("heavenly-cloud"),
+        "liquid-ascii" => clip!("liquid-ascii"),
+        "milky-way" => clip!("milky-way"),
+        "mountain" => clip!("mountain"),
+        "particle-image" => clip!("particle-image"),
+        "pixel-sculpt" => clip!("pixel-sculpt"),
+        "shallow-ocean" => clip!("shallow-ocean"),
+        "spectral-drape" => clip!("spectral-drape"),
+        _ => return Err(BridgeError::new("PLUGIN_PREVIEW_ID", "This plugin has no background preview.")),
+    };
+    Ok(json!({"data": base64::engine::general_purpose::STANDARD.encode(bytes)}))
+}
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Resource {

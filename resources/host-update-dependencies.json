@@ -1,7 +1,32 @@
 {
   "schema": 1,
-  "revision": 78,
+  "revision": 84,
   "rules": [
+    {
+      "id": "plugin-background-hover-preview",
+      "feature": "Downloaded background hover previews",
+      "area": "Plugin Market / Appearance / Backgrounds",
+      "sources": [
+        "packages/explorer-ui/src/components/background-hover-preview.ts",
+        "packages/explorer-ui/src/components/plugin-icons.ts",
+        "packages/explorer-ui/src/components/styles/status-and-market.ts",
+        "packages/explorer-ui/src/background-package-market.ts",
+        "packages/explorer-ui/src/app/explorer-element.ts",
+        "packages/explorer-ui/src/host-update-probes.ts",
+        "crates/launcher/src/bridge/router.rs",
+        "crates/launcher/src/plugin_store.rs"
+      ],
+      "tests": ["scripts/test-background-hover-preview.mjs"],
+      "tokens": ["HTMLVideoElement", "showPopover", "hidePopover", "pointerover", "pointerout"],
+      "paths": [],
+      "checks": [
+        "On an already visible market observe a unique, scoped hover preview. Do not open the market, move the pointer, or start the decoder in the automatic probe.",
+        "Actual playback appears only on the icon of a verified downloaded background with a bundled preview. Custom Background does not request media. The overlay is centered just above the target card, with an adjacent in-viewport fallback for insufficient vertical space. Moving off, scrolling, closing, replacing the document, or receiving late bytes must not leave a playing preview. Hover performs no package install, import or enable."
+      ],
+      "automatedChecks": ["host.background-hover-preview"],
+      "manualReason": "The host read-only probe does not move the pointer or play media. Real playback and the overlay position require the signed-in market.",
+      "manualSteps": ["Hover the icon of an installed but disabled background and confirm playback immediately above its card. Verify the Cloud Train and Spectral Drape previews show their normal scenes. In the Particle Image preview, the default image and moving particles must be visible from the first frame of the five-second clip. Hover the name, Custom Background, an uninstalled background or a tool and confirm no preview. Scroll and close to verify immediate cleanup."]
+    },
     {
       "id": "layout",
       "feature": "File tree, workspace mount and composer",
@@ -735,7 +760,8 @@
         "Verified UI/general Bridge publishes while old account work remains active; retain exactly one concrete account connection across consecutive UI upgrades. Existing idle/drain protocol alone retires the executor. Verify rollback, cancellation, same-binding reuse, no repeated UI proof/remount, and no terminated/replayed tasks. Installer completion reflects visible activation receipt instead of successful file commit alone. Real install/active-task UI handoff separate from isolated fixture and real update/uninstall.",
         "Cold restart with routing enabled: retain independent saved official child and API preferences per existing conversation, rebuild both actual routes when visited, and verify the first request goes to the intended provider exactly once. Keep a third official-primary conversation unchanged.",
         "Missing credentials/provider or unresolved conversation identity must not route a saved child/API message to primary. Preserve the draft, report the reason, and allow an explicit account change. Verify navigation and disabled startup independently.",
-        "After a hot update compare the committed document binding with the account capability. An explicitly retained executor can finish existing work; when idle verify the account endpoint also moved before marking account compatibility complete."
+        "After a hot update compare the committed document binding with the account capability. An explicitly retained executor can finish existing work; when idle verify the account endpoint also moved before marking account compatibility complete.",
+        "A retained native endpoint reporting ACCOUNT_RUNTIME_RETIRED at post-release-observation must finish handoff only after the candidate verifies its own exclusive lease and idle execution. Never repeat old release or retire hooks on a busy, active or cancelled candidate."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -1259,13 +1285,17 @@
         "scripts/test-account-primary-host.mjs",
         "scripts/test-account-auto-adapter.mjs",
         "scripts/test-account-asset-recovery.mjs",
+        "scripts/test-account-assets.mjs",
+        "scripts/test-account-check-feedback.mjs",
         "scripts/test-global-language.mjs",
         "scripts/test-account-error-presentation.mjs"
       ],
       "tokens": [
         "appServerManagers",
         "thread/read",
-        "account/usage/read"
+        "account/usage/read",
+        "CodexRequest",
+        "/wham/rate-limit-reset-credits/consume"
       ],
       "paths": [],
       "checks": [
@@ -1274,6 +1304,9 @@
         "Login verification, provider quota read and card rendering each have their own evidence. Preserve cached real numbers on transport failure; keep incomplete snapshots, true zero, auth expiry and disconnected owner distinct.",
         "Connect, cancel sign-in, reauthorize and remove a disposable child; verify login state and manual quota refresh independently, and retain account order and follow-primary-logout policy.",
         "Check both reset windows, reset times, credits and reset-card count for each accessible official account. Real reset consumption requires explicit confirmation and a real eligible card.",
+        "Verify the primary monitor runs the shared sign-in check and refreshes only that account; a stale owner or unconfirmed sign-in must not be reported as success.",
+        "The primary reset button presents the same in-panel card confirmation as a child, then dispatches the official manual redemption with the selected credit and one idempotency key. Missing or ambiguous client capability must fail without sending any redemption. Child redemption keeps its independent guarded receipt path.",
+        "Primary and child login verification change only the requested check and account feedback. Add account, sign-out preference, market activation and the other account controls remain steady.",
         "Promote a disposable account using native same-window switching, test progress and cancel, preserved former primary and reopening after restart.",
         "A cached current-conversation busy indication cannot veto primary promotion. A pending renderer preparation refuses before dispatch; a real or unknown native task state refuses before any credential or sign-in change.",
         "Use separate chats and New Chat to confirm account selection, routing disable/restore, official model recovery, third-party model catalog and connection error display.",
@@ -1292,6 +1325,7 @@
         "regression.account-behavior",
         "host.account-panel-actions",
         "host.account-panel-identity",
+        "host.account-manual-reset",
         "host.account-panel-quota",
         "regression.account-quota-card",
         "host.account-execution-owner",
@@ -1302,6 +1336,7 @@
       "manualSteps": [
         "Confirm a freshly routed and an existing disposable conversation with authorized accounts, then compare the intended request counts and restored native connection.",
         "Read each official account in the existing panel if permission and connection permit. Use disposable accounts for actual sign-in, promotion, removal, credits and reset consumption.",
+        "Check the primary and a child account, confirm refreshed quota and stable unrelated controls, then open the primary reset panel and verify the in-panel confirmation. Actual redemption needs an explicitly authorized card.",
         "Use disposable conversations and authorized credentials to verify one provider response for each identity path. Record only route kind and request outcome."
       ],
       "area": "Plugin Market / Tools"

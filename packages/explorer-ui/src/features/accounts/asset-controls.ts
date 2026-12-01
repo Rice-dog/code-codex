@@ -1,6 +1,7 @@
 import {getLocale,subscribeLanguage} from '../../i18n';
 import type {AccountUsageStore} from './quota';
 import {usableCredits,resetDefinitelyNotSent} from './assets-model';
+import {logAccountError} from './error-presentation';
 const text=(zh:string,en:string)=>getLocale()==='zh-CN'?zh:en;
 const node=<K extends keyof HTMLElementTagNameMap>(tag:K,label?:string)=>{const e=document.createElement(tag);if(label!==undefined)e.textContent=label;return e;};
 export const assetCss=`.account-asset-button{display:inline-grid!important;grid-template-columns:48px 7ch!important;column-gap:8px!important;align-items:center;justify-content:end!important;width:auto!important;min-height:0!important;margin:0!important;padding:0 4px!important;border:0!important;border-radius:4px!important;background:transparent;color:inherit;font:inherit!important;line-height:inherit!important;white-space:nowrap;cursor:pointer}.account-asset-label,.account-asset-number{text-align:right;justify-self:stretch;font-variant-numeric:tabular-nums;min-width:0;overflow:hidden;text-overflow:ellipsis}.account-asset-button[aria-pressed=true]{color:var(--cle-signal,var(--color-text-accent,#1683cf))!important;background:color-mix(in srgb,currentColor 12%,transparent)!important}.account-asset-button[aria-disabled=true]{opacity:.55;cursor:default}.account-asset-button:focus-visible{outline:1px solid currentColor!important}.account-asset-slot{display:contents}`;
@@ -16,7 +17,18 @@ export function assetControl(id:string,kind:'credit'|'reset',store:AccountUsageS
  e.title=kind==='credit'?text('允许插件管理的后续请求在额度耗尽后使用现有积分；不会开启自动充值。','Allow existing credits for subsequent plugin-managed requests after included usage ends; does not enable automatic purchases.'):text('查看重置卡及到期时间；确认后才使用。','View resets and expiration dates; redeem only after confirmation.');
  e.title+='\n'+label+': '+value;
  if(existing)return e;
- e.addEventListener('click',event=>{event.stopPropagation();event.preventDefault();if(kind==='reset'&&currentAnchor===e){closeCurrent?.();return;}const current=store?.assets(id);if(!current||!(kind==='credit'?usableCredits(current):(current.availableCount??0)>0)||!store?.assetActions)return;if(kind==='reset'){showCards(e,id,store);return;}if(e.dataset.pending==='true')return;e.dataset.pending='true';e.setAttribute('aria-busy','true');void store.assetActions.toggle(id).catch(error=>showError(e,String(error))).finally(()=>{delete e.dataset.pending;e.removeAttribute('aria-busy');});});
+ e.addEventListener('click',event=>{
+  event.stopPropagation();event.preventDefault();
+  if(e.dataset.pending==='true')return;
+  if(kind==='reset'&&currentAnchor===e){closeCurrent?.();return;}
+  const current=store?.assets(id),actions=store?.assetActions;
+  if(!current||!actions||!(kind==='credit'?usableCredits(current):(current.availableCount??0)>0))return;
+  if(kind==='reset'){showCards(e,id,store);return;}
+  e.dataset.pending='true';e.setAttribute('aria-busy','true');
+  void actions.toggle(id).catch(error=>{
+   if(e.isConnected)showError(e,String(error));
+  }).finally(()=>{delete e.dataset.pending;e.removeAttribute('aria-busy');});
+ });
  e.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' ')event.stopPropagation();});return e;
 }
 let closeCurrent:(()=>void)|undefined;
@@ -79,8 +91,11 @@ function showCards(anchor:HTMLElement,id:string,store:AccountUsageStore){
        ?text('当前额度不符合重置条件，未使用重置卡。','No current usage window is eligible; no reset was used.')
        :text('已没有可用重置卡。','No reset is available.')));
     },error=>{
+   logAccountError('reset-confirmation',error);
    if(d.alive()){
-    body.replaceChildren(node('p',String(error)));
+    body.replaceChildren(node('p',id==='host'
+     ?resetDefinitelyNotSent(error)?'The reset could not be started. Refresh your reset cards and try again.':'The reset result could not be confirmed.'
+     :String(error)));
     if(resetDefinitelyNotSent(error)){
      const refresh=node('button',text('刷新重置卡','Refresh resets'));refresh.type='button';
      refresh.addEventListener('click',()=>{refresh.disabled=true;refresh.textContent=text('正在读取…','Loading…');void store.loadCards(id).then(()=>{if(d.alive()){busy=false;render();}},e=>{if(d.alive()){refresh.disabled=false;body.prepend(node('p',String(e)));}});});

@@ -306,6 +306,9 @@ try{
   probeTree.shadowRoot.append(node);node.showPopover();
  })()`);
  r=await runBackground([]);
+ assert.equal(state('host.account-panel-identity'),'issue');
+ await browser.evaluate(`probeTree.shadowRoot.querySelector('[data-host=true]').insertAdjacentHTML('beforeend','<button class="accounts-host-mark" data-account-action="verify" data-connection="host" aria-label="Check sign-in"></button>')`);
+ r=await runBackground([]);
  assert.equal(state('host.account-panel-identity'),'passed');
  assert.equal(state('host.account-panel-quota'),'issue');
  await browser.evaluate(`(()=>{

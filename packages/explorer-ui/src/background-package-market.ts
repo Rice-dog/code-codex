@@ -7,6 +7,7 @@ import { ensurePluginPackage } from './plugin-load-diagnostics';
 import { runtimeEvent } from "./runtime-events";
 import { beginRuntimeOperation, runtimeErrorDetails } from "./runtime-operations";
 import { ResourceScope } from './core/lifecycle/resource-scope';
+import { BackgroundHoverPreview } from './components/background-hover-preview';
 
 interface PackageState { id: string; installed: boolean; phase?: string; downloaded?: number; total?: number; error?: string; errorCode?: string; }
 const cardIds: Record<string, string> = { mountain:'layered-mountain', 'particle-image':'particle-image' };
@@ -25,10 +26,14 @@ export class BackgroundPackageMarket {
   #statusFailed = false;
   #refreshJob:Promise<void>|undefined;
   #scope = new ResourceScope(error => runtimeEvent('plugin-market','cleanup','failed',runtimeErrorDetails(error)));
+  #hoverPreview?: BackgroundHoverPreview;
   constructor(private root: ShadowRoot, private bridge: WorkspaceBridge, private notice: (message:string)=>void,private prepare?:(id:string,intent:'enable'|'settings')=>void|Promise<void>) {
     this.#scope.listen(root,'click', this.#click, true);
+    const market = root.querySelector<HTMLElement>('.preview-market-popover');
+    if (market) this.#hoverPreview = new BackgroundHoverPreview(market, bridge, this.#scope);
     void this.#refresh();
   }
+  closeHoverPreview(): void { this.#hoverPreview?.close(); }
   #card(id:string): HTMLElement | null {
     const info=PLUGIN_PACKAGES.find(p=>p.id===id);
     if(info?.category==='file-preview')return this.root.querySelector(`[data-preview-extension="code-codex.${id}"]`);
@@ -198,6 +203,7 @@ export class BackgroundPackageMarket {
     }
     const select=this.root.querySelector<HTMLSelectElement>('#cle-startupTransition-background');
     if(select)for(const option of select.options){const info=PLUGIN_PACKAGES.find(p=>p.id===option.value);if(info){const available=!!this.#states.get(info.id)?.installed;if(option.disabled!==!available)option.disabled=!available;attribute(option,'title',available?'':translate('Download this background in Preview Market first'));}}
+    this.#hoverPreview?.refresh();
   }
   queueRender():void {
     if(this.#disposed||this.#renderQueued)return;

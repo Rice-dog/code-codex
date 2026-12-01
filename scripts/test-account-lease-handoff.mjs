@@ -54,6 +54,33 @@ function fixture(){
  checks.push('Failure after release keeps the old endpoint retired; retry acquires only the replacement without a second release');
 }
 {
+ for(const scenario of ['idle','busy','active','cancelled','other-stage']){
+  const previousCalls=[];let probes=0,disposed=0,current=true;
+  const stage=scenario==='other-stage'?'document-fence':'post-release-observation';
+  const retired=Object.assign(Error(`Old lease unavailable. stage=${stage};`),{code:'ACCOUNT_RUNTIME_RETIRED'});
+  const port=bindAccountTransport(async p=>{previousCalls.push(p.action);throw retired;},`post-release-${scenario}`);
+  const state={adapter:{request:port,canDisable:()=>false,async dispose(){disposed++;}}};
+  window[key]={request:port};window[stateKey]=state;
+  const replacement=async p=>{
+   assert.equal(p.action,'info');probes++;
+   if(scenario==='busy')throw Object.assign(Error('Busy exclusive owner'),{code:'ACCOUNT_OWNER_BUSY'});
+   if(scenario==='cancelled')current=false;
+   return {owner:{id:'A'},activeConversations:scenario==='active'?['running']:[]};
+  };
+  const handoff=retireLegacyAccountAdapter(replacement,()=>current);
+  if(scenario==='idle'){
+   await handoff;assert.equal(disposed,1);assert.equal(state.adapter,undefined);
+   await assert.rejects(()=>port({action:'info'}),/TRANSPORT_RETIRED/);
+  }else{
+   await assert.rejects(handoff,e=>e===retired||/Busy exclusive owner|ACCOUNT_UPGRADE_ACTIVE|ACCOUNT_HANDOFF_YIELDED/.test(e.message));
+   assert.equal(disposed,0);assert(state.adapter);
+  }
+  assert.deepEqual(previousCalls,['info']);
+  assert.equal(probes,scenario==='other-stage'?0:scenario==='active'?2:1);
+ }
+ checks.push('A post-release receipt resumes only through a current, exclusive, idle candidate, without repeating the old release');
+}
+{
  const received=[];delete window[key];
  connectAccounts(async(_m,p)=>{received.push(['old',p.action]);return {source:'old'};},'native-old');const fixed=accountRequestSnapshot();
  connectAccounts(async(_m,p)=>{received.push(['new',p.action]);return {source:'new'};},'native-new');

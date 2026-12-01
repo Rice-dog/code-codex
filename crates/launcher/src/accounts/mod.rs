@@ -247,6 +247,12 @@ impl AccountService {
                 "The native host account changed. Refresh the connection list before continuing.",
             ));
         }
+        if action == "verify" && params["connectionId"] == "host" {
+            if !current() {
+                return Err(AccountError::new("ACCOUNT_QUERY_STALE", "The primary sign-in check belongs to an inactive document."));
+            }
+            return Ok(json!({"signedIn":true}));
+        }
         if matches!(action.as_str(),"primary.start"|"primary.promote"|"primary.cancel"|"primary.status") {return primary::request(self,endpoint,&owner,&params,&current).await;}
         let client_id=params.get("preparationId").map(|v|v.as_str().filter(|s|s.len()==32&&s.bytes().all(|c|c.is_ascii_hexdigit())).ok_or_else(||AccountError::protocol("Invalid account preparation identity."))).transpose()?;
         if matches!(action.as_str(),"native.cancel"|"draft.cancel") {if let Some(id)=client_id{let pending=self.controls.cancel(&owner.id,id)?;draft::cancel_preparation(self,&owner.id,id);return Ok(json!({"cancelRequested":pending,"turnInterrupted":false}));}}

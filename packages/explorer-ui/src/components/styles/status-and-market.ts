@@ -137,6 +137,20 @@ export const style4 = String.raw`  .statusbar {
     animation: cle-market-in 130ms cubic-bezier(.2, .8, .2, 1) both;
   }
   .preview-market-popover[hidden] { display: none; }
+  .background-hover-preview {
+    position: fixed;
+    inset: 0 auto auto 0;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    object-fit: cover;
+    overflow: hidden;
+    border: 1px solid var(--cle-rule-strong);
+    border-radius: 10px;
+    background: var(--cle-paper-raised);
+    box-shadow: 0 10px 24px rgb(0 0 0 / 25%);
+    pointer-events: none;
+  }
   .preview-market-popover::after {
     content: "";
     position: absolute;

@@ -78,8 +78,9 @@ export function inspectAccountPanel(tree:HTMLElement|undefined,kind:'identity'|'
   const rows=[...panel.querySelectorAll<HTMLElement>('.accounts-connection')];
   if((!isolated&&!panel.matches(':popover-open'))||!rows.length)return unavailable('There are no materialized account cards to inspect in this document.');
   if(kind==='identity')return result(rows.filter(row=>row.dataset.host==='true').length===1&&rows.every(row=>
-    ['true','false'].includes(row.dataset.signed??'')&&!!row.querySelector('.accounts-login-dot[aria-label]')),
-    `Checked separate, accessible login states for ${rows.length} account card(s).`);
+    ['true','false'].includes(row.dataset.signed??'')&&!!row.querySelector('.accounts-login-dot[aria-label]')&&
+    (row.dataset.host!=='true'||row.querySelectorAll('button.accounts-host-mark[data-account-action="verify"][data-connection="host"][aria-label]').length===1)),
+    `Checked accessible login states for ${rows.length} account card(s) and the primary sign-in check button without clicking it.`);
   const signed=rows.filter(row=>row.dataset.signed==='true'&&!row.querySelector('.account-api-model'));
   if(!signed.length)return unavailable('No signed-in official account card is available.');
   const quotas=signed.map(row=>row.querySelector<HTMLElement>('.account-quota[data-quota-resets]'));

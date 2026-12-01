@@ -24,7 +24,7 @@ export function requireResetCard(raw:unknown,id:string,now=Date.now(),known?:Res
 }
 export function resetDefinitelyNotSent(error:unknown):boolean {
  const code=String(error).match(/\bACCOUNT_RESET_[A-Z_]+\b/)?.[0];
- return ['ACCOUNT_RESET_DETAILS_UNAVAILABLE','ACCOUNT_RESET_UNAVAILABLE','ACCOUNT_RESET_UNSUPPORTED','ACCOUNT_RESET_EXPIRED','ACCOUNT_RESET_STALE'].includes(code??'');
+ return ['ACCOUNT_RESET_DETAILS_UNAVAILABLE','ACCOUNT_RESET_UNAVAILABLE','ACCOUNT_RESET_UNSUPPORTED','ACCOUNT_RESET_EXPIRED','ACCOUNT_RESET_STALE','ACCOUNT_RESET_CLIENT_UNAVAILABLE'].includes(code??'');
 }
 
 export function assetProjection(raw:unknown):Record<string,unknown>{const r=obj(raw),b=obj(r.rateLimits),a=projectAssets(raw),out:Record<string,unknown>={};if(Object.hasOwn(b,'credits'))out.credits={balance:a.balance??null,hasCredits:a.hasCredits??null,unlimited:a.unlimited??false};if(Object.hasOwn(r,'rateLimitResetCredits'))out.rateLimitResetCredits={availableCount:a.availableCount??null,credits:a.cards??null};return out;}
