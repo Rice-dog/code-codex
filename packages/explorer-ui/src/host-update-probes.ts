@@ -18,6 +18,7 @@ import {UpdatesController,type UpdatesControllerPorts} from './features/workspac
 import {DEFAULT_STARTUP_TRANSITION_SETTINGS,settingsForStartupVideo,startupDefaultClip,startupPlaybackVideoId} from './startup-transition-settings';
 import {clipFadeOpacity,moveTimelineBoundary,startupTimelineGeometry} from './startup-transition-timeline';
 import {inspectConversationToolbar,inspectNavigationDestination,inspectSecondaryPaint,inspectSecondaryPaintCoverage,inspectToolbarPanelPaint} from './host-navigation-inspection';
+import {inspectPreviewTitlebarClearance} from './host/native-preview-titlebar';
 import {AccountList} from './features/accounts/account-list';
 import {ACCOUNT_UI_CHANGED,type AccountsInfo} from './features/accounts/contracts';
 import {canRetainWorkspaceMount} from './host-update-mount';
@@ -354,6 +355,7 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  add('host.toolbar-summary-paint',...fields(inspectToolbarPanelPaint(document,'summary')));
  add('host.toolbar-tabs-paint',...fields(inspectToolbarPanelPaint(document,'tabs')));
  add('host.tree-titlebar-clearance',...fields(inspectTreeTitlebarClearance(document,explorer)));
+ add('host.preview-titlebar-clearance',...fields(inspectPreviewTitlebarClearance(document)));
  add('host.tree-version-control',...fields(inspectTreeVersionControl(explorer,options?.version)));
  add('host.tree-shortcuts',...fields(inspectTreeShortcuts(explorer)));
  add('host.tree-refresh',...fields(inspectTreeControl(explorer,'.masthead button.refresh','directory refresh')));

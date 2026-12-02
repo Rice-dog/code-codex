@@ -100,16 +100,11 @@ fn capture_entries(
     Ok(entries)
 }
 
-pub(crate) fn loopback_listener_matches(
-    port: u16,
-    expected: &Path,
-) -> Result<bool, ProcessGuardError> {
-    use windows_sys::Win32::Foundation::FILETIME;
+pub(crate) fn loopback_listener_pids(port: u16) -> Result<Vec<u32>, ProcessGuardError> {
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID,
         TCP_TABLE_OWNER_PID_LISTENER,
     };
-    use windows_sys::Win32::System::Threading::GetProcessTimes;
 
     fn listeners<T: Copy>(
         family: u32,
@@ -145,6 +140,17 @@ pub(crate) fn loopback_listener_matches(
     owners.sort_unstable();
     owners.dedup();
     if owners.is_empty() { return Err(failure("listeners unavailable")); }
+    Ok(owners)
+}
+
+pub(crate) fn loopback_listener_matches(
+    port: u16,
+    expected: &Path,
+) -> Result<bool, ProcessGuardError> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::GetProcessTimes;
+
+    let owners = loopback_listener_pids(port)?;
     let expected = dunce::canonicalize(expected).map_err(|_| failure("official image"))?;
     let budget = Duration::from_millis(1500);
     let started = Instant::now();

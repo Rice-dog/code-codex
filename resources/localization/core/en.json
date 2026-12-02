@@ -204,5 +204,6 @@
   "lan.phase.starting": "Approved. Opening the native connection…",
   "lan.phase.controlled": "Connected. The guest can control this computer.",
   "lan.settings": "LAN Remote settings",
+  "plugin.name.lunar-earthrise": "Lunar Earthrise Background",
   "plugin.name.liquid-ascii": "Liquid ASCII Background"
 }

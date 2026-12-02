@@ -29,6 +29,7 @@ export function readParticleThemeLease(): ParticleThemeLease|undefined {
         ||lease.owner===AURORA_IONOSPHERE_BACKGROUND_PLUGIN_ID
         ||lease.owner===MILKY_WAY_BACKGROUND_PLUGIN_ID
         ||lease.owner==="code-codex.liquid-ascii-background"
+        ||lease.owner==="code-codex.lunar-earthrise-background"
         ||lease.owner==="code-codex.spectral-drape-background"
         ||lease.owner==="code-codex.ascii-tiles-background"
         ||lease.owner==="code-codex.shallow-ocean-background"

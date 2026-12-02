@@ -372,6 +372,18 @@
         "background",
         "preview"
       ]
+    },
+    {
+      "id": "lunar-earthrise",
+      "name": "Lunar Earthrise Background",
+      "category": "appearance",
+      "api": 1,
+      "version": "1.0.2",
+      "releaseTag": "plugin-assets-2026-12-02",
+      "capabilities": [
+        "background",
+        "preview"
+      ]
     }
   ]
 }

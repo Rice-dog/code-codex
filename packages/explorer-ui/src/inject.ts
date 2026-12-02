@@ -6,6 +6,7 @@ import {NATIVE_WORKSPACE_BACKGROUND_CSS} from './native-workspace-background';
 import {NativePaintTargets} from './native-paint-targets';
 import {NATIVE_COMPOSER_BACKDROP_CSS} from './native-composer-backdrop';
 import {NATIVE_SIDE_PANEL_OPACITY_CSS} from './native-side-panel-opacity';
+import {NATIVE_PREVIEW_RESERVATION_CSS} from './host/native-preview-titlebar';
 import { optionalPluginExport } from './utility-plugin-facade';
 import { monitorStartupReadiness } from './startup-readiness';
 import { disposeWelcome, openWelcomeFromMenu, reconcileFirstRunWelcome } from './first-run-welcome';
@@ -75,6 +76,7 @@ const SHELL_LAYOUT_CSS = `
 ${NATIVE_COMPOSER_BACKDROP_CSS}
 ${NATIVE_SIDE_PANEL_OPACITY_CSS}
 ${NATIVE_WORKSPACE_BACKGROUND_CSS}
+${NATIVE_PREVIEW_RESERVATION_CSS}
 /* Native split motion width is based on the shell, before our inline tree.
  * Let the native frame fit its actual viewport; preserve native single/full views. */
 ${CURRENT_LAYOUT_EXPLORER_SELECTOR} + * ${MAIN_SURFACE_SELECTOR} ${SPLIT_MAIN_VIEW_SELECTOR} > [data-code-codex-native-split-frame] {
@@ -556,7 +558,8 @@ const applicationMenuActions = {
   retryHostUpdates: () => requestApplicationMenu<{scheduled:boolean}>('explorer.host.updates.retry'),
   hostUpdateStatus: () => requestApplicationMenu<{latest?:{type?:string;counts?:{pluginDependency?:number;needsReview?:number}};scan?:{status?:string};analysis?:{status?:string;message?:string;manualRetryRequired?:boolean}}>('explorer.host.updates.status'),
   openHostUpdates: () => requestApplicationMenu<{opened:boolean}>('explorer.host.updates.open'),
-  restartCodeCodex: () => requestApplicationMenu<{ scheduled: boolean }>('explorer.installation.restart'),
+  restartCodeCodex: () => requestApplicationMenu<{ scheduled: boolean; confirmation: string }>('explorer.installation.restart'),
+  confirmRestartCodeCodex: (confirmation: string) => requestApplicationMenu('explorer.installation.restart.confirm', { confirmation }),
   openUninstaller: () => requestApplicationMenu<{ opened: boolean; windowReady?: boolean }>('explorer.installation.uninstall'),
   openRuntimeInformation: () => { void openRuntimeInformation(); },
   openInstallationFolder: () => {

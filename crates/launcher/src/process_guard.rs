@@ -1633,35 +1633,64 @@ impl AttachedProcess {
         #[cfg(not(windows))]
         { let _ = (port, executable); Err(ProcessGuardError::OwnershipUnknown) }
         #[cfg(windows)]
-        {
-            let snapshot = verified_listener_snapshot(port, executable)?;
-            let official = dunce::canonicalize(executable).map_err(|e|
-                ProcessGuardError::OwnershipUnknown.context("attached image canonicalization", e))?;
-            let processes: HashMap<_, _> = snapshot.processes.iter().map(|p| (p.process_id,p)).collect();
-            let mut owners = HashSet::new();
-            for listener in &snapshot.listeners {
-                let mut current = *listener;
-                let mut visited = HashSet::new();
-                for _ in 0..64 {
-                    if !visited.insert(current) { break; }
-                    let Some(process) = processes.get(&current) else { break; };
-                    if process.executable_path.as_deref().is_some_and(|p|
-                        p.eq_ignore_ascii_case(&official.to_string_lossy())) {
-                        owners.insert(process.process_id); break;
-                    }
-                    current = process.parent_process_id;
+        Self::from_listener_snapshot(port, executable).and_then(|target| {
+            target.verify_listener(port)?;
+            Ok(target)
+        })
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn for_restart_listener(port: u16, executable: &Path) -> Result<Self, ProcessGuardError> {
+        let target = Self::from_listener_snapshot(port, executable)?;
+        target.verify_restart_listener(port)?;
+        Ok(target)
+    }
+
+    #[cfg(windows)]
+    fn from_listener_snapshot(port: u16, executable: &Path) -> Result<Self, ProcessGuardError> {
+        let snapshot = verified_listener_snapshot(port, executable)?;
+        let official = dunce::canonicalize(executable).map_err(|e|
+            ProcessGuardError::OwnershipUnknown.context("attached image canonicalization", e))?;
+        let processes: HashMap<_, _> = snapshot.processes.iter().map(|p| (p.process_id,p)).collect();
+        let mut owners = HashSet::new();
+        for listener in &snapshot.listeners {
+            let mut current = *listener;
+            let mut visited = HashSet::new();
+            for _ in 0..64 {
+                if !visited.insert(current) { break; }
+                let Some(process) = processes.get(&current) else { break; };
+                if process.executable_path.as_deref().is_some_and(|p|
+                    p.eq_ignore_ascii_case(&official.to_string_lossy())) {
+                    owners.insert(process.process_id); break;
                 }
+                current = process.parent_process_id;
             }
-            if owners.len() != 1 { return Err(ProcessGuardError::OwnershipUnknown); }
-            let pid = *owners.iter().next().ok_or(ProcessGuardError::OwnershipUnknown)?;
-            let process = processes[&pid];
-            let handle = retain_native_identity(pid, UNIX_EPOCH, &official, Some(process.creation_unix_millis))?;
-            let millis = u64::try_from(process.creation_unix_millis).map_err(|_|ProcessGuardError::OwnershipUnknown)?;
-            let created_at = UNIX_EPOCH.checked_add(Duration::from_millis(millis)).ok_or(ProcessGuardError::OwnershipUnknown)?;
-            let observer = Self {pid,created_at,handle};
-            observer.verify_listener(port)?;
-            Ok(observer)
         }
+        if owners.len() != 1 { return Err(ProcessGuardError::OwnershipUnknown); }
+        let pid = *owners.iter().next().ok_or(ProcessGuardError::OwnershipUnknown)?;
+        let process = processes[&pid];
+        let millis = u64::try_from(process.creation_unix_millis).map_err(|_|ProcessGuardError::OwnershipUnknown)?;
+        Self::from_identity(pid, millis, &official)
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn from_identity(pid: u32, created_ms: u64, executable: &Path) -> Result<Self, ProcessGuardError> {
+        let expected = i64::try_from(created_ms).map_err(|_| ProcessGuardError::OwnershipUnknown)?;
+        let created_at = UNIX_EPOCH.checked_add(Duration::from_millis(created_ms))
+            .ok_or(ProcessGuardError::OwnershipUnknown)?;
+        let handle = retain_native_identity(pid, UNIX_EPOCH, executable, Some(expected))?;
+        Ok(Self { pid, created_at, handle })
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn verify_restart_listener(&self, port: u16) -> Result<&'static str, ProcessGuardError> {
+        self.running()?;
+        if crate::process_preflight::loopback_listener_pids(port).is_ok_and(|owners| owners == [self.pid]) {
+            self.running()?;
+            return Ok("direct-native");
+        }
+        self.verify_listener(port)?;
+        Ok("ancestry-cim")
     }
 
     pub(crate) fn pid(&self) -> u32 { self.pid }

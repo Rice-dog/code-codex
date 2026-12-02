@@ -110,6 +110,7 @@ enum Commands {
         #[arg(long)] port:u16,
         #[arg(long)] pid:u32,
         #[arg(long)] created_ms:u64,
+        #[arg(long)] confirmation:String,
     },
     #[command(hide=true)]
     OfficialUpdateFollow {
@@ -387,7 +388,7 @@ async fn application_main() -> ExitCode {
     let result = match command {
         Commands::HostUpdates {..} => unreachable!("handled before initialization"),
         Commands::RestoreNativeUnloadConfig => unreachable!("handled before initialization"),
-        Commands::MenuRestart {port,pid,created_ms} => menu_restart::run(port,pid,created_ms).await.map_err(AppError::StartupConflict),
+        Commands::MenuRestart {port,pid,created_ms,confirmation} => menu_restart::run(port,pid,created_ms,confirmation).await.map_err(AppError::StartupConflict),
         Commands::OfficialUpdateFollow {port,pid,created_ms,from_version,image,ready} => official_update::follow(port,pid,created_ms,from_version,image,ready).await.map_err(AppError::StartupConflict),
         Commands::Run(args) => run(args).await,
         Commands::LoginStartup { .. } => unreachable!("handled before initialization"),

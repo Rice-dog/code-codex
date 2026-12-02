@@ -61,7 +61,7 @@ impl NativeBridge {
         let endpoint=self.inner.accounts.native_endpoint().ok_or_else(||BridgeError::new("RESTART_DISCONNECTED","The native restart endpoint is unavailable."))?;
         self.ensure_epoch(epoch)?;
         let sender = self.inner.notification_sender.read().await.clone();
-        crate::menu_restart::schedule(endpoint.port(), root, || self.ensure_epoch(epoch).is_ok(), move || {
+        let confirmation = crate::menu_restart::schedule(endpoint.port(), root, epoch, || self.ensure_epoch(epoch).is_ok(), move || {
             if let Some(sender) = sender {
                 let _ = sender.send(cdp_client::BridgeNotification {
                     lifecycle_epoch: epoch,
@@ -69,7 +69,17 @@ impl NativeBridge {
                 });
             }
         }).await.map_err(|e|BridgeError::new("RESTART_SCHEDULE",e))?;
-        Ok(json!({"scheduled":true}))
+        Ok(json!({"scheduled":true,"confirmation":confirmation}))
+    }
+
+    pub(super) fn installation_restart_confirm(&self, params: Value, epoch: u64) -> Result<Value, BridgeError> {
+        let confirmation = params.as_object().filter(|fields| fields.len() == 1)
+            .and_then(|fields| fields.get("confirmation")).and_then(Value::as_str)
+            .ok_or_else(BridgeError::invalid_request)?;
+        let _state = super::lock_unpoisoned(&self.inner.state);
+        self.ensure_epoch(epoch)?;
+        crate::menu_restart::confirm(epoch, confirmation).map_err(|e| BridgeError::new("RESTART_CONFIRMATION", e))?;
+        Ok(json!({"confirmed":true}))
     }
 
     pub(super) async fn installation_uninstall(&self, params: Value, epoch: u64) -> Result<Value, BridgeError> {

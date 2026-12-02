@@ -1,3 +1,4 @@
+import {DEFAULTS as lunarWebDefaults, RANGES as lunarWebRanges} from '../packages/explorer-ui/plugins/appearance/lunar-earthrise/original/components/ui/options.mjs';
 import {builtExplorerTag} from './ui-build-identity.mjs';
 import {assertCatalogMatchesDeclarations} from './plugin-catalog-contract.mjs';
 import assert from 'node:assert/strict';
@@ -41,7 +42,7 @@ for(const p of catalog)for(const a of [...p.resources??[],p])assert.equal(create
 const server=createServer((req,res)=>{if(req.url==='/app-initial-startup-source.js'){res.setHeader('Content-Type','text/javascript');res.end(`export const adapter={appActions:{runInPrimaryWindow:async({action})=>({mode:action.mode??'dark'})},clientCoordination:{invalidateQueryCache:async()=>({})}};`);return;}if(req.url==='/explorer.js'){res.setHeader('Content-Type','text/javascript');res.end(readFileSync(resolve(ui,'dist/explorer.js')));return;}if(req.url?.startsWith('/sources/')){const p=catalog.find(p=>'/sources/'+p.id===req.url);if(p){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(sources(p)));return;}}res.setHeader('Content-Type','text/html;charset=utf-8');res.end(html);});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;const report={version,mode:'production UI / all declared native-store mock / saved prefs',checks:[],failures:[]};
 try{browser=await launchFixture(`http://127.0.0.1:${server.address().port}/`);const e=browser.evaluate,s=`document.querySelector('${tag}').shadowRoot`;
-const wait=async(x,label)=>{for(let i=0;i<250;i++){try{if(await e(x))return;}catch{}await delay(40);}throw Error(label);};const check=async(name,x)=>{const actual=await e(x);report.checks.push({name,actual});assert.ok(actual,name);};
+const wait=async(x,label,timeout=10000)=>{const deadline=Date.now()+timeout;do{try{if(await e(x))return;}catch{}await delay(40);}while(Date.now()<deadline);throw Error(label);};const check=async(name,x)=>{const actual=await e(x);report.checks.push({name,actual});assert.ok(actual,name);};
 const card=id=>`${s}.querySelector('[data-plugin-icon="${id}"]')?.closest('.preview-extension')`;
 const button=id=>`${card(id)}?.querySelector('.preview-extension-action')`;
 await wait(`document.querySelector('${tag}')?.dataset.state==='ready'`,'tree ready');await e(`document.querySelector('textarea').value='Native draft';document.querySelector('${tag}').openPreviewMarket()`);await wait(catalog.map(p=>`${button(p.id)}?.textContent==='Download'`).join('&&'),'all declared cold Download');
@@ -82,6 +83,39 @@ await e(`${button('markdown-preview')}.click()`);await wait(`${button('markdown-
 await check('saved enabled untouched Office remains Enable until verified load',`${button('office-preview')}.textContent==='Enable'&&${button('office-preview')}.dataset.enabled==='false'`);
 await e(`${button('office-preview')}.click()`);await wait(`${button('office-preview')}.textContent==='Disable'`,'Office downloaded module hotenable');await check('Office Worker/WASM registered as verified bytes',`(()=>{const p=window[Symbol.for('code-codex:plugin-resources:v1')]?.get('office-preview');if(!p)return false;const resources=[...p.resources.values()];return p.version==='1.0.0'&&resources.length===2&&resources.every(r=>r.bytes instanceof Uint8Array)&&resources.some(r=>r.kind==='wasm'&&r.bytes[0]===0&&r.bytes[1]===97&&r.bytes[2]===115&&r.bytes[3]===109)&&resources.some(r=>r.kind==='worker'&&r.mimeType==='text/javascript')})()`);
 await e(`${button('glow-horizon')}.click()`);await wait(`${button('glow-horizon')}.textContent==='Disable'`,'saved glow Enable applies');await check('saved background preference remains enabled',`JSON.parse(localStorage.getItem('code-codex:appearance-plugins:v1')).includes('code-codex.glow-horizon-background')`);await check('background instant without host reload',`!!document.documentElement.getAttribute('data-code-codex-glow-horizon-background')||document.documentElement.hasAttribute('data-code-codex-glow-horizon-background')`);await check('stale compatible-version module reverified and replaced',`!window[Symbol.for('code-codex:background-modules:v1')].get('glow-horizon').fixtureStale&&typeof window[Symbol.for('code-codex:background-modules:v1')].get('glow-horizon').exports.GlowHorizonRenderer==='function'`);
+const lunarRuntime=`window[Symbol.for('code-codex:lunar-earthrise-background-controller:v1')]`;
+const lunarDefaults={...lunarWebDefaults,dpr:1.2,stationScale:1.74,stationOrbitSpeed:0.02,stationOffsetX:-0.22,stationTilt:-15,
+  introDuration:6,introLogoScale:1.65,introGlitch:2.2,introChromatic:2.5,introScanlines:2};
+await browser.command('Emulation.setDeviceMetricsOverride',{width:800,height:650,deviceScaleFactor:1,mobile:false});
+await browser.command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+await e(`${button('lunar-earthrise')}.click()`);
+await wait(`${lunarRuntime}.enabled&&${button('lunar-earthrise')}.textContent==='Disable'`,'Lunar Earthrise enables after WebGL first frame',35000);
+await check('Lunar Earthrise replaces the other background through the existing coordinator',`!!document.querySelector('[data-code-codex-lunar-earthrise-layer]')&&${button('glow-horizon')}.textContent==='Enable'&&${lunarRuntime}.diagnostics.stationRendered&&${lunarRuntime}.diagnostics.mode==='original-webgl'`);
+await e(`${card('lunar-earthrise')}.querySelector('.lunar-earthrise-settings').click()`);
+await check('Lunar Earthrise shows the eight original parameter groups',`${s}.querySelector('.lunar-earthrise-panel').matches(':popover-open')&&${s}.querySelectorAll('[data-earthrise-control]').length===Object.keys(${JSON.stringify(lunarWebDefaults)}).length+1&&${s}.querySelectorAll('[data-earthrise-reset]').length===8`);
+await check('Saved desktop defaults and all original ranges and steps',`Object.entries(${JSON.stringify(lunarDefaults)}).every(([key,value])=>{
+ const control=${s}.querySelector('[data-earthrise-control="'+key+'"]'), range=${JSON.stringify(lunarWebRanges)}[key];
+ return control&&${lunarRuntime}.settings[key]===value&&(range?control.type==='range'&&[control.min,control.max,control.step].map(Number).every((val,index)=>val===range[index]):control.type==='color'&&control.value===value);
+})`);
+await check('Lunar Earthrise footer centers two equal-width buttons on one line',`(()=>{
+ const footer=${s}.querySelector('.lunar-earthrise-actions'), buttons=[...footer.querySelectorAll('button')];
+ if(buttons.length!==2||buttons.map(button=>button.dataset.earthriseAction).join(',')!=='intro,reset')return false;
+ const [first,second]=buttons.map(button=>button.getBoundingClientRect()), row=footer.getBoundingClientRect();
+ return Math.abs(first.width-second.width)<1&&Math.abs(first.top-second.top)<1&&
+  Math.abs((first.left+second.right)/2-(row.left+row.right)/2)<1&&buttons.every(button=>getComputedStyle(button).justifyContent==='center');
+})()`);
+await e(`(()=>{const input=${s}.querySelector('[data-earthrise-control="earthScale"]');input.value='1.23';input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+await check('Lunar Earthrise saves live parameters',`JSON.parse(localStorage.getItem('code-codex:lunar-earthrise-background:v2')).earthScale===1.23`);
+await e(`${s}.querySelector('[data-earthrise-reset="0"]').click()`);
+await check('Lunar Earthrise group reset restores the default',`${lunarRuntime}.settings.earthScale===1`);
+await e(`(()=>{const input=${s}.querySelector('[data-earthrise-control="introDuration"]');input.value='2';input.dispatchEvent(new Event('input',{bubbles:true}));${s}.querySelector('[data-earthrise-action="reset"]').click();})()`);
+await check('Lunar Earthrise reset all restores the captured preset',`${lunarRuntime}.settings.introDuration===6&&${lunarRuntime}.settings.stationScale===1.74`);
+await e(`${s}.querySelector('.lunar-earthrise-close').click();${button('lunar-earthrise')}.click()`);
+await wait(`!${lunarRuntime}.enabled&&!document.querySelector('[data-code-codex-lunar-earthrise-layer]')`,'Lunar Earthrise removes its background');
+await browser.command('Emulation.setEmulatedMedia',{features:[]});
+await browser.command('Emulation.clearDeviceMetricsOverride');
+await e(`${button('glow-horizon')}.click()`);
+await wait(`${button('glow-horizon')}.textContent==='Disable'`,'restore Glow Horizon for overlay checks');
 await e(`${button('surface-opacity')}.click()`);await wait(`document.documentElement.hasAttribute('data-code-codex-ui-mask-active')`,'saved opacity enabled');await check('surface values retained and applied',`document.documentElement.style.getPropertyValue('--code-codex-mask-navigation')==='0.44'`);await e(`${button('surface-opacity')}.click()`);await wait(`!document.documentElement.hasAttribute('data-code-codex-ui-mask-active')`,'surface Disable');
 await e(`${button('codex-startup-transition')}.click()`);await wait(`${button('codex-startup-transition')}.textContent==='Disable'`,'saved startup Enable stays enabled');await check('startup source/timing preserved',`(()=>{const p=JSON.parse(localStorage.getItem('code-codex:startup-transition:v1'));return p.enabled&&p.minimumVisiblePercent===45&&p.fadePercent===3&&p.clipStart===29&&p.videoBrightness===1.4})()`);
 await e(`${button('git-history')}.click()`);await wait(`!${s}.querySelector('.git-history-panel').hidden&&${s}.querySelector('.git-history-commit strong')?.textContent==='Verified downloaded history'`,'downloaded Git rendered');await e(`${s}.querySelector('.git-history-close').click();document.querySelector('${tag}').openPreviewMarket()`);await check('Git panel disposes on close',`${s}.querySelector('.git-history-panel').hidden`);

@@ -204,5 +204,6 @@
   "lan.phase.starting": "已同意，正在建立远控连接…",
   "lan.phase.controlled": "已连接，加入者可以控制本机。",
   "lan.settings": "局域网远控设置",
+  "plugin.name.lunar-earthrise": "月海地出",
   "plugin.name.liquid-ascii": "流体字符"
 }

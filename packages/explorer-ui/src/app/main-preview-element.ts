@@ -3,11 +3,12 @@ let nextInstanceId = 0;
 import type { ParsedPresentation } from "@extend-ai/react-pptx";
 import type JSZip from "jszip";
 import type { Box3,Object3D } from "three";
-import { activePageElements,MAIN_SURFACE_SELECTOR } from "../adapters/codex-26.715";
+import { activePageElements, MAIN_SURFACE_SELECTOR } from "../adapters/codex-26.715";
 import { usesClippedMainLayout } from "../adapters/codex-layout-version";
 import { getBootstrapConfig } from "../bridge";
 import { CODE_MINIMAP_PREFERENCE,CodeMinimap,codeMinimapStyles } from "../code-minimap";
 import { mainPreviewStyles } from "../components/styles/main-preview";
+import { nativeAppShellHeader } from "../host/native-preview-titlebar";
 import { CONVERSATION_ICON,CSV_PREVIEWER_ID,DIAGRAM_PREVIEWER_ID,MAIN_PREVIEW_ACTIVATE_EVENT,MAIN_PREVIEW_CLOSE_EVENT,MAIN_PREVIEW_DRAFT_EVENT,MAIN_PREVIEW_RELOAD_EVENT,MAIN_PREVIEW_SAVE_EVENT,MAIN_PREVIEW_TAG,MARKDOWN_PREVIEWER_ID } from "../core/preview/configuration";
 import { cloneView,firstVisibleLineOffset,formatBytes,isCsvPreviewPath,isDiagramPreviewPath,isMarkdownPreviewPath,isMediaPreviewView,normalizeState,officeDocumentKind,previewerIdForMediaKind,previewMethod,previewPackageId,restoreAttribute,selectionOffsetWithin,sourceLineCount,textPositionAtOffset,unsupportedCopy } from "../features/preview/view-state";
 import type { DiagramPreviewJob,DocxBlockSplitResult,DocxPaginationClock,FocusSnapshot,MainPreviewActivateDetail,MainPreviewActivateEvent,MainPreviewCloseDetail,MainPreviewCloseEvent,MainPreviewDraftDetail,MainPreviewDraftEvent,MainPreviewEditorState,MainPreviewEmptyView,MainPreviewFileView,MainPreviewGitDiffView,MainPreviewMediaView,MainPreviewModelView,MainPreviewPathDetail,MainPreviewReloadEvent,MainPreviewSaveEvent,MainPreviewState,MainPreviewTextView,ModelMemoryCacheScope,ModelPreviewJob,ModelPreviewSourceInspection,NotebookCellModel,NotebookMimeBundle,NotebookModel,NotebookOutputModel,NotebookPreviewJob,NotebookRenderBudget,OfficeDomBudget,OfficePreviewJob,ParsedXlsxWorksheet,PdfPreviewJob,SuppressedAttributes,XlsxSharedStrings,XlsxStyleTable,XlsxWorksheetMeta } from "../file-preview/contracts";
@@ -102,6 +103,8 @@ export class CodeCodexMainPreviewElement extends HTMLElement {
 
   _observedNativeViewport: HTMLElement | null = null;
 
+  _observedNativeHeader: HTMLElement | null = null;
+
   _conversationTitle = "Conversation";
 
   readonly _clippedLayout: boolean;
@@ -169,9 +172,7 @@ export class CodeCodexMainPreviewElement extends HTMLElement {
     this._nativeTitleObserver?.disconnect();
     this._nativeTitleObserver = null;
     this._nativeTitleObserverRoot = null;
-    this._nativeViewportObserver?.disconnect();
-    this._nativeViewportObserver = null;
-    this._observedNativeViewport = null;
+    this._syncNativeViewportBounds(this, null, null);
   }
 
   setSuspended(suspended: boolean): void {
@@ -1771,8 +1772,8 @@ export class CodeCodexMainPreviewElement extends HTMLElement {
     if (typeof scrollIntoView === "function") scrollIntoView.call(slot, { block: "nearest", inline: "nearest" });
   }
 
-  _nativeConversationViewport(parent: Element): HTMLElement | null {
-    if (!this._clippedLayout) return null;
+  _nativeConversationViewport(parent: Element, header: HTMLElement | null = null): HTMLElement | null {
+    if (!this._clippedLayout && !header) return null;
     const viewports = parent.querySelectorAll<HTMLElement>(
       ':scope > div > [data-app-shell-workspace-layout]',
     );
@@ -1780,33 +1781,39 @@ export class CodeCodexMainPreviewElement extends HTMLElement {
     return viewport?.parentElement?.parentElement === parent ? viewport : null;
   }
 
-  _syncNativeViewportBounds(parent: Element, viewport: HTMLElement | null): void {
-    if (!viewport) {
-      this._nativeViewportObserver?.disconnect();
-      this._observedNativeViewport = null;
-      this.style.removeProperty("left");
-      this.style.removeProperty("right");
-      return;
-    }
-    if (this._observedNativeViewport !== viewport) {
+  _syncNativeViewportBounds(parent: Element, viewport: HTMLElement | null, header: HTMLElement | null): void {
+    if (this._observedNativeViewport !== viewport || this._observedNativeHeader !== header) {
       this._nativeViewportObserver?.disconnect();
       this._observedNativeViewport = viewport;
-      if (typeof ResizeObserver !== "undefined") {
+      this._observedNativeHeader = header;
+      if (viewport || header) {
         this._nativeViewportObserver ??= new ResizeObserver(() => {
           const currentParent = this.parentElement;
-          const currentViewport = this._observedNativeViewport;
-          if (this._connected && currentParent?.matches(MAIN_SURFACE_SELECTOR) && currentViewport) {
-            this._syncNativeViewportBounds(currentParent, currentViewport);
+          if (this._connected && currentParent?.matches(MAIN_SURFACE_SELECTOR)) {
+            this._syncNativeViewportBounds(currentParent, this._observedNativeViewport, this._observedNativeHeader);
           }
         });
         this._nativeViewportObserver.observe(parent);
-        this._nativeViewportObserver.observe(viewport);
+        if (viewport) this._nativeViewportObserver.observe(viewport);
+        if (header) this._nativeViewportObserver.observe(header);
       }
     }
+    if (!header) this.style.removeProperty("--cle-native-preview-inset");
+    this.toggleAttribute("data-native-header-separated", !!header);
+    if (!viewport) {
+      this.style.removeProperty("left");
+      this.style.removeProperty("right");
+      if (!header) return;
+    }
     const parentRect = parent.getBoundingClientRect();
-    const viewportRect = viewport.getBoundingClientRect();
-    if (parentRect.width <= 0 || viewportRect.width <= 0) return;
     const parentStyle = getComputedStyle(parent);
+    if (header) {
+      const contentTop = parentRect.top + (Number.parseFloat(parentStyle.borderTopWidth) || 0);
+      const inset = Math.max(0, header.getBoundingClientRect().bottom - contentTop);
+      this.style.setProperty("--cle-native-preview-inset", `${inset}px`);
+    }
+    const viewportRect = viewport?.getBoundingClientRect();
+    if (!viewportRect || parentRect.width <= 0 || viewportRect.width <= 0) return;
     // Absolute offsets start at the main surface's padding edge, after its border.
     const contentLeft = parentRect.left + (Number.parseFloat(parentStyle.borderLeftWidth) || 0);
     const contentRight = parentRect.right - (Number.parseFloat(parentStyle.borderRightWidth) || 0);
@@ -1820,7 +1827,7 @@ export class CodeCodexMainPreviewElement extends HTMLElement {
       : null;
     if (!parent) {
       this._restoreSuppressedChildren();
-      this._syncNativeViewportBounds(this.parentElement ?? this, null);
+      this._syncNativeViewportBounds(this.parentElement ?? this, null, null);
       this._nativeTitleObserver?.disconnect();
       this._nativeTitleObserver = null;
       this._nativeTitleObserverRoot = null;
@@ -1833,8 +1840,10 @@ export class CodeCodexMainPreviewElement extends HTMLElement {
       this._childObserver.observe(parent, { childList: true, subtree: true });
     }
 
-    const nativeViewport = this._nativeConversationViewport(parent);
-    this._syncNativeViewportBounds(parent, nativeViewport);
+    const appShellHeader = nativeAppShellHeader(parent);
+    const nativeViewport = this._nativeConversationViewport(parent, appShellHeader);
+    const fixedHeader = nativeViewport ? appShellHeader : null;
+    this._syncNativeViewportBounds(parent, nativeViewport, fixedHeader);
 
     const directChildren = Array.from(parent.children);
     const nativeHeader = directChildren.find((child) => child.matches(
@@ -1844,17 +1853,17 @@ export class CodeCodexMainPreviewElement extends HTMLElement {
       '[data-testid="app-shell-header-context-menu-surface"]',
     ) ?? nativeHeader;
     const desired = new Set<Element>();
-    if (nativeHeaderSubject) desired.add(nativeHeaderSubject);
+    if (nativeHeaderSubject && nativeHeader !== fixedHeader) desired.add(nativeHeaderSubject);
 
-    if (this._clippedLayout) {
+    if (this._clippedLayout || fixedHeader) {
       const titleRoot = parent.closest('[data-app-shell-active-page="true"]') ?? document;
-      const focusedTitles = activePageElements<HTMLElement>(titleRoot,
+      const focusedTitles = fixedHeader ? [] : activePageElements<HTMLElement>(titleRoot,
         'header [data-app-shell-focus-area="main"] [data-app-shell-titlebar-content]',
       );
-      const titles = focusedTitles.length ? focusedTitles :
+      const titles = fixedHeader || focusedTitles.length ? focusedTitles :
         activePageElements<HTMLElement>(titleRoot, "header [data-app-shell-titlebar-content]");
       const title = titles.length === 1 ? titles[0] : null;
-      const header = title?.closest("header") ?? null;
+      const header = fixedHeader ?? title?.closest("header") ?? null;
       const observerRoot = header?.parentElement ??
         (this._nativeTitleObserverRoot?.isConnected ? this._nativeTitleObserverRoot : document.body);
       if (observerRoot !== this._nativeTitleObserverRoot) {
@@ -1864,7 +1873,7 @@ export class CodeCodexMainPreviewElement extends HTMLElement {
         this._nativeTitleObserver?.observe(observerRoot!, {
           childList: true,
           subtree: true,
-          characterData: observerRoot !== document.body,
+          characterData: !fixedHeader && observerRoot !== document.body,
         });
       }
       const titleText = title?.textContent?.trim() || "Conversation";
@@ -1886,11 +1895,11 @@ export class CodeCodexMainPreviewElement extends HTMLElement {
     }
 
     if (this._state.activePath !== null) {
-      if (this._clippedLayout && nativeViewport) {
+      if (nativeViewport && !nativeViewport.contains(fixedHeader)) {
         desired.add(nativeViewport);
       } else {
         for (const child of directChildren) {
-          if (child !== this && child !== nativeHeader) desired.add(child);
+          if (child !== this && child !== nativeHeader && !child.contains(fixedHeader)) desired.add(child);
         }
       }
     }

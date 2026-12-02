@@ -385,6 +385,15 @@ export const style6 = String.raw`  .git-history-extension .preview-extension-ico
     scrollbar-color: var(--cle-scroll-thumb) transparent;
     scrollbar-width: thin;
   }
+  .lunar-earthrise-panel { grid-template-rows: auto minmax(0, 1fr) auto; }
+  .lunar-earthrise-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px 10px;
+    border-top: 1px solid var(--cle-rule);
+  }
+  .lunar-earthrise-actions > .particle-library-clear { min-width: 0; margin: 0; text-align: center; }
   .startupTransition-settings-panel { width: min(800px, calc(100vw - 24px)); }
   .custom-background-panel { container-type: inline-size; }
   .custom-background-panel::before { display: none; }

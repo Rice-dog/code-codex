@@ -185,6 +185,10 @@
       "effect": "session-state"
     },
     {
+      "name": "explorer.plugins.preview",
+      "effect": "read"
+    },
+    {
       "name": "explorer.plugins.load",
       "effect": "read"
     },
@@ -215,6 +219,14 @@
     {
       "name": "explorer.installation.restart",
       "effect": "external-ui"
+    },
+    {
+      "name": "explorer.installation.restart.confirm",
+      "effect": "external-ui"
+    },
+    {
+      "name": "explorer.welcome.consume",
+      "effect": "session-state"
     },
     {
       "name": "explorer.host.updates.status",

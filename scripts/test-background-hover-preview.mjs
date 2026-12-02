@@ -10,7 +10,7 @@ const { version } = JSON.parse(readFileSync(resolve(ui, 'package.json'), 'utf8')
 const catalog = JSON.parse(readFileSync('resources/plugin-definitions.json', 'utf8')).plugins;
 const backgrounds = catalog.filter(plugin => plugin.id !== 'custom-background' && plugin.capabilities.includes('background')).map(plugin => plugin.id).sort();
 const clipDir = resolve('resources/market-previews');
-const clips = Object.fromEntries(['shallow-ocean', 'particle-image'].map(id => [id, readFileSync(resolve(clipDir, `${id}.webm`)).toString('base64')]));
+const clips = Object.fromEntries(['shallow-ocean', 'particle-image', 'lunar-earthrise'].map(id => [id, readFileSync(resolve(clipDir, `${id}.webm`)).toString('base64')]));
 assert.deepEqual(readdirSync(clipDir).filter(file => file.endsWith('.webm')).map(file => file.slice(0, -5)).sort(), backgrounds);
 for (const id of backgrounds) {
   const clip = readFileSync(resolve(clipDir, `${id}.webm`));
@@ -78,7 +78,7 @@ try {
   })()`), 'the preview is centered four pixels above the hovered card');
   await move(1, 1);
   await until('!video()', 'leaving the icon stops playback');
-  await evaluate(`market.style.top='0px';root.querySelector('.preview-market-list').scrollTop=root.querySelector('${ocean}').closest('article').offsetTop;true`);
+  await evaluate(`market.style.top='0px';root.querySelector('.preview-market-list').scrollTop=root.querySelector('${ocean}').closest('article').offsetTop;new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
   await hover(ocean);
   await until('video()?.matches(":popover-open")', 'preview reopens with little space above');
   assert.ok(await evaluate(`(()=>{
@@ -100,6 +100,14 @@ try {
   await hover('[data-plugin-icon="particle-image"]');
   await until('video()?.matches(":popover-open") && video().currentTime > 0.1', 'the actual particle clip plays before disposal');
   assert.ok(await evaluate('video().duration>=4.99 && video().duration<=5.01'), 'the particle image preview retains its five-second scene');
+  await move(1, 1);
+  await evaluate(`root.querySelector('[data-plugin-icon="particle-image"]').dataset.pluginIcon='lunar-earthrise'`);
+  await hover('[data-plugin-icon="lunar-earthrise"]');
+  await until('video()?.matches(":popover-open") && video().currentTime > 0.1', 'the actual Lunar Earthrise clip plays');
+  const dimensions = await evaluate('[video().videoWidth, video().videoHeight]');
+  assert.ok(dimensions[0] <= 800 && Math.abs(dimensions[0] / dimensions[1] - 16 / 9) < 0.025, `Lunar Earthrise retains the bounded 16:9 preview composition: ${dimensions.join('x')}`);
+  await evaluate('video().currentTime=7.4');
+  await until('!video().seeking && video().currentTime>=7.4 && video().readyState>=2', 'the Lunar Earthrise preview continues into the scene after the six-second opening');
   await evaluate('scope.dispose()');
   assert.equal(await evaluate('!!video()'), false);
   assert.equal(await evaluate('fixture.inspectBackgroundHoverPreview(document).status'), 'issue');

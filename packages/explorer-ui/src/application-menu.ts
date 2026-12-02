@@ -16,7 +16,8 @@ interface ApplicationMenuActions extends LoginStartupActions {
   hostUpdateStatus?(): Promise<{latest?:{type?:string;counts?:{pluginDependency?:number;needsReview?:number}};scan?:{status?:string};analysis?:{status?:string;message?:string;manualRetryRequired?:boolean};validation?:{status?:string;counts?:{issues?:number;manualGroups?:number};checkCounts?:{passed?:number;issues?:number;manual?:number};evidenceCounts?:{passed?:number;issues?:number;manual?:number}}}> ;
   retryHostUpdates?(): Promise<{scheduled:boolean}>;
   openHostUpdates?(): Promise<{opened:boolean}>;
-  restartCodeCodex(): Promise<{ scheduled: boolean }>;
+  restartCodeCodex(): Promise<{ scheduled: boolean; confirmation: string }>;
+  confirmRestartCodeCodex(confirmation: string): Promise<unknown>;
   openUninstaller(): Promise<{ opened: boolean; windowReady?: boolean }>;
 }
 
@@ -583,9 +584,14 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
     renderActionProgress();
     void actions.restartCodeCodex().then(result=>{
       if(signal.aborted || restartPhase !== 'preparing')return;
-      if(result?.scheduled!==true)throw Error('Restart was not scheduled.');
+      if(result?.scheduled!==true || typeof result.confirmation !== 'string' || !result.confirmation) {
+        throw Error('Restart was not scheduled.');
+      }
       restartPhase='scheduled';
       renderActionProgress();
+      // Closing may remove the renderer before this reply arrives. The worker
+      // reports a failed or missing confirmation through the existing event.
+      void actions.confirmRestartCodeCodex(result.confirmation).catch(() => undefined);
     }).catch(error=>{
       if(signal.aborted)return;
       restartPhase=undefined;

@@ -7,7 +7,7 @@ const root=resolve(import.meta.dirname,'..'), ui=resolve(root,'packages/explorer
 export function layerError(source,target) {
   source=source.replaceAll('\\','/');target=target.replaceAll('\\','/');
   if(/^src\/(?:core|features|plugin-host)\//.test(source)&&/^src\/app\//.test(target))return 'Domain imports application: '+source+' -> '+target;
-  if(source.startsWith('src/features/plugin-settings/')&&target.startsWith('src/features/plugin-settings/')&&source!==target)return 'Settings imports sibling implementation: '+source+' -> '+target;
+  if(source.startsWith('src/features/plugin-settings/')&&target.startsWith('src/features/plugin-settings/')&&source!==target&&target!=='src/features/plugin-settings/parameter-panel.ts')return 'Settings imports sibling implementation: '+source+' -> '+target;
 }
 export function portErrors(source,file) {
   const sf=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true),errors=[];

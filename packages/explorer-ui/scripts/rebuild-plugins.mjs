@@ -1,3 +1,4 @@
+import {buildLunarEarthrise} from './build-lunar-earthrise.mjs';
 import {buildLiquidAscii} from './build-liquid-ascii.mjs';
 import {buildSpectralDrape} from './build-spectral-drape.mjs';
 import {buildLanRemote} from './build-lan-remote.mjs';
@@ -26,6 +27,7 @@ export async function rebuildPlugins(root,options,selection){
   const catalog=await buildBackgroundPackages(root,options,stage);
   catalog.push(await buildLanRemote(root,options,stage));
   catalog.push(await buildLiquidAscii(root,options,stage));
+  catalog.push(await buildLunarEarthrise(root,options,stage));
   catalog.push(await buildSpectralDrape(root,options,stage));
   catalog.push(await buildAsciiTiles(root,options,stage));
   catalog.push(await buildShallowOcean(root,options,stage));

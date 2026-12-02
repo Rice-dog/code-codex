@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 84,
+  "revision": 89,
   "rules": [
     {
       "id": "plugin-background-hover-preview",
@@ -60,12 +60,16 @@
         "packages/explorer-ui/src/native-workspace-background.ts",
         "packages/explorer-ui/src/host-update-feature-inspection.ts",
         "packages/explorer-ui/src/app/explorer-element.ts",
+        "packages/explorer-ui/src/app/main-preview-element.ts",
+        "packages/explorer-ui/src/components/styles/main-preview.ts",
+        "packages/explorer-ui/src/host/native-preview-titlebar.ts",
         "packages/explorer-ui/src/features/workspace/directory-jobs.ts",
         "crates/launcher/src/bridge/routes/workspace.rs"
       ],
       "tests": [
         "scripts/test-codex-layout.mjs",
         "scripts/test-codex-current-ui.mjs",
+        "scripts/test-preview-native-header.mjs",
         "scripts/test-account-selector.mjs",
         "scripts/test-account-thread-identity.mjs",
         "scripts/test-host-update-probes.mjs",
@@ -98,7 +102,8 @@
         "data-app-shell-sidebar-trigger",
         "data-app-shell-titlebar",
         "data-pip-obstacle",
-        "data-app-shell-titlebar-content"
+        "data-app-shell-titlebar-content",
+        "data-app-shell-page-surface"
       ],
       "paths": [],
       "checks": [
@@ -115,6 +120,7 @@
         "Welcome recognizes visible mounted native Home and waits during sign-in, loading, an active splash, or a hidden document. Verify the welcome-only backdrop is transparent, and its SVG close control is centered and retains keyboard focus. Real install eligibility is separate: clean Setup/MSI installation and purge/reinstall show once; update, repair, and retained-settings reinstall stay quiet. Simultaneous windows share one native claim.",
         "Quick tour resolves actual Plugin Market, version and top Code-Codex buttons. Missing or ambiguous targets on a mounted host surface are reported without opening UI. The menu opens the shared welcome without claiming first-install eligibility. The tour starts from its Quick tour action. Verify protected target and card brightness against the dimmed surroundings, hidden-target fallback, narrow-window placement, and Skip/Escape/Done cleanup. No implicit update or market action.",
         "Masthead collision: check both the native titlebar content marker and the fixed app-shell header mark. Compare native header left and tree right in expanded and collapsed states, keep inactive pages and drawer layouts out of the inline reservation.",
+        "A mounted native app-shell header and file preview use separate rows. Observe the whole tab strip against the native title and actions. Verify one and many tabs, narrowed and split panes, restoration after closing, and preserve the older titlebar-content adapter. The former fixed-width same-row overlay must fail.",
         "Open and close directories, then refresh visible directories and confirm stable selection and preservation of expanded folders. Test missing/deleted directory and a late workspace response.",
         "Filter loaded files, clear the query, and verify directory navigation and empty-result feedback.",
         "Verify keyboard and range selection, context actions, open/close preview tabs, drag/selection behavior, and desktop reveal on a disposable workspace.",
@@ -138,6 +144,7 @@
         "background.market-layout",
         "background.split-layout",
         "host.tree-titlebar-clearance",
+        "host.preview-titlebar-clearance",
         "host.tree-shortcuts",
         "host.tree-refresh",
         "host.tree-collapse",
@@ -149,6 +156,7 @@
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
         "Open an existing conversation and New Chat. Confirm the file tree follows the correct workspace and the composer remains usable.",
+        "Open one file and then several in a signed-in conversation. Verify that the native left title and right actions still work above the scrollable file tabs, then return to Conversation and close the tabs.",
         "Navigate away/back and close the view. Confirm there is one tree and no stale controls.",
         "Open Side chat, resize the split, expand/collapse the file tree and inspect the first characters and composer. Close the split and confirm native single-pane sizing.",
         "Use an isolated installation to verify clean install and full purge then reinstall, version-footer upgrades, and retained-settings reinstalls. Check both welcome buttons on the first visible managed Home and when opened via the top menu. Verify the spotlit button and card stay bright across all three steps, and repeat with the explorer collapsed and in a narrow window.",
@@ -324,7 +332,13 @@
         "packages/explorer-ui/src/plugin-host/backgrounds/liquid-ascii.ts",
         "packages/explorer-ui/src/effects/liquid-ascii/model.ts",
         "packages/explorer-ui/src/effects/liquid-ascii/worker.ts",
-        "packages/explorer-ui/src/features/plugin-settings/liquid-ascii.ts"
+        "packages/explorer-ui/src/features/plugin-settings/liquid-ascii.ts",
+        "packages/explorer-ui/src/plugin-host/backgrounds/lunar-earthrise.ts",
+        "packages/explorer-ui/plugins/appearance/lunar-earthrise/renderer.tsx",
+        "packages/explorer-ui/plugins/appearance/lunar-earthrise/original/components/ui/crystal-palace-3d.ts",
+        "packages/explorer-ui/src/effects/lunar-earthrise/model.ts",
+        "packages/explorer-ui/src/components/styles/git-history.ts",
+        "packages/explorer-ui/src/features/plugin-settings/lunar-earthrise.ts"
       ],
       "tests": [
         "scripts/test-appearance-adapter.mjs",
@@ -336,7 +350,8 @@
         "scripts/test-collapsed-tree-opacity.mjs",
         "scripts/test-ui-responsiveness.mjs",
         "scripts/test-categorized-plugin-market.mjs",
-        "scripts/test-liquid-ascii.mjs"
+        "scripts/test-liquid-ascii.mjs",
+        "scripts/test-lunar-earthrise.mjs"
       ],
       "tokens": [
         "app.appearance.get",
@@ -362,6 +377,7 @@
       ],
       "paths": [],
       "checks": [
+        "Lunar Earthrise uses the original dual-canvas WebGL scene and Crystal Palace meshes. Verify the saved desktop defaults, parameter ranges, equal-width replay and reset footer, the drawn station canvas beneath the opening, immediate reveal, ghost-free disable, and a hover video with the full opening followed by the scene.",
         "Read the unique official Appearance action from the mounted workspace. Accept old scoped services and current numbered services without the retired coordinator. Verify confirmed dark/light transitions, background enable/disable restore, unchanged controls/media, and rejected missing or ambiguous services.",
         "With a supported background enabled, the mounted workspace's direct decorative backing is transparent across the file tree and native conversation. Detect opaque fills and generated layers, including when both foreground surface sliders already read zero. Preserve intentional masks, restore the official backing when the background is disabled, and keep unobserved states manual.",
         "Spectral Drape uses shared ManagedBackgroundController, independent Worker first-frame, native settings surface transparency and theme lease. Test download without activation, parameter/reset persistence, shared ASCII panel, reduced-motion/paused idle, startup copy and cleanup; no account/switch checks or new waits.",
@@ -415,11 +431,15 @@
         "packages/explorer-ui/src/bridge.ts",
         "crates/launcher/src/bridge/routes/installation.rs",
         "crates/launcher/src/menu_restart.rs",
+        "crates/launcher/src/process_guard.rs",
+        "crates/launcher/src/process_preflight.rs",
+        "crates/launcher/src/main.rs",
         "crates/launcher/src/bin/code-codex-uninstall.rs",
         "crates/launcher/src/gui_support.rs"
       ],
       "tests": [
         "scripts/test-application-menu.mjs",
+        "crates/launcher/src/menu_restart.rs",
         "scripts/test-host-update-probes.mjs",
         "crates/launcher/src/host_updates/validation_tests.rs"
       ],
@@ -447,7 +467,7 @@
         "check-updates: keep the original row visible while the shared release check resolves. Join an in-flight startup check without repeating it. Close on installer dialog handoff and verify no-update, errors and explicit dismissal.",
         "repository: open the fixed project repository URL through the normal native external-link action.",
         "login-startup: toggle registration in an isolated install without duplicating startup entries.",
-        "restart: keep the progress row through preparation, scheduling and focus loss until the old window closes. Block repeated activation and clear pending on rejection or worker failure. Verify managed relaunch and Bridge in a disposable session.",
+        "restart: keep the progress row visible through preparation, confirmation and focus loss. Confirm only after the scheduled state is rendered in the requesting document. Reject a wrong operation, stale document or absent confirmation without closing. Recheck the pinned process and unique direct dual-stack loopback owner, using the full ancestry check when direct ownership is unavailable. Keep duplicate and failure handling. Verify graceful exit, managed relaunch and Bridge in an isolated session.",
         "uninstall: keep the progress row until the owned wizard confirms Shown. A focus transfer, staging process spawn or legacy opened-only receipt cannot close the menu. Reject duplicate clicks, allow explicit dismissal, restore on failure, and verify wizard cancellation preserves files/settings in a disposable install.",
         "Sweep ordinary and submenu rows with the menu open. The native popover branch keeps pointer entry free of placement reads and DOM visibility/ARIA attribute rewrites, links the trigger to the submenu, and exposes browser-managed expanded state. Verify placement on open, resize, scroll and label change and keyboard behavior on the capability fallback.",
         "Once language indicators exist, the selected and unselected icons must not paint while the submenu is closed, even though it remains measurable. Opening exposes only the selected icon. An overriding visible child is a regression on both popover and fallback paths."

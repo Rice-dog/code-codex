@@ -5,7 +5,7 @@ import type {DarkBackgroundPluginId} from '../../contracts/explorer-model';
 import {getLocale,subscribeLanguage} from '../../i18n';
 import {recordCaughtRuntimeError} from '../../runtime-operations';
 const text=(en:string,zh:string)=>getLocale()==='zh-CN'?zh:en;
-export interface ParameterPanelConfig {textKeys?:readonly string[];id:DarkBackgroundPluginId;slug:string;prefix:string;nameEn:string;nameZh:string;groups:ReadonlyArray<readonly [string,string,readonly string[]]>;defaults:Record<string,number|string|boolean>;labels:Record<string,readonly [string,string,string?]>;ranges:Record<string,readonly [number,number,number]>;}
+export interface ParameterPanelConfig {formatValue?(key:string,value:number):string;textKeys?:readonly string[];id:DarkBackgroundPluginId;slug:string;prefix:string;nameEn:string;nameZh:string;groups:ReadonlyArray<readonly [string,string,readonly string[]]>;defaults:Record<string,number|string|boolean>;labels:Record<string,readonly [string,string,string?]>;ranges:Record<string,readonly [number,number,number]>;}
 export interface ParameterSettingsPorts {
  readonly shadow:ShadowRoot;
  readonly runtime:{readonly enabled:boolean;readonly pending:boolean;readonly error:string|undefined;readonly settings:Record<string,number|string|boolean>;updateSettings(value:Record<string,number|string|boolean>):void;subscribe(listener:()=>void):()=>void;};
@@ -74,7 +74,7 @@ export class ParameterSettingsController {
    this.#panel.querySelector(`[data-${this.config.prefix}-label="${key}"]`)!.textContent=text(label[0],label[1]);
    if(input.type==='checkbox')input.checked=value===true;else input.value=String(value);
    input.disabled=runtime.pending;
-   this.#panel.querySelector(`[data-${this.config.prefix}-output="${key}"]`)!.textContent=input.type==='range'?`${Number(Number(value).toFixed(2))}${label[2]??''}`:'';
+   this.#panel.querySelector(`[data-${this.config.prefix}-output="${key}"]`)!.textContent=input.type==='range'?(this.config.formatValue?.(key,Number(value))??`${Number(Number(value).toFixed(2))}${label[2]??''}`):'';
   }
   const error=this.#panel.querySelector<HTMLElement>(`.${this.config.slug}-error`)!;error.hidden=!runtime.error;error.textContent=runtime.error??'';
  }

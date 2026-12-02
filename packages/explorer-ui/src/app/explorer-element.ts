@@ -8,6 +8,9 @@ import {attachPluginPins} from '../components/plugin-pins';
 import {attachPluginShortcuts} from '../components/plugin-shortcuts';
 import {AsciiTilesSettingsController,asciiTilesCardMarkup,asciiTilesPanelMarkup} from '../features/plugin-settings/ascii-tiles';
 import {SpectralDrapeSettingsController,spectralDrapeCardMarkup,spectralDrapePanelMarkup} from '../features/plugin-settings/spectral-drape';
+import {LunarEarthriseSettingsController, lunarEarthriseCardMarkup, lunarEarthrisePanelMarkup} from '../features/plugin-settings/lunar-earthrise';
+import {getLunarEarthriseBackgroundController} from '../plugin-host/backgrounds/lunar-earthrise';
+import {LUNAR_EARTHRISE_ID} from '../effects/lunar-earthrise/model';
 import {LiquidAsciiSettingsController,liquidAsciiCardMarkup,liquidAsciiPanelMarkup} from '../features/plugin-settings/liquid-ascii';
 import {getAsciiTilesBackgroundController} from '../plugin-host/backgrounds/ascii-tiles';
 import {getSpectralDrapeBackgroundController} from '../plugin-host/backgrounds/spectral-drape';
@@ -176,6 +179,7 @@ export class CodeCodexElement extends HTMLElement {
         panels.register('ascii-tiles',focus=>this.#asciiTilesSettings.close(focus));
         panels.register('spectral-drape',focus=>this.#spectralDrapeSettings.close(focus));
         panels.register('liquid-ascii',focus=>this.#liquidAsciiSettings.close(focus));
+        panels.register('lunar-earthrise',focus=>this.#lunarEarthriseSettings.close(focus));
         panels.register('particle',focus=>this.#particleSettings.closeParticleSettings(focus));
         panels.register('black-hole',focus=>this.#blackholeSettings.closeBlackHoleSettings(focus));
         panels.register('glow-horizon',focus=>this.#glowhorizonSettings.closeGlowHorizonSettings(focus));
@@ -195,7 +199,7 @@ export class CodeCodexElement extends HTMLElement {
     get #backgroundActions(): BackgroundActions {
       if (!this.#backgroundActionsValue) {
         const owner=this;
-        const entries=[{id:LIQUID_ASCII_BACKGROUND_PLUGIN_ID,packageId:"liquid-ascii",label:"Liquid ASCII Background",runtime:this.#liquidAsciiRuntime},{id:SPECTRAL_DRAPE_BACKGROUND_PLUGIN_ID,packageId:"spectral-drape",label:"Spectral Drape Background",runtime:this.#spectralDrapeRuntime},{id:SHALLOW_OCEAN_ID,packageId:"shallow-ocean",label:"Shallow Ocean Letters Background",runtime:this.#shallowOceanRuntime},{id:ASCII_TILES_BACKGROUND_PLUGIN_ID,packageId:"ascii-tiles",label:"ASCII Tiles Background",runtime:this.#asciiTilesRuntime},{id:PARTICLE_BACKGROUND_PLUGIN_ID,packageId:"particle-image",label:"Particle Image Background",runtime:this.#particleBackgroundController},{id:BLACK_HOLE_BACKGROUND_PLUGIN_ID,packageId:"black-hole",label:"Black Hole Background",runtime:this.#blackHoleBackgroundController},{id:GLOW_HORIZON_BACKGROUND_PLUGIN_ID,packageId:"glow-horizon",label:"Glow Horizon Background",runtime:this.#glowHorizonBackgroundController},{id:HEAVENLY_CLOUD_BACKGROUND_PLUGIN_ID,packageId:"heavenly-cloud",label:"Heavenly Cloud Background",runtime:this.#heavenlyCloudBackgroundController},{id:AURORA_IONOSPHERE_BACKGROUND_PLUGIN_ID,packageId:"aurora-ionosphere",label:"Aurora Ionosphere Background",runtime:this.#auroraIonosphereBackgroundController},{id:MILKY_WAY_BACKGROUND_PLUGIN_ID,packageId:"milky-way",label:"Milky Way Background",runtime:this.#milkyWayBackgroundController},{id:MOUNTAIN_BACKGROUND_PLUGIN_ID,packageId:"mountain",label:"Layered Mountain Background",runtime:this.#mountainController},{id:CLOUD_TRAIN_BACKGROUND_PLUGIN_ID,packageId:"cloud-train",label:"Cloud Train Background",runtime:this.#cloudTrainController},{id:PIXEL_SCULPT_BACKGROUND_PLUGIN_ID,packageId:"pixel-sculpt",label:"Pixel Sculpt Background",runtime:this.#pixelSculptController},{id:BLINKING_SQUARES_BACKGROUND_PLUGIN_ID,packageId:"blinking-squares",label:"Blinking Squares Background",runtime:this.#blinkingSquaresController}] as const;
+        const entries=[{id:LUNAR_EARTHRISE_ID,packageId:"lunar-earthrise",label:"Lunar Earthrise Background",runtime:this.#lunarEarthriseRuntime},{id:LIQUID_ASCII_BACKGROUND_PLUGIN_ID,packageId:"liquid-ascii",label:"Liquid ASCII Background",runtime:this.#liquidAsciiRuntime},{id:SPECTRAL_DRAPE_BACKGROUND_PLUGIN_ID,packageId:"spectral-drape",label:"Spectral Drape Background",runtime:this.#spectralDrapeRuntime},{id:SHALLOW_OCEAN_ID,packageId:"shallow-ocean",label:"Shallow Ocean Letters Background",runtime:this.#shallowOceanRuntime},{id:ASCII_TILES_BACKGROUND_PLUGIN_ID,packageId:"ascii-tiles",label:"ASCII Tiles Background",runtime:this.#asciiTilesRuntime},{id:PARTICLE_BACKGROUND_PLUGIN_ID,packageId:"particle-image",label:"Particle Image Background",runtime:this.#particleBackgroundController},{id:BLACK_HOLE_BACKGROUND_PLUGIN_ID,packageId:"black-hole",label:"Black Hole Background",runtime:this.#blackHoleBackgroundController},{id:GLOW_HORIZON_BACKGROUND_PLUGIN_ID,packageId:"glow-horizon",label:"Glow Horizon Background",runtime:this.#glowHorizonBackgroundController},{id:HEAVENLY_CLOUD_BACKGROUND_PLUGIN_ID,packageId:"heavenly-cloud",label:"Heavenly Cloud Background",runtime:this.#heavenlyCloudBackgroundController},{id:AURORA_IONOSPHERE_BACKGROUND_PLUGIN_ID,packageId:"aurora-ionosphere",label:"Aurora Ionosphere Background",runtime:this.#auroraIonosphereBackgroundController},{id:MILKY_WAY_BACKGROUND_PLUGIN_ID,packageId:"milky-way",label:"Milky Way Background",runtime:this.#milkyWayBackgroundController},{id:MOUNTAIN_BACKGROUND_PLUGIN_ID,packageId:"mountain",label:"Layered Mountain Background",runtime:this.#mountainController},{id:CLOUD_TRAIN_BACKGROUND_PLUGIN_ID,packageId:"cloud-train",label:"Cloud Train Background",runtime:this.#cloudTrainController},{id:PIXEL_SCULPT_BACKGROUND_PLUGIN_ID,packageId:"pixel-sculpt",label:"Pixel Sculpt Background",runtime:this.#pixelSculptController},{id:BLINKING_SQUARES_BACKGROUND_PLUGIN_ID,packageId:"blinking-squares",label:"Blinking Squares Background",runtime:this.#blinkingSquaresController}] as const;
         this.#backgroundActionsValue=new BackgroundActions({
           coordinator:this.#appearanceCoordinator, entries:[...entries,{id:TRANSPARENT_BACKGROUND_PLUGIN_ID,label:'Transparent Background',runtime:this.#nativeWindowBackground,activationOrder:'before-exclusion',preserveThemeOnExclusion:false}], get enabled(){return owner.#enabledAppearancePlugins;},
           connected:()=>this.#connected&&!this.#dismissed,
@@ -351,14 +355,17 @@ export class CodeCodexElement extends HTMLElement {
     readonly #asciiTilesRuntime=getAsciiTilesBackgroundController();
     readonly #spectralDrapeRuntime=getSpectralDrapeBackgroundController();
     readonly #liquidAsciiRuntime=getLiquidAsciiBackgroundController();
+    readonly #lunarEarthriseRuntime=getLunarEarthriseBackgroundController();
     readonly #shallowOceanRuntime=getShallowOceanBackgroundController();
     readonly #asciiTilesSettings:AsciiTilesSettingsController;
     readonly #spectralDrapeSettings:SpectralDrapeSettingsController;
     readonly #liquidAsciiSettings:LiquidAsciiSettingsController;
+    readonly #lunarEarthriseSettings:LunarEarthriseSettingsController;
     readonly #shallowOceanSettings:ShallowOceanSettingsController;
     #asciiTilesUnsubscribe:(()=>void)|undefined;
     #spectralDrapeUnsubscribe:(()=>void)|undefined;
     #liquidAsciiUnsubscribe:(()=>void)|undefined;
+    #lunarEarthriseUnsubscribe:(()=>void)|undefined;
     #shallowOceanUnsubscribe:(()=>void)|undefined;
     readonly #surfaceOpacity: SurfaceOpacityPlugin;
     #multiAccount: MultiAccountPlugin;
@@ -628,7 +635,7 @@ export class CodeCodexElement extends HTMLElement {
                 <button class="preview-market-category" type="button" role="tab" aria-selected="false" aria-controls="cle-developer-tools-section" data-preview-market-category="developer-tools">Tools</button>
               </div>
               <section class="preview-market-section" id="cle-appearance-section" role="tabpanel" data-preview-market-section="appearance">
-                <div class="preview-market-section-list"><article class="preview-extension appearance-extension" data-appearance-plugin="code-codex.custom-background-background"><span class="preview-extension-icon" aria-hidden="true">${icons.preview}</span><div class="preview-extension-copy"><div class="preview-extension-title-row"><h4 data-plugin-name>Custom Background</h4><span class="preview-extension-status custom-background-status">Disabled</span></div></div><div class="preview-extension-actions"><button type="button" class="preview-extension-action custom-background-enable" aria-pressed="false">Enable</button><button type="button" class="particle-settings-trigger custom-background-settings" aria-label="Configure Custom Background" aria-haspopup="dialog" aria-controls="cle-custom-background-settings" aria-expanded="false">${icons.sliders}</button></div></article>${liquidAsciiCardMarkup()}${spectralDrapeCardMarkup()}${shallowOceanCardMarkup()}${asciiTilesCardMarkup()}${surfaceOpacityCardMarkup()}${transparentBackgroundCardMarkup()}${particleBackgroundCardMarkup()}${blackHoleBackgroundCardMarkup()}${glowHorizonBackgroundCardMarkup()}${heavenlyCloudBackgroundCardMarkup()}${auroraIonosphereBackgroundCardMarkup()}${milkyWayBackgroundCardMarkup()}${mountainCardMarkup()}${cloudTrainCardMarkup()}${pixelSculptCardMarkup()}${blinkingSquaresCardMarkup()}${startupTransitionCardMarkup()}</div>
+                <div class="preview-market-section-list"><article class="preview-extension appearance-extension" data-appearance-plugin="code-codex.custom-background-background"><span class="preview-extension-icon" aria-hidden="true">${icons.preview}</span><div class="preview-extension-copy"><div class="preview-extension-title-row"><h4 data-plugin-name>Custom Background</h4><span class="preview-extension-status custom-background-status">Disabled</span></div></div><div class="preview-extension-actions"><button type="button" class="preview-extension-action custom-background-enable" aria-pressed="false">Enable</button><button type="button" class="particle-settings-trigger custom-background-settings" aria-label="Configure Custom Background" aria-haspopup="dialog" aria-controls="cle-custom-background-settings" aria-expanded="false">${icons.sliders}</button></div></article>${lunarEarthriseCardMarkup()}${liquidAsciiCardMarkup()}${spectralDrapeCardMarkup()}${shallowOceanCardMarkup()}${asciiTilesCardMarkup()}${surfaceOpacityCardMarkup()}${transparentBackgroundCardMarkup()}${particleBackgroundCardMarkup()}${blackHoleBackgroundCardMarkup()}${glowHorizonBackgroundCardMarkup()}${heavenlyCloudBackgroundCardMarkup()}${auroraIonosphereBackgroundCardMarkup()}${milkyWayBackgroundCardMarkup()}${mountainCardMarkup()}${cloudTrainCardMarkup()}${pixelSculptCardMarkup()}${blinkingSquaresCardMarkup()}${startupTransitionCardMarkup()}</div>
               </section>
               <section class="preview-market-section" id="cle-file-preview-section" role="tabpanel" data-preview-market-section="file-preview" hidden>
                 <div class="preview-market-section-list">${PREVIEWER_DEFINITIONS.map(previewerCardMarkup).join("")}</div>
@@ -664,7 +671,7 @@ export class CodeCodexElement extends HTMLElement {
       ${pixelSculptPanelMarkup()}
       ${blinkingSquaresPanelMarkup()}
       ${startupTransitionPanelMarkup()}
-      ${liquidAsciiPanelMarkup()}${spectralDrapePanelMarkup()}${shallowOceanPanelMarkup()}${asciiTilesPanelMarkup()}${surfaceOpacityPanelMarkup(bilingualLabelMarkup)}${multiAccountPanelMarkup()}${lanRemotePanelMarkup()}
+      ${lunarEarthrisePanelMarkup()}${liquidAsciiPanelMarkup()}${spectralDrapePanelMarkup()}${shallowOceanPanelMarkup()}${asciiTilesPanelMarkup()}${surfaceOpacityPanelMarkup(bilingualLabelMarkup)}${multiAccountPanelMarkup()}${lanRemotePanelMarkup()}
       <button class="collapsed-tab" type="button" title="Open Code-Codex" aria-label="Open Code-Codex">${icons.collapse}</button>
       <div class="sr-only live-region" aria-live="polite" aria-atomic="true"></div>
     `;
@@ -677,6 +684,9 @@ export class CodeCodexElement extends HTMLElement {
         this.#lanRemote?.close();
         this.#multiAccount.close();},notice:message=>this.#showActionNotice(message,'error')});
         this.#liquidAsciiSettings=new LiquidAsciiSettingsController({shadow:this.#shadow,runtime:this.#liquidAsciiRuntime,actions:{toggle:id=>this.#backgroundActions.toggle(id),deactivate:id=>this.#backgroundActions.deactivate(id),initialize:(id,generation)=>this.#backgroundActions.initialize(id,generation),get busy(){return ownerForAscii.#backgroundActions.busy;}},enabled:()=>this.#enabledAppearancePlugins.has(LIQUID_ASCII_BACKGROUND_PLUGIN_ID),closeOthers:()=>{this.#settingsPanels.closeOthers('liquid-ascii');this.#surfaceOpacity.close();
+        this.#lanRemote?.close();
+        this.#multiAccount.close();},notice:message=>this.#showActionNotice(message,'error')});
+        this.#lunarEarthriseSettings=new LunarEarthriseSettingsController({shadow:this.#shadow,runtime:this.#lunarEarthriseRuntime,actions:{toggle:id=>this.#backgroundActions.toggle(id),deactivate:id=>this.#backgroundActions.deactivate(id),initialize:(id,generation)=>this.#backgroundActions.initialize(id,generation),get busy(){return ownerForAscii.#backgroundActions.busy;}},enabled:()=>this.#enabledAppearancePlugins.has(LUNAR_EARTHRISE_ID),closeOthers:()=>{this.#settingsPanels.closeOthers('lunar-earthrise');this.#surfaceOpacity.close();
         this.#lanRemote?.close();
         this.#multiAccount.close();},notice:message=>this.#showActionNotice(message,'error')});
         this.#shallowOceanSettings=new ShallowOceanSettingsController({shadow:this.#shadow,runtime:this.#shallowOceanRuntime,actions:{toggle:id=>this.#backgroundActions.toggle(id),deactivate:id=>this.#backgroundActions.deactivate(id),initialize:(id,generation)=>this.#backgroundActions.initialize(id,generation),get busy(){return ownerForAscii.#backgroundActions.busy;}},enabled:()=>this.#enabledAppearancePlugins.has(SHALLOW_OCEAN_ID),closeOthers:()=>{this.#settingsPanels.closeOthers('shallow-ocean');this.#surfaceOpacity.close();
@@ -1101,14 +1111,17 @@ export class CodeCodexElement extends HTMLElement {
         this.#asciiTilesSettings.start();
         this.#spectralDrapeSettings.start();
         this.#liquidAsciiSettings.start();
+        this.#lunarEarthriseSettings.start();
         this.#shallowOceanSettings.start();
         this.#asciiTilesUnsubscribe?.();
         this.#spectralDrapeUnsubscribe?.();
         this.#liquidAsciiUnsubscribe?.();
+        this.#lunarEarthriseUnsubscribe?.();
         this.#shallowOceanUnsubscribe?.();
         this.#asciiTilesUnsubscribe=this.#asciiTilesRuntime.subscribe(()=>{if(!this.#connected)return;if(this.#asciiTilesRuntime.stoppedForExternalThemeChange&&this.#enabledAppearancePlugins.delete(ASCII_TILES_BACKGROUND_PLUGIN_ID))this.#writeEnabledAppearancePlugins();this.#renderPreviewMarket();});
         this.#spectralDrapeUnsubscribe=this.#spectralDrapeRuntime.subscribe(()=>{if(!this.#connected)return;if(this.#spectralDrapeRuntime.stoppedForExternalThemeChange&&this.#enabledAppearancePlugins.delete(SPECTRAL_DRAPE_BACKGROUND_PLUGIN_ID))this.#writeEnabledAppearancePlugins();this.#renderPreviewMarket();});
         this.#liquidAsciiUnsubscribe=this.#liquidAsciiRuntime.subscribe(()=>{if(!this.#connected)return;if(this.#liquidAsciiRuntime.stoppedForExternalThemeChange&&this.#enabledAppearancePlugins.delete(LIQUID_ASCII_BACKGROUND_PLUGIN_ID))this.#writeEnabledAppearancePlugins();this.#renderPreviewMarket();});
+        this.#lunarEarthriseUnsubscribe=this.#lunarEarthriseRuntime.subscribe(()=>{if(!this.#connected)return;if(this.#lunarEarthriseRuntime.stoppedForExternalThemeChange&&this.#enabledAppearancePlugins.delete(LUNAR_EARTHRISE_ID))this.#writeEnabledAppearancePlugins();this.#renderPreviewMarket();});
         this.#shallowOceanUnsubscribe=this.#shallowOceanRuntime.subscribe(()=>{if(!this.#connected)return;if(this.#shallowOceanRuntime.stoppedForExternalThemeChange&&this.#enabledAppearancePlugins.delete(SHALLOW_OCEAN_ID))this.#writeEnabledAppearancePlugins();this.#renderPreviewMarket();});
         this.#backgroundInitialization = this.#backgroundActions.restore([
             PARTICLE_BACKGROUND_PLUGIN_ID, BLACK_HOLE_BACKGROUND_PLUGIN_ID, GLOW_HORIZON_BACKGROUND_PLUGIN_ID,
@@ -1183,10 +1196,12 @@ export class CodeCodexElement extends HTMLElement {
         this.#asciiTilesSettings.stop();
         this.#spectralDrapeSettings.stop();
         this.#liquidAsciiSettings.stop();
+        this.#lunarEarthriseSettings.stop();
         this.#shallowOceanSettings.stop();
         this.#asciiTilesUnsubscribe?.();this.#asciiTilesUnsubscribe=undefined;
         this.#spectralDrapeUnsubscribe?.();this.#spectralDrapeUnsubscribe=undefined;
         this.#liquidAsciiUnsubscribe?.();this.#liquidAsciiUnsubscribe=undefined;
+        this.#lunarEarthriseUnsubscribe?.();this.#lunarEarthriseUnsubscribe=undefined;
         this.#shallowOceanUnsubscribe?.();this.#shallowOceanUnsubscribe=undefined;
         this.#surfaceOpacity.stop();
         this.#lanRemote.dispose();
@@ -1345,6 +1360,7 @@ export class CodeCodexElement extends HTMLElement {
         await this.#asciiTilesRuntime.disable();
         await this.#spectralDrapeRuntime.disable();
         await this.#liquidAsciiRuntime.disable();
+        await this.#lunarEarthriseRuntime.disable();
         await this.#shallowOceanRuntime.disable();
         window.dispatchEvent(new Event('code-codex:custom-background-stop'));
         this.#disableButton.disabled = true;
@@ -1611,6 +1627,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#asciiTilesSettings.render();
         this.#spectralDrapeSettings.render();
         this.#liquidAsciiSettings.render();
+        this.#lunarEarthriseSettings.render();
         this.#shallowOceanSettings.render();
         this.#surfaceOpacity.render();
         this.#lanRemote.render();
@@ -2144,6 +2161,7 @@ export class CodeCodexElement extends HTMLElement {
         if (this.#asciiTilesSettings.containsEvent(event))return;
         if (this.#spectralDrapeSettings.containsEvent(event))return;
         if (this.#liquidAsciiSettings.containsEvent(event))return;
+        if (this.#lunarEarthriseSettings.containsEvent(event))return;
         if (this.#shallowOceanSettings.containsEvent(event))return;
         if(this.#lanRemote.containsEvent(event))return;
         if(this.#multiAccount.containsEvent(event))return;
@@ -2152,6 +2170,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#asciiTilesSettings.close();
         this.#spectralDrapeSettings.close();
         this.#liquidAsciiSettings.close();
+        this.#lunarEarthriseSettings.close();
         this.#shallowOceanSettings.close();
         this.#surfaceOpacity.close();
         this.#lanRemote?.close();
@@ -3286,6 +3305,7 @@ export class CodeCodexElement extends HTMLElement {
             this.#asciiTilesSettings.close();
             this.#spectralDrapeSettings.close();
             this.#liquidAsciiSettings.close();
+            this.#lunarEarthriseSettings.close();
             this.#shallowOceanSettings.close();
             this.#blinkingsquaresSettings.closeBlinkingSquares();
             this.#pixelsculptSettings.closePixelSculpt();
@@ -3324,6 +3344,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#asciiTilesSettings.close();
         this.#spectralDrapeSettings.close();
         this.#liquidAsciiSettings.close();
+        this.#lunarEarthriseSettings.close();
         this.#shallowOceanSettings.close();
         this.#surfaceOpacity.close();
         this.#lanRemote?.close();
@@ -3412,7 +3433,7 @@ export class CodeCodexElement extends HTMLElement {
                 if (!lease) throw new Error('Another background transition is in progress. Retry after it completes.');
                 try {
                 const transparentWasEnabled = this.#enabledAppearancePlugins.has(TRANSPARENT_BACKGROUND_PLUGIN_ID) || document.documentElement.hasAttribute(TRANSPARENT_BACKGROUND_ATTRIBUTE);
-                for (const controller of [this.#liquidAsciiRuntime,this.#spectralDrapeRuntime,this.#shallowOceanRuntime,this.#asciiTilesRuntime,this.#particleBackgroundController, this.#blackHoleBackgroundController, this.#glowHorizonBackgroundController, this.#heavenlyCloudBackgroundController, this.#auroraIonosphereBackgroundController, this.#milkyWayBackgroundController, this.#mountainController, this.#pixelSculptController, this.#blinkingSquaresController, this.#cloudTrainController])
+                for (const controller of [this.#lunarEarthriseRuntime,this.#liquidAsciiRuntime,this.#spectralDrapeRuntime,this.#shallowOceanRuntime,this.#asciiTilesRuntime,this.#particleBackgroundController, this.#blackHoleBackgroundController, this.#glowHorizonBackgroundController, this.#heavenlyCloudBackgroundController, this.#auroraIonosphereBackgroundController, this.#milkyWayBackgroundController, this.#mountainController, this.#pixelSculptController, this.#blinkingSquaresController, this.#cloudTrainController])
                     if (controller.enabled) {
                         await controller.disable(true);
                         lease.assertCurrent();
@@ -3458,6 +3479,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#asciiTilesSettings.render();
         this.#spectralDrapeSettings.render();
         this.#liquidAsciiSettings.render();
+        this.#lunarEarthriseSettings.render();
         this.#shallowOceanSettings.render();
         this.#surfaceOpacity.render();
         this.#lanRemote.render();
@@ -3522,6 +3544,7 @@ export class CodeCodexElement extends HTMLElement {
                 || this.#heavenlyCloudBackgroundController.pending
                 || this.#asciiTilesRuntime.pending
                 || this.#liquidAsciiRuntime.pending
+                || this.#lunarEarthriseRuntime.pending
                 || this.#spectralDrapeRuntime.pending
                 || this.#shallowOceanRuntime.pending
                 || this.#auroraIonosphereBackgroundController.pending

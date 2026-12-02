@@ -83,6 +83,7 @@ impl BridgeHandler for NativeBridge {
                 "explorer.host.updates.open" => {if !request.params.as_object().is_some_and(serde_json::Map::is_empty){return Err(BridgeError::invalid_request())}self.ensure_epoch(epoch)?;let dir=crate::host_updates::directory().map_err(|_|BridgeError::new("HOST_UPDATE_REPORT","The local update report directory is unavailable."))?;reveal_in_file_explorer(&dir).map_err(|_|BridgeError::new("HOST_UPDATE_REPORT","The local update report directory could not be opened."))?;Ok(json!({"opened":true}))},
                 "explorer.official.update.prepare" => self.official_update_prepare(request.params,epoch).await,
                 "explorer.installation.restart" => self.installation_restart(request.params, epoch).await,
+                "explorer.installation.restart.confirm" => self.installation_restart_confirm(request.params, epoch),
                 "explorer.installation.uninstall" => self.installation_uninstall(request.params, epoch).await,
                 "explorer.runtime.list" => {
                     crate::runtime_log::list().map_err(|e| BridgeError::new("RUNTIME_LOG", e))

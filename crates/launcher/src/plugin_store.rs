@@ -35,6 +35,7 @@ pub fn hover_preview(id: &str) -> Result<Value, BridgeError> {
         "glow-horizon" => clip!("glow-horizon"),
         "heavenly-cloud" => clip!("heavenly-cloud"),
         "liquid-ascii" => clip!("liquid-ascii"),
+        "lunar-earthrise" => clip!("lunar-earthrise"),
         "milky-way" => clip!("milky-way"),
         "mountain" => clip!("mountain"),
         "particle-image" => clip!("particle-image"),
