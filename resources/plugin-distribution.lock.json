@@ -965,12 +965,12 @@
         "name": "Codex Startup Transition",
         "category": "appearance",
         "api": 1,
-        "version": "1.1.34",
+        "version": "1.1.36",
         "releaseTag": "plugin-assets-2026-11-22",
-        "asset": "CodeCodex-plugin-codex-startup-transition-1.1.34.js",
-        "relativePath": "CodeCodex-plugin-codex-startup-transition-1.1.34.js",
-        "size": 42585,
-        "sha256": "1d0fd13bc485c26de62458e15266f6200155d42b1c6a580df6eabc9f870290be",
+        "asset": "CodeCodex-plugin-codex-startup-transition-1.1.36.js",
+        "relativePath": "CodeCodex-plugin-codex-startup-transition-1.1.36.js",
+        "size": 42714,
+        "sha256": "4b59b624c881da377d3ec8a286e8e6b68547d06adb223c6a8ef463a6cb5d8dac",
         "resources": [],
         "capabilities": [
           "startup",
@@ -993,11 +993,11 @@
         "src/i18n.ts": "f90495f19c889f8b49dd48d8156d79363190a0730461ad0955b55de3e0f15ee9",
         "src/startup-video-playback-metrics.ts": "6bf7ac1e9c2a7dac5ef64980c4aeb84dbd567974f27ea338fb48e1296c29c446",
         "src/plugin-runtime.ts": "25f34b26913173fdb5d2361982db592a352d8d3bff7719ea572f26c649b203e9",
-        "src/background-plugin-runtime.ts": "b297100387e99e4728b73d264c03f64bd35cb33d08a450025af1dde14f7ede75",
-        "src/startup-background.ts": "89ca4c054f0d59e51a9a00b1b71dca90fe8ce21c12ecb4e6006484c429e0b8a2",
+        "src/background-plugin-runtime.ts": "39f8fc067a0a9845f4ff58ef222f0dc196b800cb3169ba63b106af5e6ed903b4",
+        "src/startup-background.ts": "62bcb6fd86d2818eaa570eb7bb31bc55ba9a3eb2503394e5a7f216cde7b9dc9e",
         "src/startup-cinema-renderer.ts": "8160eedb54ec635304a2e083b711db76e672cc7055008ad9767d82dc5dd838e9",
         "src/startup-cinema.ts": "d5954cb9a704688643f699a9e9280f6488a2ff0edd586559e9413c1d844a4397",
-        "src/startup-transition.ts": "e749a5fb901774bd252d8c63973d14baf4f2832aa129c91c5062b72acae52962",
+        "src/startup-transition.ts": "cc6fb86320dd78c3f89d7d066dc3df4915b3b89633fd99a306a966bed4c597b4",
         "src/startup-transition-settings.ts": "c3e73e0e65f1ab2cb7903bedd9ce08a3a629501322bcce20bb9c7c2fcb7c96d6",
         "src/startup-transition-player.ts": "07470cec1dea934934ffca0bc135f4def3718e24e4c2de06c973d0f08feb605d",
         "src/startup-transition-timeline.ts": "3e4eff93daa32f043d8d6152d233231d4763939ea52e955ca828e31a1b5619c1",
@@ -1013,7 +1013,7 @@
       },
       "inputFormat": "lf-v1",
       "buildMetadata": {
-        "definition": "ca969dfd7701c43361ed8a1145a6a75bae084c9b1be1a6c82417e5e7d649f077",
+        "definition": "2be74a91506aeae93be50f19849124ba36bec8e6ee29ffb5c8ee099848172265",
         "compiler": "0.25.12"
       },
       "artifactRoot": "releases/plugins/appearance/codex-startup-transition"
@@ -2861,16 +2861,16 @@
         "name": "Lunar Earthrise Background",
         "category": "appearance",
         "api": 1,
-        "version": "1.0.6",
+        "version": "1.0.9",
         "releaseTag": "plugin-assets-2026-12-02",
         "capabilities": [
           "background",
           "preview"
         ],
-        "asset": "CodeCodex-background-lunar-earthrise-1.0.6.js",
-        "relativePath": "CodeCodex-background-lunar-earthrise-1.0.6.js",
-        "size": 1057822,
-        "sha256": "505dce6c18b9269f273a88acfa529866a640591d0b2d3e9f632098f32ae427b8",
+        "asset": "CodeCodex-background-lunar-earthrise-1.0.9.js",
+        "relativePath": "CodeCodex-background-lunar-earthrise-1.0.9.js",
+        "size": 1062210,
+        "sha256": "841459082d9a36183d4292cb16a29722042a956c4ff5150f30d87bc7362d38f1",
         "resources": [],
         "source": "https://github.com/Rice-dog/code-codex"
       },
@@ -2887,7 +2887,7 @@
         "plugins/appearance/lunar-earthrise/original/shaders/noise-lut.frag": "dfe2201fab25c28efa2a509bf64a7389b5a7c2dff7ad3801656da1aeaec3f370",
         "plugins/appearance/lunar-earthrise/original/shaders/planet-bake.frag": "e83b710cfa8edc0cb2e34a2121b743204e23ae6ceef21776d5db1c7c0d7bf7e5",
         "plugins/appearance/lunar-earthrise/original/shaders/lunar-bake.frag": "3c042467001d3a439b0e31f946d32eb96a4b7691830c474070c596468f2e82e2",
-        "plugins/appearance/lunar-earthrise/original/shaders/scene.frag": "6a67ac026294cc33ab89ca1388d7278ef3a5b7a08156787c58b8139d3004aa9d",
+        "plugins/appearance/lunar-earthrise/original/shaders/scene.frag": "7e0fc7c987f48dcaa5f663d6b3888a06d16b7d4a51895cbf413f52fde1f6cbfe",
         "plugins/appearance/lunar-earthrise/original/shaders/bloom.frag": "1e63cc7c4726b3744bf7a2c951c8bf3e11a4941161952a80094ce8634df6f1c2",
         "plugins/appearance/lunar-earthrise/original/components/ui/canvas2d-fallback.ts": "756cfa122878f031fced060a237cfbda050e497add90b038c8739b4a27245e84",
         "node_modules/three/build/three.core.js": "3718df126d69c125362a03340913204470d8c50238605150e57f808840fb7759",
@@ -2903,15 +2903,15 @@
         "node_modules/react/cjs/react-jsx-runtime.production.js": "1e46f15002696985e80c61d47aaa30dabb03c954270a690f5f7dfbbacfa9002b",
         "node_modules/react/jsx-runtime.js": "b392951a77d0a2e6a6bd017e49d768481ae5b63c4109c6c31f622cf7b2433edc",
         "plugins/appearance/lunar-earthrise/original/components/ui/cyberpunk-boot-intro.tsx": "8d0bb3d8c3838432eeef6cc7c0c674073b7e5802960029e59958d80d7a1c833a",
-        "plugins/appearance/lunar-earthrise/original/components/ui/lunar-earthrise.tsx": "5b81ce4f4eb52805501da72d9f718c1bf02aece90e346afa5150c7c00cb81ce5",
+        "plugins/appearance/lunar-earthrise/original/components/ui/lunar-earthrise.tsx": "a6824bfef96356822af6d10c98c01fe7258c3e49c7a76f025f7e803cd6a100bb",
         "src/runtime-redaction.ts": "6f046115b791f2aad2876da586dc2971b76651f97a773ab9cdc938dc90ad8132",
         "src/runtime-events.ts": "a88fa5db62c357d24a0bd72d3f16c38627238fc8739b2a4968a9153eb280d586",
         "src/runtime-operations.ts": "23f5bb64aa6e41f146354b36d53410eed9e9b9eda4918fa6bbd7ed5a967dc460",
         "src/effects/lunar-earthrise/model.ts": "9fa3b64ef22300b75d2662c61ddc757dceb02abcaa4a67a7bc462fd6c1157c49",
         "src/background-startup-hold.ts": "5f5501a52a9986e186aed47bc958c4e4146df02e55d342e334043d0354277f88",
         "src/core/lifecycle/resource-scope.ts": "a2b0afe829ecbc32ee9576d9fac969c0b30a9076231c5a59c1a102276e34d5d3",
-        "plugins/appearance/lunar-earthrise/renderer.tsx": "74c6dac1ed41847cf476bf7701bf3c75530f331d3ebe72953860a9f346642c7f",
-        "scripts/build-lunar-earthrise.mjs": "86574913240cd111cd91c72865e413a8e052fe16fd33a0bf52fe82eb1b9bd712",
+        "plugins/appearance/lunar-earthrise/renderer.tsx": "c27e64a62f43d10d254549d5fdfd336f3a9be3484730fe1218e6bf0e43088296",
+        "scripts/build-lunar-earthrise.mjs": "829fe1d39d4beb298a995af2537127ecba546403a73ce545d18ff9522bd02f15",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
         "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
@@ -2922,7 +2922,7 @@
       },
       "inputFormat": "lf-v1",
       "buildMetadata": {
-        "definition": "df5c8145eb2a66579ef8e75250bd6268c3d85e264f8e25aa7b00c2c866082a3c",
+        "definition": "7acc946030142c001269c8cf071eafbaa2402ce7039a0b07efd6cb151c49ca50",
         "compiler": "0.25.12"
       },
       "artifactRoot": "releases/plugins/appearance/lunar-earthrise"
@@ -2979,13 +2979,6 @@
       "sha256": "1218a54d73b000953491755439e445d0eb726ae327c4a877ee673917854c3287"
     },
     {
-      "id": "codex-startup-transition",
-      "tag": "plugin-assets-2026-11-22",
-      "name": "CodeCodex-plugin-codex-startup-transition-1.1.34.js",
-      "size": 42585,
-      "sha256": "1d0fd13bc485c26de62458e15266f6200155d42b1c6a580df6eabc9f870290be"
-    },
-    {
       "id": "liquid-ascii",
       "tag": "plugin-assets-2026-11-22",
       "name": "CodeCodex-background-liquid-ascii-1.0.2.js",
@@ -3000,11 +2993,18 @@
       "sha256": "d9e4f1628eabfd351d7d6801576e9ceaf0cc427209f659ca8df7f89e2873558b"
     },
     {
+      "id": "codex-startup-transition",
+      "tag": "plugin-assets-2026-11-22",
+      "name": "CodeCodex-plugin-codex-startup-transition-1.1.36.js",
+      "size": 42714,
+      "sha256": "4b59b624c881da377d3ec8a286e8e6b68547d06adb223c6a8ef463a6cb5d8dac"
+    },
+    {
       "id": "lunar-earthrise",
       "tag": "plugin-assets-2026-12-02",
-      "name": "CodeCodex-background-lunar-earthrise-1.0.6.js",
-      "size": 1057822,
-      "sha256": "505dce6c18b9269f273a88acfa529866a640591d0b2d3e9f632098f32ae427b8"
+      "name": "CodeCodex-background-lunar-earthrise-1.0.9.js",
+      "size": 1062210,
+      "sha256": "841459082d9a36183d4292cb16a29722042a956c4ff5150f30d87bc7362d38f1"
     }
   ]
 }

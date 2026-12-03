@@ -22,10 +22,11 @@ export async function buildLunarEarthrise(root, options, outputRoot) {
     plugins: [...(options.plugins ?? []), rawShaders],
     define: {...options.define, 'process.env.NODE_ENV': '"production"'},
     stdin: {resolveDir: resolve(root, 'src'), sourcefile: 'lunar-earthrise-package.ts', loader: 'ts', contents: `
-      import {LunarEarthriseRenderer} from '../plugins/appearance/lunar-earthrise/renderer';
+      import {LunarEarthriseRenderer, mountLunarEarthriseStartup} from '../plugins/appearance/lunar-earthrise/renderer';
       const key = Symbol.for('code-codex:background-modules:v1');
       (window[key] ??= new Map()).set('lunar-earthrise', {
-        id: 'lunar-earthrise', api: 1, version: ${JSON.stringify(definition.version)}, exports: {LunarEarthriseRenderer},
+        id: 'lunar-earthrise', api: 1, version: ${JSON.stringify(definition.version)},
+        exports: {LunarEarthriseRenderer}, startup: mountLunarEarthriseStartup,
       });
     `},
     outfile: resolve(dir, asset),

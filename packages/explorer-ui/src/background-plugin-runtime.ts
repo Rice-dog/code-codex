@@ -8,11 +8,16 @@ export interface BackgroundPackage {
 }
 declare const __CODE_CODEX_PLUGIN_CATALOG__: BackgroundPackage[];
 export const BACKGROUND_PACKAGES: readonly BackgroundPackage[] = PLUGIN_PACKAGES.filter(p => p.capabilities?.includes('background'));
+export interface StartupBackgroundRenderer {
+  dispose(): void;
+  readonly ready?: Promise<void>;
+  readonly openingComplete?: Promise<void>;
+}
 export interface BackgroundModule {
   id: string; api: number; version: string;
   exports: Record<string, unknown>;
   prepareDefaults?(): Promise<void>;
-  startup(target: HTMLElement, onError: (message?: string) => void): { dispose(): void; ready?: Promise<void> };
+  startup(target: HTMLElement, onError: (message?: string) => void): StartupBackgroundRenderer;
 }
 const KEY = Symbol.for('code-codex:background-modules:v1');
 export function backgroundModules(): Map<string, BackgroundModule> {

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 91,
+  "revision": 94,
   "rules": [
     {
       "id": "plugin-background-hover-preview",
@@ -341,6 +341,7 @@
         "packages/explorer-ui/plugins/appearance/lunar-earthrise/original/components/ui/lunar-earthrise.tsx",
         "packages/explorer-ui/plugins/appearance/lunar-earthrise/original/components/ui/cyberpunk-boot-intro.tsx",
         "packages/explorer-ui/plugins/appearance/lunar-earthrise/original/components/ui/cursor-glitch-field.ts",
+        "packages/explorer-ui/plugins/appearance/lunar-earthrise/original/shaders/scene.frag",
         "packages/explorer-ui/plugins/appearance/lunar-earthrise/original/shaders/bloom.frag",
         "packages/explorer-ui/plugins/appearance/lunar-earthrise/original/components/ui/crystal-palace-3d.ts",
         "packages/explorer-ui/src/effects/lunar-earthrise/model.ts",
@@ -388,6 +389,7 @@
         "Lunar Earthrise uses the original dual-canvas WebGL scene and Crystal Palace meshes. Check the captured desktop preset, the marketplace Earth rising above the lunar horizon, the settings ranges and equal-width buttons, the prepared station when enabled, ghost-free disable, and a hover video with the full opening followed by the scene.",
         "Lunar Earthrise brightness must affect both scene canvases and reset to the captured 80 percent. Use an explicit neutral 100 percent for framebuffer equivalence. Preserve saved settings and the original drawing boundaries and recovery.",
         "Lunar Earthrise automatic opening must present an opaque drawn opening frame before exposing the prepared background. Check instance enable, theme readiness and release of the outer startup hold, reduced motion, skip and cleanup. A missing canvas or a transparent cover at first presentation fails the animated case.",
+        "Lunar Earthrise cloud detail culling is valid only when both cloud opacity contributions are zero, and the lunar horizon must reuse the same sample for the opaque test and translucent blend. Compare same-time GPU output with the prior shader across cloud density, horizon height and cursor motion in a separate render fixture. The read-only host probe checks mounting and cannot establish pixel equivalence or GPU timing.",
         "Read the unique official Appearance action from the mounted workspace. Accept old scoped services and current numbered services without the retired coordinator. Verify confirmed dark/light transitions, background enable/disable restore, unchanged controls/media, and rejected missing or ambiguous services.",
         "With a supported background enabled, the mounted workspace's direct decorative backing is transparent across the file tree and native conversation. Detect opaque fills and generated layers, including when both foreground surface sliders already read zero. Preserve intentional masks, restore the official backing when the background is disabled, and keep unobserved states manual.",
         "Spectral Drape uses shared ManagedBackgroundController, independent Worker first-frame, native settings surface transparency and theme lease. Test download without activation, parameter/reset persistence, shared ASCII panel, reduced-motion/paused idle, startup copy and cleanup; no account/switch checks or new waits.",
@@ -1171,6 +1173,14 @@
         "crates/launcher/src/host_updates/validation.rs",
         "resources/plugin-definitions.json",
         "packages/explorer-ui/src/startup-transition-early.ts",
+        "packages/explorer-ui/src/startup-background.ts",
+        "packages/explorer-ui/src/startup-transition.ts",
+        "packages/explorer-ui/src/background-plugin-runtime.ts",
+        "packages/explorer-ui/src/features/plugin-settings/startup.ts",
+        "packages/explorer-ui/plugins/appearance/lunar-earthrise/renderer.tsx",
+        "packages/explorer-ui/plugins/appearance/lunar-earthrise/original/components/ui/cyberpunk-boot-intro.tsx",
+        "packages/explorer-ui/scripts/build-lunar-earthrise.mjs",
+        "packages/explorer-ui/scripts/build-liquid-ascii.mjs",
         "packages/explorer-ui/src/startup-transition-player.ts",
         "packages/explorer-ui/src/startup-transition-settings.ts",
         "packages/explorer-ui/src/startup-transition-media.ts",
@@ -1199,6 +1209,8 @@
       "paths": [],
       "checks": [
         "Verify a unique startup animation entry and exercise production image/media source selection, skip, reduced motion, and overlay teardown on detached fixtures.",
+        "Select downloaded Liquid ASCII and Lunar Earthrise in the shared startup background selector. Verify each saved ID survives reload and the verified cached factory draws a first frame in preview and early playback, without enabling the desktop background. Verify cancellation removes the copy, and a missing cached package leaves normal Codex startup available.",
+        "For Lunar Earthrise check the opaque original opening frame, early native readiness before the configured six-second opening ends, the prepared Earth and Moon reveal, and only then the outer fade. Verify cancellation and reduced motion; sources without an opening completion signal use their existing exit timing.",
         "Desktop launch animation: capture the process-owned top-level Chromium frame during creation before its caption or display. Verify alpha persists at the initial show and release only after Page.captureScreenshot confirms the animation layer in the compositor. A late or lost hold is an issue. Exercise enabled, disabled, missing media, and no double-play.",
         "Desktop startup video: import, validate, select, order and remove videos in an isolated media library; verify fallback on a removed or unreadable file.",
         "Actual video requests metadata, seeks to the trim start, applies rate/brightness/fit and finishes its clip with the configured fade or returns on media error.",

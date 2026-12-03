@@ -37,6 +37,7 @@ export interface LunarEarthriseProps extends Partial<LunarEarthriseOptions> {
   width?: number | string;
   height?: number | string;
   paused?: boolean;
+  interactive?: boolean;
   salvoTrigger?: number;
   showBootIntro?: boolean;
   introReplay?: number;
@@ -183,6 +184,7 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
   width = "100%",
   height = "100%",
   paused = false,
+  interactive = true,
   salvoTrigger = 0,
   showBootIntro = false,
   introReplay = 0,
@@ -297,7 +299,7 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container || !interactive) return;
 
     const field = createCursorGlitchField({
       container,
@@ -315,7 +317,7 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
       glitchFieldRef.current = null;
       field.dispose();
     };
-  }, []);
+  }, [interactive]);
 
   useEffect(() => {
     const container = containerRef.current;

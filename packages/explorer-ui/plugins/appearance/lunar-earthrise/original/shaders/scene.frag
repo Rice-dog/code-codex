@@ -197,10 +197,11 @@ void main() {
 
   // 1. Check Pre-Baked Backlit Lunar Meteorite Horizon First (early-out skips Earth math on opaque lunar ground!)
   float maxLunarY = uHorizonHeight + 0.028;
+  vec4 lunarSample;
   if (vUV.y < maxLunarY) {
     float lunarU = (vUV.x - 0.5) / 1.10 + 0.5 - uParallax.x * 0.016;
     float lunarV = clamp((vUV.y + uParallax.y * 0.003) / maxLunarY, 0.0, 1.0);
-    vec4 lunarSample = texture(uLunarTex, vec2(clamp(lunarU, 0.001, 0.999), lunarV));
+    lunarSample = texture(uLunarTex, vec2(clamp(lunarU, 0.001, 0.999), lunarV));
     if (lunarSample.a > 0.98) {
       fragColor = vec4(lunarSample.rgb + keepUniforms, 1.0);
       return;
@@ -369,22 +370,37 @@ void main() {
         }
       }
 
-      // --- B. Sub-Pixel 3D Volumetric Cauliflower Clouds (4 texture reads total!) ---
+      // --- B. Sub-Pixel 3D Volumetric Cauliflower Clouds ---
       float densScale = clamp(uCloudDensity, 0.1, 0.5);
       vec4 cld0 = texture(uPlanetAtlas, dirToAtlasUV(pCloudMid));
       vec4 cldSun = texture(uPlanetAtlas, dirToAtlasUV(normalize(pCloudMid + sunCloud * 0.0058)));
       vec4 cldShadowTap = texture(uPlanetAtlas, dirToAtlasUV(normalize(pCloud + sunCloud * 0.0078)));
       vec4 microCld1 = sampleFastMicro(pCloudMid, 17.5);
 
-      // Analytical 1-pixel tangent basis for 4x Rotated-Grid Sub-Pixel Supersampling (4x SSAA) on 44.0 particle detail:
-      // Preserves 100% of the exact cloud structure & crisp particle appearance while eliminating temporal sub-pixel strobing!
-      float pxAngle = 1.0 / max(earthR * uResolution.y, 128.0);
-      vec3 tanX = rotY(vec3(pxAngle, 0.0, -unitXY.x * pxAngle / max(nz, 0.24)), cloudRot);
-      vec3 tanY = rotY(vec3(0.0, pxAngle, -unitXY.y * pxAngle / max(nz, 0.24)), cloudRot);
-      vec4 m2a = sampleFastMicro(pCloudMid - 0.125 * tanX + 0.375 * tanY, 44.0);
-      vec4 m2b = sampleFastMicro(pCloudMid + 0.375 * tanX + 0.125 * tanY, 44.0);
-      vec4 m2c = sampleFastMicro(pCloudMid + 0.125 * tanX - 0.375 * tanY, 44.0);
-      vec4 m2d = sampleFastMicro(pCloudMid - 0.375 * tanX - 0.125 * tanY, 44.0);
+      float baseMacro = (cld0.b - 0.47) * 1.85 + (microCld1.b * 0.42 + microCld1.g * 0.34 - 0.3648) * 0.58 - (1.0 - microCld1.a) * 0.12;
+      float mEdge0 = 0.02 / max(densScale, 0.3);
+      float mEdge1 = 0.36 / max(densScale, 0.45);
+      float m2OutGate = mix(1.0, smoothstep(0.36, 0.44, cld0.b), clamp(densScale - 1.0, 0.0, 1.0));
+      float spkLo = 0.68 / clamp(densScale, 0.4, 1.0);
+      float spkMod = 0.65 + 0.55 * cld0.b;
+
+      // The taps move at most 0.375 / 128 in y from a unit vector. The y²
+      // blend of the bounded LUT channels is therefore bounded by ±0.006
+      // beyond [0, 1], and the weighted mid-density detail adds < 0.075.
+      // Skip the four supersamples only when both cloud alphas must be zero.
+      vec4 m2a = vec4(0.0);
+      vec4 m2b = vec4(0.0);
+      vec4 m2c = vec4(0.0);
+      vec4 m2d = vec4(0.0);
+      if (baseMacro + 0.075 > mEdge0 || 1.006 * spkMod > spkLo) {
+        float pxAngle = 1.0 / max(earthR * uResolution.y, 128.0);
+        vec3 tanX = rotY(vec3(pxAngle, 0.0, -unitXY.x * pxAngle / max(nz, 0.24)), cloudRot);
+        vec3 tanY = rotY(vec3(0.0, pxAngle, -unitXY.y * pxAngle / max(nz, 0.24)), cloudRot);
+        m2a = sampleFastMicro(pCloudMid - 0.125 * tanX + 0.375 * tanY, 44.0);
+        m2b = sampleFastMicro(pCloudMid + 0.375 * tanX + 0.125 * tanY, 44.0);
+        m2c = sampleFastMicro(pCloudMid + 0.125 * tanX - 0.375 * tanY, 44.0);
+        m2d = sampleFastMicro(pCloudMid - 0.375 * tanX - 0.125 * tanY, 44.0);
+      }
       vec4 microCld2 = 0.25 * (m2a + m2b + m2c + m2d);
 
       // Detached cloud shadow cast onto ocean & continents
@@ -392,11 +408,6 @@ void main() {
       planetSurface *= 1.0 - 0.65 * groundShadow;
 
       // Exact original cauliflower cumulus & wispy filament sculpting, evaluated with 4x sub-pixel coverage anti-aliasing
-      float baseMacro = (cld0.b - 0.47) * 1.85 + (microCld1.b * 0.42 + microCld1.g * 0.34 - 0.3648) * 0.58 - (1.0 - microCld1.a) * 0.12;
-      float mEdge0 = 0.02 / max(densScale, 0.3);
-      float mEdge1 = 0.36 / max(densScale, 0.45);
-      float m2OutGate = mix(1.0, smoothstep(0.36, 0.44, cld0.b), clamp(densScale - 1.0, 0.0, 1.0));
-
       float rawA = baseMacro + ((m2a.g - 0.48) * 0.1392 - (1.0 - m2a.b) * 0.08) * m2OutGate;
       float rawB = baseMacro + ((m2b.g - 0.48) * 0.1392 - (1.0 - m2b.b) * 0.08) * m2OutGate;
       float rawC = baseMacro + ((m2c.g - 0.48) * 0.1392 - (1.0 - m2c.b) * 0.08) * m2OutGate;
@@ -409,9 +420,7 @@ void main() {
       ) * densScale, 0.0, 1.35);
 
       // Cap speckle threshold divisor at 1.0 so raising cloud density never spawns ocean-wide dots, with 4x SSAA anti-flicker
-      float spkLo = 0.68 / clamp(densScale, 0.4, 1.0);
       float spkHi = 0.86 / clamp(densScale, 0.5, 1.0);
-      float spkMod = 0.65 + 0.55 * cld0.b;
       float lowSpeckles = 0.25 * (
         smoothstep(spkLo, spkHi, m2a.g * spkMod) +
         smoothstep(spkLo, spkHi, m2b.g * spkMod) +
@@ -558,11 +567,8 @@ void main() {
     col += aboveCloudHDR;
   }
 
-  // Blend semi-transparent antialiased lunar horizon edge pixels seamlessly over space
+  // Blend the antialiased horizon with the sample from the opaque-ground test.
   if (vUV.y < maxLunarY) {
-    float lunarU = (vUV.x - 0.5) / 1.10 + 0.5 - uParallax.x * 0.016;
-    float lunarV = clamp((vUV.y + uParallax.y * 0.003) / maxLunarY, 0.0, 1.0);
-    vec4 lunarSample = texture(uLunarTex, vec2(clamp(lunarU, 0.001, 0.999), lunarV));
     col = mix(col, lunarSample.rgb, lunarSample.a);
   }
 
