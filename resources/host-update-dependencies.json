@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 89,
+  "revision": 91,
   "rules": [
     {
       "id": "plugin-background-hover-preview",
@@ -334,7 +334,14 @@
         "packages/explorer-ui/src/effects/liquid-ascii/worker.ts",
         "packages/explorer-ui/src/features/plugin-settings/liquid-ascii.ts",
         "packages/explorer-ui/src/plugin-host/backgrounds/lunar-earthrise.ts",
+        "packages/explorer-ui/src/plugin-host/backgrounds/managed.ts",
+        "packages/explorer-ui/src/background-startup-hold.ts",
+        "packages/explorer-ui/src/components/plugin-icons.ts",
         "packages/explorer-ui/plugins/appearance/lunar-earthrise/renderer.tsx",
+        "packages/explorer-ui/plugins/appearance/lunar-earthrise/original/components/ui/lunar-earthrise.tsx",
+        "packages/explorer-ui/plugins/appearance/lunar-earthrise/original/components/ui/cyberpunk-boot-intro.tsx",
+        "packages/explorer-ui/plugins/appearance/lunar-earthrise/original/components/ui/cursor-glitch-field.ts",
+        "packages/explorer-ui/plugins/appearance/lunar-earthrise/original/shaders/bloom.frag",
         "packages/explorer-ui/plugins/appearance/lunar-earthrise/original/components/ui/crystal-palace-3d.ts",
         "packages/explorer-ui/src/effects/lunar-earthrise/model.ts",
         "packages/explorer-ui/src/components/styles/git-history.ts",
@@ -351,7 +358,8 @@
         "scripts/test-ui-responsiveness.mjs",
         "scripts/test-categorized-plugin-market.mjs",
         "scripts/test-liquid-ascii.mjs",
-        "scripts/test-lunar-earthrise.mjs"
+        "scripts/test-lunar-earthrise.mjs",
+        "scripts/test-lunar-earthrise-performance.mjs"
       ],
       "tokens": [
         "app.appearance.get",
@@ -377,7 +385,9 @@
       ],
       "paths": [],
       "checks": [
-        "Lunar Earthrise uses the original dual-canvas WebGL scene and Crystal Palace meshes. Verify the saved desktop defaults, parameter ranges, equal-width replay and reset footer, the drawn station canvas beneath the opening, immediate reveal, ghost-free disable, and a hover video with the full opening followed by the scene.",
+        "Lunar Earthrise uses the original dual-canvas WebGL scene and Crystal Palace meshes. Check the captured desktop preset, the marketplace Earth rising above the lunar horizon, the settings ranges and equal-width buttons, the prepared station when enabled, ghost-free disable, and a hover video with the full opening followed by the scene.",
+        "Lunar Earthrise brightness must affect both scene canvases and reset to the captured 80 percent. Use an explicit neutral 100 percent for framebuffer equivalence. Preserve saved settings and the original drawing boundaries and recovery.",
+        "Lunar Earthrise automatic opening must present an opaque drawn opening frame before exposing the prepared background. Check instance enable, theme readiness and release of the outer startup hold, reduced motion, skip and cleanup. A missing canvas or a transparent cover at first presentation fails the animated case.",
         "Read the unique official Appearance action from the mounted workspace. Accept old scoped services and current numbered services without the retired coordinator. Verify confirmed dark/light transitions, background enable/disable restore, unchanged controls/media, and rejected missing or ambiguous services.",
         "With a supported background enabled, the mounted workspace's direct decorative backing is transparent across the file tree and native conversation. Detect opaque fills and generated layers, including when both foreground surface sliders already read zero. Preserve intentional masks, restore the official backing when the background is disabled, and keep unobserved states manual.",
         "Spectral Drape uses shared ManagedBackgroundController, independent Worker first-frame, native settings surface transparency and theme lease. Test download without activation, parameter/reset persistence, shared ASCII panel, reduced-motion/paused idle, startup copy and cleanup; no account/switch checks or new waits.",

@@ -13,6 +13,7 @@ export const DEFAULTS = Object.freeze({
   rockSharpness: 1.2,
   horizonRimGlow: 1.3,
   earthshine: 0.42,
+  sceneBrightness: 1.0,
   bloomStrength: 0.95,
   filmGrain: 0.18,
   cursorGlitch: 1.0,
@@ -69,6 +70,7 @@ export const RANGES = Object.freeze({
   rockSharpness: [0.3, 2.0, 0.02],
   horizonRimGlow: [0, 2.5, 0.02],
   earthshine: [0, 1.5, 0.02],
+  sceneBrightness: [0.25, 1.5, 0.01],
   bloomStrength: [0, 2.0, 0.02],
   filmGrain: [0, 1.0, 0.01],
   cursorGlitch: [0, 2.5, 0.02],
@@ -182,4 +184,15 @@ export function hexToRgb(hex) {
     parseInt(clean.slice(3, 5), 16) / 255,
     parseInt(clean.slice(5, 7), 16) / 255,
   ];
+}
+
+export function renderColors(options) {
+  return {
+    atmosphere: hexToRgb(options.atmosphereColor),
+    land: hexToRgb(options.landTintColor),
+    cursorPrimary: hexToRgb(options.cursorPrimaryColor),
+    cursorSecondary: hexToRgb(options.cursorSecondaryColor),
+    missile: hexToRgb(options.missileColor),
+    impact: hexToRgb(options.missileImpactColor),
+  };
 }

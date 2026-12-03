@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   DEFAULTS,
-  hexToRgb,
+  renderColors,
   normalizeOptions,
   type LunarEarthriseOptions,
 } from "./options.mjs";
@@ -17,6 +17,8 @@ import {
   createCursorGlitchField,
   TRAIL_GRID_H,
   TRAIL_GRID_W,
+  trailRowBytes,
+  trailRowsSince,
   type CursorGlitchField,
 } from "./cursor-glitch-field";
 import {
@@ -38,6 +40,7 @@ export interface LunarEarthriseProps extends Partial<LunarEarthriseOptions> {
   salvoTrigger?: number;
   showBootIntro?: boolean;
   introReplay?: number;
+  onOpeningFrame?: (() => void) | undefined;
   onStationReady?: () => void;
   onBootComplete?: () => void;
   onSceneReady?: () => void;
@@ -183,6 +186,7 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
   salvoTrigger = 0,
   showBootIntro = false,
   introReplay = 0,
+  onOpeningFrame,
   onStationReady,
   onBootComplete,
   onSceneReady,
@@ -205,7 +209,9 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
   }, [showBootIntro, introReplay]);
 
   const normalized = normalizeOptions(rawOptions);
+  const colors = renderColors(normalized);
   const optionsRef = useRef<LunarEarthriseOptions>(normalized);
+  const colorsRef = useRef(colors);
   const pausedRef = useRef<boolean>(paused);
   const exhibitRef = useRef(stationExhibitFrame);
   exhibitRef.current = stationExhibitFrame;
@@ -227,6 +233,7 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
     strikeSystemRef.current = createPlanetaryStrikeSystem();
   }
   optionsRef.current = normalized;
+  colorsRef.current = colors;
   pausedRef.current = paused;
   bootActiveRef.current = bootActive;
   onErrorRef.current = onError;
@@ -253,6 +260,7 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
     normalized.rockSharpness,
     normalized.horizonRimGlow,
     normalized.earthshine,
+    normalized.sceneBrightness,
     normalized.bloomStrength,
     normalized.filmGrain,
     normalized.cursorGlitch,
@@ -405,6 +413,11 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
     let bloomA: RenderTarget | null = null;
     let bloomB: RenderTarget | null = null;
     let halfFloatType: number | null = null;
+    let sceneOptions: LunarEarthriseOptions | undefined;
+    let compositeOptions: LunarEarthriseOptions | undefined;
+    let staticScene: {
+      target: RenderTarget; options: LunarEarthriseOptions; time: number; x: number; y: number; scars: number;
+    } | undefined;
 
     let bakeLutLoc: WebGLUniformLocation | null = null;
     let lunarLocs: Record<string, WebGLUniformLocation | null> = {};
@@ -467,6 +480,9 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
       bloomA = null;
       bloomB = null;
       cachedLunarKey = "";
+      sceneOptions = undefined;
+      compositeOptions = undefined;
+      staticScene = undefined;
       uploadedTrailVersion = -1;
       uploadedScarVersion = -1;
 
@@ -620,6 +636,7 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
           uTexelSize: gl.getUniformLocation(bloomProg, "uTexelSize"),
           uPass: gl.getUniformLocation(bloomProg, "uPass"),
           uBloomStrength: gl.getUniformLocation(bloomProg, "uBloomStrength"),
+          uSceneBrightness: gl.getUniformLocation(bloomProg, "uSceneBrightness"),
           uFilmGrain: gl.getUniformLocation(bloomProg, "uFilmGrain"),
           uTime: gl.getUniformLocation(bloomProg, "uTime"),
           uCursorParams: gl.getUniformLocation(bloomProg, "uCursorParams"),
@@ -627,6 +644,17 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
           uCursorColorA: gl.getUniformLocation(bloomProg, "uCursorColorA"),
           uCursorColorB: gl.getUniformLocation(bloomProg, "uCursorColorB"),
         };
+
+        // Texture-unit assignments belong to each program and survive binds and draws.
+        gl.useProgram(sceneProg);
+        gl.uniform1i(sceneLocs.uPlanetAtlas, 0);
+        gl.uniform1i(sceneLocs.uNoiseLut, 1);
+        gl.uniform1i(sceneLocs.uLunarTex, 2);
+        gl.uniform1i(sceneLocs.uScarTex, 3);
+        gl.useProgram(bloomProg);
+        gl.uniform1i(bloomLocs.uInputTex, 0);
+        gl.uniform1i(bloomLocs.uBloomTex, 1);
+        gl.uniform1i(bloomLocs.uTrailTex, 2);
 
         gl.disable(gl.BLEND);
         gl.disable(gl.DEPTH_TEST);
@@ -930,25 +958,18 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
       }
 
       if (field && trailTex && field.version !== uploadedTrailVersion) {
+        const [start, end] = trailRowsSince(field, uploadedTrailVersion);
         uploadedTrailVersion = field.version;
-        gl.activeTexture(gl.TEXTURE2);
-        gl.bindTexture(gl.TEXTURE_2D, trailTex);
-        gl.texSubImage2D(
-          gl.TEXTURE_2D,
-          0,
-          0,
-          0,
-          TRAIL_GRID_W,
-          TRAIL_GRID_H,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          field.data,
-        );
+        if (end > start) {
+          gl.activeTexture(gl.TEXTURE2);
+          gl.bindTexture(gl.TEXTURE_2D, trailTex);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, start, TRAIL_GRID_W, end - start,
+            gl.RGBA, gl.UNSIGNED_BYTE, trailRowBytes(field, start, end));
+        }
       }
 
       const trailActive = Boolean(field?.active) && glitchSystemEnabled;
-      const curColA = hexToRgb(opts.cursorPrimaryColor);
-      const curColB = hexToRgb(opts.cursorSecondaryColor);
+      const colors = colorsRef.current;
       if (scarTex && strikeSystem.scarVersion !== uploadedScarVersion) {
         uploadedScarVersion = strikeSystem.scarVersion;
         gl.activeTexture(gl.TEXTURE3);
@@ -969,11 +990,7 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
       const { width: w, height: h } = syncRenderTargets();
       if (!sceneTarget || !bloomA || !bloomB) return;
 
-      const atmoRgb = hexToRgb(opts.atmosphereColor);
-      const landRgb = hexToRgb(opts.landTintColor);
       const aspect = Math.round((w / Math.max(h, 1)) * 1000) / 1000;
-
-      bindQuad();
 
       // Re-bake static lunar horizon ONLY if lunar parameters or aspect changed!
       const nextLunarKey = `${aspect}:${opts.sunElevation}:${opts.horizonHeight}:${opts.rockDensity}:${opts.rockSharpness}:${opts.horizonRimGlow}:${opts.earthshine}:${opts.atmosphereColor}`;
@@ -991,128 +1008,121 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
         gl.uniform1f(lunarLocs.uRockSharpness, opts.rockSharpness);
         gl.uniform1f(lunarLocs.uHorizonRimGlow, opts.horizonRimGlow);
         gl.uniform1f(lunarLocs.uEarthshine, opts.earthshine);
-        gl.uniform3f(lunarLocs.uAtmosphereColor, atmoRgb[0], atmoRgb[1], atmoRgb[2]);
+        gl.uniform3f(lunarLocs.uAtmosphereColor, ...colors.atmosphere);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
 
-      // 1. Zero-Loop Primary HDR Scene Pass -> sceneTarget (< 0.2ms!)
-      gl.bindFramebuffer(gl.FRAMEBUFFER, sceneTarget.fbo);
-      gl.viewport(0, 0, w, h);
-      gl.useProgram(sceneProg);
-
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, planetTex);
-      gl.uniform1i(sceneLocs.uPlanetAtlas, 0);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, noiseLutTex);
-      gl.uniform1i(sceneLocs.uNoiseLut, 1);
-      gl.activeTexture(gl.TEXTURE2);
-      gl.bindTexture(gl.TEXTURE_2D, lunarTarget.tex);
-      gl.uniform1i(sceneLocs.uLunarTex, 2);
-      gl.activeTexture(gl.TEXTURE3);
-      gl.bindTexture(gl.TEXTURE_2D, scarTex);
-      gl.uniform1i(sceneLocs.uScarTex, 3);
-
-      gl.uniform2f(sceneLocs.uResolution, w, h);
-      gl.uniform2f(sceneLocs.uParallax, currentParallax.x, currentParallax.y);
-      gl.uniform1f(sceneLocs.uTime, simTime);
-      gl.uniform1f(sceneLocs.uEarthScale, opts.earthScale);
-      gl.uniform1f(sceneLocs.uEarthOffsetY, opts.earthOffsetY);
-      gl.uniform1f(sceneLocs.uCloudDensity, opts.cloudDensity);
-      gl.uniform1f(sceneLocs.uContinentWarmth, opts.continentWarmth);
-      gl.uniform1f(sceneLocs.uAtmosphereIntensity, opts.atmosphereIntensity);
-      gl.uniform1f(sceneLocs.uAtmosphereThickness, opts.atmosphereThickness);
-      gl.uniform1f(sceneLocs.uGlintIntensity, opts.glintIntensity);
-      gl.uniform1f(sceneLocs.uSunElevation, opts.sunElevation);
-      gl.uniform1f(sceneLocs.uHorizonHeight, opts.horizonHeight);
-      gl.uniform1f(sceneLocs.uRockDensity, opts.rockDensity);
-      gl.uniform1f(sceneLocs.uRockSharpness, opts.rockSharpness);
-      gl.uniform1f(sceneLocs.uHorizonRimGlow, opts.horizonRimGlow);
-      gl.uniform1f(sceneLocs.uEarthshine, opts.earthshine);
-      gl.uniform3f(sceneLocs.uAtmosphereColor, atmoRgb[0], atmoRgb[1], atmoRgb[2]);
-      gl.uniform3f(sceneLocs.uLandTintColor, landRgb[0], landRgb[1], landRgb[2]);
-
-      const mslRgb = hexToRgb(opts.missileColor);
-      const impRgb = hexToRgb(opts.missileImpactColor);
       const strikesLive = strikeSystem.hasActiveStrikes && !prefersReducedMotion;
-      gl.uniform4f(
-        sceneLocs.uStrikeConfig,
-        strikesLive ? 1.0 : 0.0,
-        opts.missileTrail,
-        opts.missileImpact,
-        strikeClock,
-      );
-      gl.uniform3f(sceneLocs.uMissileColor, mslRgb[0], mslRgb[1], mslRgb[2]);
-      gl.uniform3f(sceneLocs.uImpactColor, impRgb[0], impRgb[1], impRgb[2]);
-      if (strikesLive) {
-        const sl = strikeSystem.slots;
-        gl.uniform4fv(sceneLocs.uStrikeS0, sl[0].sVec);
-        gl.uniform4fv(sceneLocs.uStrikeE0, sl[0].eVec);
-        gl.uniform4fv(sceneLocs.uStrikeP0, sl[0].pVec);
-        gl.uniform4fv(sceneLocs.uStrikeB0, sl[0].bVec);
-        gl.uniform4fv(sceneLocs.uStrikeS1, sl[1].sVec);
-        gl.uniform4fv(sceneLocs.uStrikeE1, sl[1].eVec);
-        gl.uniform4fv(sceneLocs.uStrikeP1, sl[1].pVec);
-        gl.uniform4fv(sceneLocs.uStrikeB1, sl[1].bVec);
-        gl.uniform4fv(sceneLocs.uStrikeS2, sl[2].sVec);
-        gl.uniform4fv(sceneLocs.uStrikeE2, sl[2].eVec);
-        gl.uniform4fv(sceneLocs.uStrikeP2, sl[2].pVec);
-        gl.uniform4fv(sceneLocs.uStrikeB2, sl[2].bVec);
-        gl.uniform4fv(sceneLocs.uStrikeS3, sl[3].sVec);
-        gl.uniform4fv(sceneLocs.uStrikeE3, sl[3].eVec);
-        gl.uniform4fv(sceneLocs.uStrikeP3, sl[3].pVec);
-        gl.uniform4fv(sceneLocs.uStrikeB3, sl[3].bVec);
-        gl.uniform4fv(sceneLocs.uStrikeS4, sl[4].sVec);
-        gl.uniform4fv(sceneLocs.uStrikeE4, sl[4].eVec);
-        gl.uniform4fv(sceneLocs.uStrikeP4, sl[4].pVec);
-        gl.uniform4fv(sceneLocs.uStrikeB4, sl[4].bVec);
-        gl.uniform4fv(sceneLocs.uStrikeS5, sl[5].sVec);
-        gl.uniform4fv(sceneLocs.uStrikeE5, sl[5].eVec);
-        gl.uniform4fv(sceneLocs.uStrikeP5, sl[5].pVec);
-        gl.uniform4fv(sceneLocs.uStrikeB5, sl[5].bVec);
+      const renderScene = strikesLive || !staticScene || staticScene.target !== sceneTarget ||
+        staticScene.options !== opts || staticScene.time !== simTime || staticScene.scars !== uploadedScarVersion ||
+        staticScene.x !== currentParallax.x || staticScene.y !== currentParallax.y;
+      if (renderScene) {
+        // 1. Render the HDR background when its complete input changes.
+        gl.bindFramebuffer(gl.FRAMEBUFFER, sceneTarget.fbo);
+        gl.viewport(0, 0, w, h);
+        gl.useProgram(sceneProg);
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, planetTex);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, noiseLutTex);
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, lunarTarget.tex);
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D, scarTex);
+
+        gl.uniform2f(sceneLocs.uResolution, w, h);
+        gl.uniform2f(sceneLocs.uParallax, currentParallax.x, currentParallax.y);
+        gl.uniform1f(sceneLocs.uTime, simTime);
+        if (sceneOptions !== opts) {
+          sceneOptions = opts;
+          gl.uniform1f(sceneLocs.uEarthScale, opts.earthScale);
+          gl.uniform1f(sceneLocs.uEarthOffsetY, opts.earthOffsetY);
+          gl.uniform1f(sceneLocs.uCloudDensity, opts.cloudDensity);
+          gl.uniform1f(sceneLocs.uContinentWarmth, opts.continentWarmth);
+          gl.uniform1f(sceneLocs.uAtmosphereIntensity, opts.atmosphereIntensity);
+          gl.uniform1f(sceneLocs.uAtmosphereThickness, opts.atmosphereThickness);
+          gl.uniform1f(sceneLocs.uGlintIntensity, opts.glintIntensity);
+          gl.uniform1f(sceneLocs.uSunElevation, opts.sunElevation);
+          gl.uniform1f(sceneLocs.uHorizonHeight, opts.horizonHeight);
+          gl.uniform1f(sceneLocs.uRockDensity, opts.rockDensity);
+          gl.uniform1f(sceneLocs.uRockSharpness, opts.rockSharpness);
+          gl.uniform1f(sceneLocs.uHorizonRimGlow, opts.horizonRimGlow);
+          gl.uniform1f(sceneLocs.uEarthshine, opts.earthshine);
+          gl.uniform3f(sceneLocs.uAtmosphereColor, ...colors.atmosphere);
+          gl.uniform3f(sceneLocs.uLandTintColor, ...colors.land);
+          gl.uniform3f(sceneLocs.uMissileColor, ...colors.missile);
+          gl.uniform3f(sceneLocs.uImpactColor, ...colors.impact);
+        }
+        gl.uniform4f(sceneLocs.uStrikeConfig, strikesLive ? 1.0 : 0.0,
+          opts.missileTrail, opts.missileImpact, strikeClock);
+        if (strikesLive) {
+          const sl = strikeSystem.slots;
+          gl.uniform4fv(sceneLocs.uStrikeS0, sl[0].sVec);
+          gl.uniform4fv(sceneLocs.uStrikeE0, sl[0].eVec);
+          gl.uniform4fv(sceneLocs.uStrikeP0, sl[0].pVec);
+          gl.uniform4fv(sceneLocs.uStrikeB0, sl[0].bVec);
+          gl.uniform4fv(sceneLocs.uStrikeS1, sl[1].sVec);
+          gl.uniform4fv(sceneLocs.uStrikeE1, sl[1].eVec);
+          gl.uniform4fv(sceneLocs.uStrikeP1, sl[1].pVec);
+          gl.uniform4fv(sceneLocs.uStrikeB1, sl[1].bVec);
+          gl.uniform4fv(sceneLocs.uStrikeS2, sl[2].sVec);
+          gl.uniform4fv(sceneLocs.uStrikeE2, sl[2].eVec);
+          gl.uniform4fv(sceneLocs.uStrikeP2, sl[2].pVec);
+          gl.uniform4fv(sceneLocs.uStrikeB2, sl[2].bVec);
+          gl.uniform4fv(sceneLocs.uStrikeS3, sl[3].sVec);
+          gl.uniform4fv(sceneLocs.uStrikeE3, sl[3].eVec);
+          gl.uniform4fv(sceneLocs.uStrikeP3, sl[3].pVec);
+          gl.uniform4fv(sceneLocs.uStrikeB3, sl[3].bVec);
+          gl.uniform4fv(sceneLocs.uStrikeS4, sl[4].sVec);
+          gl.uniform4fv(sceneLocs.uStrikeE4, sl[4].eVec);
+          gl.uniform4fv(sceneLocs.uStrikeP4, sl[4].pVec);
+          gl.uniform4fv(sceneLocs.uStrikeB4, sl[4].bVec);
+          gl.uniform4fv(sceneLocs.uStrikeS5, sl[5].sVec);
+          gl.uniform4fv(sceneLocs.uStrikeE5, sl[5].eVec);
+          gl.uniform4fv(sceneLocs.uStrikeP5, sl[5].pVec);
+          gl.uniform4fv(sceneLocs.uStrikeB5, sl[5].bVec);
+        }
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        staticScene = strikesLive || motionActive ? undefined : {
+          target: sceneTarget, options: opts, time: simTime, scars: uploadedScarVersion,
+          x: currentParallax.x, y: currentParallax.y,
+        };
       }
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-      // 2. Bloom Horizontal Extract & Blur -> bloomA
       gl.useProgram(bloomProg);
-      gl.uniform1i(bloomLocs.uInputTex, 0);
-      gl.uniform1i(bloomLocs.uBloomTex, 1);
-      gl.uniform1i(bloomLocs.uTrailTex, 2);
-      gl.uniform1f(bloomLocs.uBloomStrength, opts.bloomStrength);
-      gl.uniform1f(bloomLocs.uFilmGrain, opts.filmGrain);
+      if (compositeOptions !== opts) {
+        compositeOptions = opts;
+        gl.uniform1f(bloomLocs.uBloomStrength, opts.bloomStrength);
+        gl.uniform1f(bloomLocs.uSceneBrightness, opts.sceneBrightness);
+        gl.uniform1f(bloomLocs.uFilmGrain, opts.filmGrain);
+        gl.uniform4f(bloomLocs.uCursorParams, opts.cursorGlitch, opts.cursorRadius, opts.cursorSlice, opts.cursorChromatic);
+        gl.uniform3f(bloomLocs.uCursorColorA, ...colors.cursorPrimary);
+        gl.uniform3f(bloomLocs.uCursorColorB, ...colors.cursorSecondary);
+      }
       gl.uniform1f(bloomLocs.uTime, simTime);
-      gl.uniform4f(
-        bloomLocs.uCursorParams,
-        opts.cursorGlitch,
-        opts.cursorRadius,
-        opts.cursorSlice,
-        opts.cursorChromatic,
-      );
       gl.uniform2f(bloomLocs.uCursorTiming, strobePhase, trailActive ? 1.0 : 0.0);
-      gl.uniform3f(bloomLocs.uCursorColorA, curColA[0], curColA[1], curColA[2]);
-      gl.uniform3f(bloomLocs.uCursorColorB, curColB[0], curColB[1], curColB[2]);
 
-      gl.activeTexture(gl.TEXTURE2);
-      gl.bindTexture(gl.TEXTURE_2D, trailTex);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, null);
+      if (renderScene && opts.bloomStrength > 0) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, sceneTarget.tex);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, bloomA.fbo);
+        gl.viewport(0, 0, bloomA.width, bloomA.height);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, sceneTarget.tex);
+        gl.uniform2f(bloomLocs.uTexelSize, 1 / bloomA.width, 1 / bloomA.height);
+        gl.uniform1i(bloomLocs.uPass, 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-      gl.bindFramebuffer(gl.FRAMEBUFFER, bloomA.fbo);
-      gl.viewport(0, 0, bloomA.width, bloomA.height);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, sceneTarget.tex);
-      gl.uniform2f(bloomLocs.uTexelSize, 1 / bloomA.width, 1 / bloomA.height);
-      gl.uniform1i(bloomLocs.uPass, 0);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-      // 3. Bloom Vertical Blur + Optical Glint Streak -> bloomB
-      gl.bindFramebuffer(gl.FRAMEBUFFER, bloomB.fbo);
-      gl.viewport(0, 0, bloomB.width, bloomB.height);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, bloomA.tex);
-      gl.uniform2f(bloomLocs.uTexelSize, 1 / bloomB.width, 1 / bloomB.height);
-      gl.uniform1i(bloomLocs.uPass, 1);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+        // 3. Bloom Vertical Blur + Optical Glint Streak -> bloomB
+        gl.bindFramebuffer(gl.FRAMEBUFFER, bloomB.fbo);
+        gl.viewport(0, 0, bloomB.width, bloomB.height);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, bloomA.tex);
+        gl.uniform2f(bloomLocs.uTexelSize, 1 / bloomB.width, 1 / bloomB.height);
+        gl.uniform1i(bloomLocs.uPass, 1);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
 
       // 4. Final ACES Tone-Mapped Composite -> Default Backbuffer
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1120,7 +1130,7 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, sceneTarget.tex);
       gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, bloomB.tex);
+      gl.bindTexture(gl.TEXTURE_2D, opts.bloomStrength > 0 ? bloomB.tex : sceneTarget.tex);
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, trailTex);
       gl.uniform2f(bloomLocs.uTexelSize, 1 / w, 1 / h);
@@ -1293,6 +1303,7 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
           container,
           canvas: stationCanvas,
           optionsRef,
+          colorsRef,
           pausedRef,
           bootActiveRef,
           glitchFieldRef,
@@ -1386,6 +1397,7 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
           scanlineIntensity={normalized.introScanlines}
           primaryColor={normalized.introPrimaryColor}
           accentColor={normalized.introAccentColor}
+          onFirstFrame={onOpeningFrame}
           onComplete={() => {
             if (!sceneReadyRef.current) {
               bootEndRequested.current = true;

@@ -79,6 +79,7 @@ export const SECTIONS: ReadonlyArray<SectionGroup> = [
     zh: "镜头光学",
     en: "Camera Optics",
     sliders: [
+      { key: "sceneBrightness", zh: "总体亮度", en: "Overall brightness", format: (v) => `${Math.round(v * 100)}%` },
       { key: "bloomStrength", zh: "光学辉光强度", en: "Optical bloom", format: (v) => v.toFixed(2) },
       { key: "filmGrain", zh: "胶片颗粒质感", en: "35mm film grain", format: (v) => v.toFixed(2) },
       { key: "dpr", zh: "超采样分辨率上限", en: "Max render DPR", format: (v) => `${v.toFixed(2)}×` },

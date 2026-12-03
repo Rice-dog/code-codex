@@ -1,7 +1,7 @@
-d0df46a455653f130d239595d44c5baadd555eb6985f182c35e7b156fb875510  CodeCodex-0.6.67-x64-setup.exe
-04cf63f9b134587456c0e23045e8735da70ab41948fd873c55179d0b71b07f3f  CodeCodex-0.6.67-x64.msi
-5b7b122aa208d1aa0ae4aa5522e09e6b686c930581f0520403acaa2609a5b9d0  CodeCodex-0.6.67-x64.zip
-1f763d5ad8a975f364e00e34be6f9a713161f98d9ef37a895976c3936ad519ee  Uninstall-CodeCodex.exe
+b53e3239851d71cf706baba61751ee96d733711365ad42c0fbc4c70a81891d07  CodeCodex-0.6.88-x64-setup.exe
+02643a74705b97987fbc6ab6a40115f92bcc2c10be1bbdb6ac5c250eada14a4c  CodeCodex-0.6.88-x64.msi
+3516c151f43dae2bf861c26ad904e169e60e488b100e53be36631dde84a0739e  CodeCodex-0.6.88-x64.zip
+4918b6fbd6e1402502734b95266a6dd66eb41c1f8347cd0313b4e1479772eb6c  Uninstall-CodeCodex.exe
 4bf3ebba5ac222851e7ba0f4318bd693fdb28109fd06bd4a12da591098b95106  plugins/appearance/glow-horizon/CodeCodex-background-glow-horizon-1.0.1.js
 ac2f4a1b14f21b2c944c1ffbcef01f63e7597cb08bc8721282ba1840f2d282e7  plugins/appearance/black-hole/CodeCodex-background-black-hole-1.0.6.js
 857fea5dd51f9bd4cb78a99e976858500d518855f1a7a3af28daeb00ae9ec864  plugins/appearance/heavenly-cloud/CodeCodex-background-heavenly-cloud-1.0.1.js
@@ -46,11 +46,12 @@ b6264078fae002f7a7210775296118dbf3ce618979b64892e9bdea4454a05599  plugins/file-p
 c14d7637b296134c4a9b6e63e8947ed57745f0bacb40dc5cb6fad2cf175644d2  plugins/file-preview/model-preview/CodeCodex-plugin-model-preview-1.0.0.js
 180b2ceaed686d660e118e406680b07c0c6c259051d9573ae079dfbc8307e202  plugins/appearance/ascii-tiles/CodeCodex-background-ascii-tiles-1.0.8.js
 1da590e0c8640ca9c60e1223303eab051c0822c12b631084ad41b0bcb97b7278  plugins/appearance/shallow-ocean/CodeCodex-background-shallow-ocean-1.0.17.js
-01904dcb26e918a51c1b6c4391a86b1996de8629c1fe02b9493b06ad526ba8e9  plugins/developer-tools/multi-account/CodeCodex-plugin-multi-account-1.0.129.js
+d9e4f1628eabfd351d7d6801576e9ceaf0cc427209f659ca8df7f89e2873558b  plugins/developer-tools/multi-account/CodeCodex-plugin-multi-account-1.0.133.js
 5236aaaa21b71ab2a32df2831c6919c0e9ff1c5476db92b7e00a39ff6b658136  plugins/appearance/spectral-drape/CodeCodex-background-spectral-drape-1.0.2.js
 9c676ab980cb19170e086ede943fe56afdfaab21b969c0ef0bece5d99ab7c9e5  plugins/developer-tools/lan-remote/resources/CodeCodex-plugin-lan-remote-1.0.3-x64.exe
 66a95d6f3afe64c58a9ec99373550d7a4ff2ef38804333687977e4f5662a5302  plugins/developer-tools/lan-remote/resources/CodeCodex-plugin-lan-remote-1.0.3-viewer-x64.exe
 5735febb4249f2fea35481266e47668eb890404f83714ec3d12f68e80c95d72f  plugins/developer-tools/lan-remote/resources/CodeCodex-plugin-lan-remote-1.0.3-COPYING.txt
 244cee07744f0058fd1249bd2eb017ad09f61092a6c6742c14600e4a5cdabdfc  plugins/developer-tools/lan-remote/CodeCodex-plugin-lan-remote-1.0.3.js
 513a73d1f23874480f90e6f60c838cd957ed919453e4dd90ce2ad2787b5f1343  plugins/appearance/liquid-ascii/CodeCodex-background-liquid-ascii-1.0.2.js
-69cf18228342fe1c934a1cc1d0b182f8f5e71c7ba8b9d7ae5c7e05d3967b23ef  plugins/catalog.json
+505dce6c18b9269f273a88acfa529866a640591d0b2d3e9f632098f32ae427b8  plugins/appearance/lunar-earthrise/CodeCodex-background-lunar-earthrise-1.0.6.js
+943883c7e34dd3d6b5651d59260aeaa36d9b064a1806e6970dcc90ebb90ce93a  plugins/catalog.json

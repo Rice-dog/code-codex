@@ -17,6 +17,7 @@ export interface CyberpunkBootIntroProps {
   primaryColor?: string;
   accentColor?: string;
   loop?: boolean;
+  onFirstFrame?: (() => void) | undefined;
   onComplete?: () => void;
   skipLabel?: string;
 }
@@ -258,12 +259,15 @@ export const CyberpunkBootIntro: React.FC<CyberpunkBootIntroProps> = ({
   primaryColor = DEFAULTS.introPrimaryColor,
   accentColor = DEFAULTS.introAccentColor,
   loop = false,
+  onFirstFrame,
   onComplete,
   skipLabel = "ESC / CLICK SKIP",
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+  const onFirstFrameRef = useRef(onFirstFrame);
+  onFirstFrameRef.current = onFirstFrame;
 
   const liveParamsRef = useRef({
     duration,
@@ -302,7 +306,13 @@ export const CyberpunkBootIntro: React.FC<CyberpunkBootIntroProps> = ({
 
     let disposed = false;
     let rafId = 0;
-    const startMs = performance.now();
+    let startMs: number | undefined;
+    let firstFrame = true;
+    const completeFrame = () => {
+      if (!firstFrame) return;
+      firstFrame = false;
+      onFirstFrameRef.current?.();
+    };
 
     let curW = 0;
     let curH = 0;
@@ -370,6 +380,7 @@ export const CyberpunkBootIntro: React.FC<CyberpunkBootIntroProps> = ({
 
       const p = liveParamsRef.current;
       const totalDur = reducedMotion && !p.loop ? Math.min(1.4, p.duration) : p.duration;
+      startMs ??= nowMs;
       const elapsedSec = (nowMs - startMs) / 1000;
 
       if (!p.loop && elapsedSec >= totalDur) {
@@ -418,6 +429,7 @@ export const CyberpunkBootIntro: React.FC<CyberpunkBootIntroProps> = ({
         const lh = (lw * LOGO_VIEW_H) / LOGO_VIEW_W;
         ctx.drawImage(sprites.main, centerX - lw * 0.5, (h - lh) * 0.48, lw, lh);
         ctx.globalAlpha = 1;
+        completeFrame();
         rafId = window.requestAnimationFrame(renderFrame);
         return;
       }
@@ -648,6 +660,7 @@ export const CyberpunkBootIntro: React.FC<CyberpunkBootIntroProps> = ({
         ctx.restore();
       }
 
+      completeFrame();
       rafId = window.requestAnimationFrame(renderFrame);
     };
 

@@ -12,6 +12,7 @@ export class LunarEarthriseRenderer implements LunarBackgroundRenderer {
   #settings: LunarSettings;
   #sceneReady = false;
   #stationReady = false;
+  #themeReady = true;
   #phase = 'preparing';
   #disposed = false;
   #intro = 0;
@@ -32,9 +33,20 @@ export class LunarEarthriseRenderer implements LunarBackgroundRenderer {
     this.#root = createRoot(this.#mount, {onUncaughtError: this.#error});
     this.#deadline = setTimeout(() => this.#error(new Error('LUNAR_FIRST_FRAME_TIMEOUT: The original scene did not prepare its first frame.')), 30000);
     this.#scope.own(() => clearTimeout(this.#deadline));
-    this.#scope.listen(window, 'code-codex:background-hold-changed', this.#render);
+    this.#scope.listen(window, 'code-codex:background-hold-changed', () => {
+      this.#render();
+      this.#checkReady();
+    });
     this.#scope.listen(this.#mount, 'webglcontextlost', () => this.#error(new Error('LUNAR_WEBGL_CONTEXT_LOST: Enable the background again to retry.')), true);
     this.#render();
+  }
+
+  waitForPresentation(themeReady: Promise<void>): void {
+    this.#themeReady = false;
+    void themeReady.then(() => {
+      this.#themeReady = true;
+      this.#checkReady();
+    }, this.#error);
   }
 
   get diagnostics() {
@@ -50,14 +62,25 @@ export class LunarEarthriseRenderer implements LunarBackgroundRenderer {
   };
 
   #checkReady(): void {
-    const stationNeeded = this.#settings.stationScale > 0.01 || this.#settings.missileRate > 0.01;
+    // The strike layer can be ready to animate without a visible station or an active strike.
+    const stationNeeded = this.#settings.stationScale > 0.01;
     if (this.#phase !== 'preparing' || !this.#sceneReady || (stationNeeded && !this.#stationReady)) return;
     clearTimeout(this.#deadline);
+    if (!this.#themeReady || backgroundStartupHeld(this.host) || this.#intro > 0) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.#finishReady();
+      return;
+    }
+    // The scene is prepared underneath the opening. Publish only after its cover has drawn.
+    this.#intro = 1;
+    this.#render();
+  }
+
+  #finishReady = (): void => {
+    if (this.#phase !== 'preparing') return;
     this.#phase = 'running';
     this.#resolve();
-    // Match the source project's opening on enable once the host can present it.
-    if (!backgroundStartupHeld(this.host) && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.replay();
-  }
+  };
 
   #markSceneReady = (): void => {
     this.#sceneReady = true;
@@ -78,6 +101,8 @@ export class LunarEarthriseRenderer implements LunarBackgroundRenderer {
       onError={this.#error}
       onSceneReady={this.#markSceneReady}
       onStationReady={this.#markStationReady}
+      onOpeningFrame={this.#finishReady}
+      onBootComplete={this.#finishReady}
     />);
   };
 

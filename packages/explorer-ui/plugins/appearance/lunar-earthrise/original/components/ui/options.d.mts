@@ -13,6 +13,7 @@ export interface LunarEarthriseOptions {
   rockSharpness: number;
   horizonRimGlow: number;
   earthshine: number;
+  sceneBrightness: number;
   bloomStrength: number;
   filmGrain: number;
   cursorGlitch: number;
@@ -75,3 +76,6 @@ export const PRESETS: Readonly<Record<PresetKey, Readonly<LunarEarthriseOptions>
 export function normalizeHex(value: unknown, fallback: string): string;
 export function normalizeOptions(input?: Partial<LunarEarthriseOptions>, defaults?: Readonly<LunarEarthriseOptions>): LunarEarthriseOptions;
 export function hexToRgb(hex: string): [number, number, number];
+export function renderColors(options: LunarEarthriseOptions): Record<
+  "atmosphere" | "land" | "cursorPrimary" | "cursorSecondary" | "missile" | "impact", [number, number, number]
+>;

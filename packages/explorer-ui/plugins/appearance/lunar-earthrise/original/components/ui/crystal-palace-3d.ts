@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { buildSkyGarden } from "./crystal-palace-sky-garden";
 import { buildCrystalPalaceSpaceport } from "./crystal-palace-spaceport";
-import { DEFAULTS, hexToRgb, type LunarEarthriseOptions } from "./options.mjs";
+import { DEFAULTS, type renderColors, type LunarEarthriseOptions } from "./options.mjs";
 import lunarBakeFrag from "../../shaders/lunar-bake.frag?raw";
 import { TRAIL_GRID_H, TRAIL_GRID_W, type CursorGlitchField } from "./cursor-glitch-field";
 import { createCruiseMissile3DTheater } from "./cruise-missile-3d";
@@ -1935,6 +1935,7 @@ export function startCrystalPalace3DLayer(params: {
   container: HTMLDivElement;
   canvas: HTMLCanvasElement;
   optionsRef: { readonly current: LunarEarthriseOptions };
+  colorsRef: { readonly current: ReturnType<typeof renderColors> };
   pausedRef: { readonly current: boolean };
   bootActiveRef?: { readonly current: boolean };
   glitchFieldRef?: { readonly current: CursorGlitchField | null };
@@ -1945,7 +1946,7 @@ export function startCrystalPalace3DLayer(params: {
   studio?: boolean;
   onFirstFrame?: () => void;
 }): CrystalPalaceHandle | null {
-  const { container, canvas, optionsRef, pausedRef, bootActiveRef, glitchFieldRef, strikeSystemRef, studio } = params;
+  const { container, canvas, optionsRef, colorsRef, pausedRef, bootActiveRef, glitchFieldRef, strikeSystemRef, studio } = params;
 
   let renderer: THREE.WebGLRenderer;
   try {
@@ -4707,6 +4708,7 @@ uniform float uTime;
 uniform float uHorizonHeight;
 uniform float uGlareStrength;
 uniform float uBloomStrength;
+uniform float uSceneBrightness;
 uniform float uFilmGrain;
 uniform float uEarthScale;
 uniform float uEarthOffsetY;
@@ -4789,7 +4791,7 @@ void main() {
     float fine = hashGrain(gl_FragCoord.xy * 0.92) - 0.5;
     outRGB += fine * 0.018 * cov;
   }
-  fragColor = vec4(clamp(outRGB, 0.0, 1.0), outAlpha);
+  fragColor = vec4(min(clamp(outRGB, 0.0, 1.0) * uSceneBrightness, 1.0), outAlpha);
 #else
   float layerVis = inStation ? max(uVisibility, inStrikes ? uStrikeVis : 0.0) : uStrikeVis;
   if (layerVis <= 0.001) {
@@ -4996,7 +4998,7 @@ void main() {
   }
 
   float vis = (1.0 - lunarOcc) * layerVis;
-  fragColor = vec4(clamp(outRGB * vis, 0.0, 1.0), clamp(cov * vis, 0.0, 1.0));
+  fragColor = vec4(min(clamp(outRGB * vis, 0.0, 1.0) * uSceneBrightness, 1.0), clamp(cov * vis, 0.0, 1.0));
 #endif
 }`,
       uniforms: {
@@ -5010,6 +5012,7 @@ void main() {
         uHorizonHeight: { value: DEFAULTS.horizonHeight },
         uGlareStrength: { value: 1.25 },
         uBloomStrength: { value: DEFAULTS.bloomStrength },
+        uSceneBrightness: { value: DEFAULTS.sceneBrightness },
         uFilmGrain: { value: DEFAULTS.filmGrain },
         uEarthScale: { value: DEFAULTS.earthScale },
         uEarthOffsetY: { value: DEFAULTS.earthOffsetY },
@@ -5568,7 +5571,7 @@ void main() {
         sunLight.position.set(stPos.x + sunRakeX, stPos.y + sunRakeY, stPos.z + sunRakeZ);
         sunLight.target.updateMatrixWorld();
 
-        const [ar, ag, ab] = hexToRgb(opts.atmosphereColor);
+        const [ar, ag, ab] = colorsRef.current.atmosphere;
         earthshineLight.color.setRGB(ar * 0.78 + 0.22, ag * 0.85 + 0.15, ab * 0.92 + 0.08);
         earthshineLight.intensity =
           (0.14 + 0.82 * earthProximity) *
@@ -5747,7 +5750,7 @@ void main() {
       }
 
       // Pass 2: Optical post-composite onto transparent canvas (shared ACES + 35mm grain + Earth/Lunar light-wrap + occlusion)
-      const [acR, acG, acB] = hexToRgb(opts.atmosphereColor);
+      const colors = colorsRef.current;
       compositeMat.uniforms.uParallax.value.set(currentParallax.x, currentParallax.y);
       compositeMat.uniforms.uAspect.value = camera.aspect;
       compositeMat.uniforms.uTime.value = grainClock;
@@ -5755,15 +5758,14 @@ void main() {
       compositeMat.uniforms.uGlareStrength.value =
         Math.min(2.2, opts.horizonRimGlow * (0.65 + 0.55 * opts.bloomStrength));
       compositeMat.uniforms.uBloomStrength.value = opts.bloomStrength;
+      compositeMat.uniforms.uSceneBrightness.value = opts.sceneBrightness;
       compositeMat.uniforms.uFilmGrain.value = opts.filmGrain;
       compositeMat.uniforms.uEarthScale.value = opts.earthScale;
       compositeMat.uniforms.uEarthOffsetY.value = opts.earthOffsetY;
       compositeMat.uniforms.uAtmosphereIntensity.value = opts.atmosphereIntensity;
       compositeMat.uniforms.uAtmosphereThickness.value = opts.atmosphereThickness;
       compositeMat.uniforms.uGlintIntensity.value = opts.glintIntensity;
-      compositeMat.uniforms.uAtmosphereColor.value.set(acR, acG, acB);
-      const [curAR, curAG, curAB] = hexToRgb(opts.cursorPrimaryColor);
-      const [curBR, curBG, curBB] = hexToRgb(opts.cursorSecondaryColor);
+      compositeMat.uniforms.uAtmosphereColor.value.set(...colors.atmosphere);
       compositeMat.uniforms.uVisibility.value = orbitalVisibility;
       compositeMat.uniforms.uHorizonHaze.value = horizonHaze;
       compositeMat.uniforms.uCursorParams.value.set(
@@ -5773,11 +5775,25 @@ void main() {
         opts.cursorChromatic,
       );
       compositeMat.uniforms.uCursorTiming.value.set(strobePhase, cursorGlitchActive ? 1.0 : 0.0);
-      compositeMat.uniforms.uCursorColorA.value.set(curAR, curAG, curAB);
-      compositeMat.uniforms.uCursorColorB.value.set(curBR, curBG, curBB);
+      compositeMat.uniforms.uCursorColorA.value.set(...colors.cursorPrimary);
+      compositeMat.uniforms.uCursorColorB.value.set(...colors.cursorSecondary);
 
       renderer.clear(true, false, false);
+      // The compositor already discards every fragment outside these exact bounds.
+      const stationBounds = compositeMat.uniforms.uStationBounds.value;
+      const strikeBounds = compositeMat.uniforms.uStrikeBounds.value;
+      const left = Math.max(0, Math.floor(Math.min(stationBounds.x, strikeBounds.x) * canvas.width));
+      const bottom = Math.max(0, Math.floor(Math.min(stationBounds.y, strikeBounds.y) * canvas.height));
+      const right = Math.min(canvas.width, Math.ceil(Math.max(stationBounds.z, strikeBounds.z) * canvas.width));
+      const top = Math.min(canvas.height, Math.ceil(Math.max(stationBounds.w, strikeBounds.w) * canvas.height));
+      const clipped = right > left && top > bottom &&
+        (left > 0 || bottom > 0 || right < canvas.width || top < canvas.height);
+      if (clipped) {
+        renderer.setScissor(left / dpr, bottom / dpr, (right - left) / dpr, (top - bottom) / dpr);
+        renderer.setScissorTest(true);
+      }
       renderer.render(compositeScene, orthoCam);
+      if (clipped) renderer.setScissorTest(false);
       if (firstFrame) {
         firstFrame = false;
         params.onFirstFrame?.();

@@ -8,11 +8,27 @@ import { DEFAULTS, type LunarEarthriseOptions } from "./options.mjs";
 
 export const TRAIL_GRID_W = 192;
 export const TRAIL_GRID_H = 108;
+const TRAIL_ROW_BYTES = TRAIL_GRID_W * 4;
+
+/** The two canvases can consume different versions of the same field. */
+export function trailRowsSince(field: CursorGlitchField, version: number): readonly [number, number] {
+  if (version < 0) return [0, TRAIL_GRID_H];
+  let first = 0;
+  let end = TRAIL_GRID_H;
+  while (first < end && field.rowVersions[first] <= version) first++;
+  while (end > first && field.rowVersions[end - 1] <= version) end--;
+  return [first, end];
+}
+
+export function trailRowBytes(field: CursorGlitchField, start: number, end: number): Uint8Array {
+  return field.data.subarray(start * TRAIL_ROW_BYTES, end * TRAIL_ROW_BYTES);
+}
 
 export interface CursorGlitchField {
   readonly width: number;
   readonly height: number;
   readonly data: Uint8Array;
+  readonly rowVersions: Float64Array;
   readonly pointerNorm: { x: number; y: number };
   active: boolean;
   version: number;
@@ -45,6 +61,7 @@ export function createCursorGlitchField(params: {
   const data = new Uint8Array(cellCount * 4);
   const rowStart = new Uint16Array(TRAIL_GRID_H).fill(TRAIL_GRID_W);
   const rowEnd = new Uint16Array(TRAIL_GRID_H);
+  const rowVersions = new Float64Array(TRAIL_GRID_H);
 
   for (let i = 0; i < cellCount; i++) {
     const s = Math.floor(hash1(i * 1.13) * 255);
@@ -133,6 +150,7 @@ export function createCursorGlitchField(params: {
       const rowX1 = Math.min(x1, Math.ceil(cx + reach));
       rowStart[gy] = Math.min(rowStart[gy], rowX0);
       rowEnd[gy] = Math.max(rowEnd[gy], rowX1 + 1);
+      rowVersions[gy] = field.version + 1;
 
       // Per-row ragged horizontal reach so every stamped spot & click has jagged cybernetic scan-wings!
       const rowJitter = 0.55 + 0.85 * hash1(gy * 13.7 + seedSalt);
@@ -322,6 +340,7 @@ export function createCursorGlitchField(params: {
     width: TRAIL_GRID_W,
     height: TRAIL_GRID_H,
     data,
+    rowVersions,
     pointerNorm,
     active: false,
     version: 0,
@@ -372,6 +391,7 @@ export function createCursorGlitchField(params: {
           boostBuf.fill(0);
           rowStart.fill(TRAIL_GRID_W);
           rowEnd.fill(0);
+          rowVersions.fill(field.version + 1);
           for (let i = 0; i < cellCount; i++) {
             const o = i * 4;
             data[o] = 0;
@@ -402,6 +422,7 @@ export function createCursorGlitchField(params: {
         const start = rowStart[y];
         const end = rowEnd[y];
         if (start >= end) continue;
+        rowVersions[y] = field.version + 1;
 
         let rowAlive = false;
         const rowOffset = y * TRAIL_GRID_W;

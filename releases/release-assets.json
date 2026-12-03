@@ -1,27 +1,27 @@
 [
   {
-    "assetName": "CodeCodex-0.6.67-x64-setup.exe",
-    "path": "CodeCodex-0.6.67-x64-setup.exe",
-    "size": 22891436,
-    "sha256": "d0df46a455653f130d239595d44c5baadd555eb6985f182c35e7b156fb875510"
+    "assetName": "CodeCodex-0.6.88-x64-setup.exe",
+    "path": "CodeCodex-0.6.88-x64-setup.exe",
+    "size": 24488424,
+    "sha256": "b53e3239851d71cf706baba61751ee96d733711365ad42c0fbc4c70a81891d07"
   },
   {
-    "assetName": "CodeCodex-0.6.67-x64.msi",
-    "path": "CodeCodex-0.6.67-x64.msi",
-    "size": 12902400,
-    "sha256": "04cf63f9b134587456c0e23045e8735da70ab41948fd873c55179d0b71b07f3f"
+    "assetName": "CodeCodex-0.6.88-x64.msi",
+    "path": "CodeCodex-0.6.88-x64.msi",
+    "size": 14479360,
+    "sha256": "02643a74705b97987fbc6ab6a40115f92bcc2c10be1bbdb6ac5c250eada14a4c"
   },
   {
-    "assetName": "CodeCodex-0.6.67-x64.zip",
-    "path": "CodeCodex-0.6.67-x64.zip",
-    "size": 16973204,
-    "sha256": "5b7b122aa208d1aa0ae4aa5522e09e6b686c930581f0520403acaa2609a5b9d0"
+    "assetName": "CodeCodex-0.6.88-x64.zip",
+    "path": "CodeCodex-0.6.88-x64.zip",
+    "size": 18566096,
+    "sha256": "3516c151f43dae2bf861c26ad904e169e60e488b100e53be36631dde84a0739e"
   },
   {
     "assetName": "Uninstall-CodeCodex.exe",
     "path": "Uninstall-CodeCodex.exe",
-    "size": 2761216,
-    "sha256": "1f763d5ad8a975f364e00e34be6f9a713161f98d9ef37a895976c3936ad519ee"
+    "size": 2766848,
+    "sha256": "4918b6fbd6e1402502734b95266a6dd66eb41c1f8347cd0313b4e1479772eb6c"
   },
   {
     "releaseTag": "plugin-assets-2026-11-01",
@@ -332,11 +332,11 @@
     "sha256": "1da590e0c8640ca9c60e1223303eab051c0822c12b631084ad41b0bcb97b7278"
   },
   {
-    "releaseTag": "plugin-assets-2026-11-21",
-    "assetName": "CodeCodex-plugin-multi-account-1.0.129.js",
-    "path": "plugins/developer-tools/multi-account/CodeCodex-plugin-multi-account-1.0.129.js",
-    "size": 232124,
-    "sha256": "01904dcb26e918a51c1b6c4391a86b1996de8629c1fe02b9493b06ad526ba8e9"
+    "releaseTag": "v0.6.81",
+    "assetName": "CodeCodex-plugin-multi-account-1.0.133.js",
+    "path": "plugins/developer-tools/multi-account/CodeCodex-plugin-multi-account-1.0.133.js",
+    "size": 236263,
+    "sha256": "d9e4f1628eabfd351d7d6801576e9ceaf0cc427209f659ca8df7f89e2873558b"
   },
   {
     "releaseTag": "plugin-assets-2026-11-11",
@@ -381,9 +381,16 @@
     "sha256": "513a73d1f23874480f90e6f60c838cd957ed919453e4dd90ce2ad2787b5f1343"
   },
   {
-    "assetName": "CodeCodex-plugin-catalog-0.6.67.json",
+    "releaseTag": "plugin-assets-2026-12-02",
+    "assetName": "CodeCodex-background-lunar-earthrise-1.0.6.js",
+    "path": "plugins/appearance/lunar-earthrise/CodeCodex-background-lunar-earthrise-1.0.6.js",
+    "size": 1057822,
+    "sha256": "505dce6c18b9269f273a88acfa529866a640591d0b2d3e9f632098f32ae427b8"
+  },
+  {
+    "assetName": "CodeCodex-plugin-catalog-0.6.88.json",
     "path": "plugins/catalog.json",
-    "size": 30930,
-    "sha256": "69cf18228342fe1c934a1cc1d0b182f8f5e71c7ba8b9d7ae5c7e05d3967b23ef"
+    "size": 31482,
+    "sha256": "943883c7e34dd3d6b5651d59260aeaa36d9b064a1806e6970dcc90ebb90ce93a"
   }
 ]

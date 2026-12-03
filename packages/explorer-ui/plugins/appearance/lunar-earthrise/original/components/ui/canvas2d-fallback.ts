@@ -906,6 +906,8 @@ export function startCanvas2DFallback(params: {
     if (disposed) return;
 
     const opts = optionsRef.current ?? DEFAULTS;
+    const brightnessFilter = opts.sceneBrightness === 1 ? "" : `brightness(${opts.sceneBrightness})`;
+    if (canvas.style.filter !== brightnessFilter) canvas.style.filter = brightnessFilter;
     const dt = lastTimestamp > 0 ? Math.min(0.05, Math.max(0, (nowMs - lastTimestamp) / 1000)) : 0.016;
     lastTimestamp = nowMs;
 

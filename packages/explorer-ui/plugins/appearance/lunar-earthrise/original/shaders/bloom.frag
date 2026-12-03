@@ -15,6 +15,7 @@ uniform sampler2D uTrailTex;
 uniform vec2 uTexelSize;
 uniform int uPass;
 uniform float uBloomStrength;
+uniform float uSceneBrightness;
 uniform float uFilmGrain;
 uniform float uTime;
 uniform vec4 uCursorParams;
@@ -146,16 +147,19 @@ void main() {
   }
 
   vec3 hdr = texture(uInputTex, sampleUV).rgb;
-  vec3 bloom = texture(uBloomTex, sampleUV).rgb;
+  bool hasBloom = uBloomStrength > 0.0;
+  vec3 bloom = hasBloom ? texture(uBloomTex, sampleUV).rgb : vec3(0.0);
   if (chromaShiftU > 1e-6) {
     vec2 uvPlus = vec2(clamp(sampleUV.x + chromaShiftU, 0.001, 0.999), sampleUV.y);
     vec2 uvMinus = vec2(clamp(sampleUV.x - chromaShiftU, 0.001, 0.999), sampleUV.y);
     vec3 hdrPlus = texture(uInputTex, uvPlus).rgb - hdr;
     vec3 hdrMinus = texture(uInputTex, uvMinus).rgb - hdr;
-    vec3 blmPlus = texture(uBloomTex, uvPlus).rgb - bloom;
-    vec3 blmMinus = texture(uBloomTex, uvMinus).rgb - bloom;
     hdr = max(vec3(0.0), hdr + hdrPlus * uCursorColorA * 1.18 + hdrMinus * uCursorColorB * 1.18);
-    bloom = max(vec3(0.0), bloom + blmPlus * uCursorColorA * 1.18 + blmMinus * uCursorColorB * 1.18);
+    if (hasBloom) {
+      vec3 blmPlus = texture(uBloomTex, uvPlus).rgb - bloom;
+      vec3 blmMinus = texture(uBloomTex, uvMinus).rgb - bloom;
+      bloom = max(vec3(0.0), bloom + blmPlus * uCursorColorA * 1.18 + blmMinus * uCursorColorB * 1.18);
+    }
   }
   vec3 combined = (hdr + bloom * uBloomStrength * 0.48) * (1.0 + cyberFlash);
 
@@ -189,5 +193,5 @@ void main() {
     mapped += vec3(filmToe) + grain * (0.175 * uFilmGrain * grainWeight);
   }
 
-  fragColor = vec4(clamp(mapped, 0.0, 1.0), 1.0);
+  fragColor = vec4(min(clamp(mapped, 0.0, 1.0) * uSceneBrightness, 1.0), 1.0);
 }

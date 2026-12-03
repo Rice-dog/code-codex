@@ -84,13 +84,15 @@ await check('saved enabled untouched Office remains Enable until verified load',
 await e(`${button('office-preview')}.click()`);await wait(`${button('office-preview')}.textContent==='Disable'`,'Office downloaded module hotenable');await check('Office Worker/WASM registered as verified bytes',`(()=>{const p=window[Symbol.for('code-codex:plugin-resources:v1')]?.get('office-preview');if(!p)return false;const resources=[...p.resources.values()];return p.version==='1.0.0'&&resources.length===2&&resources.every(r=>r.bytes instanceof Uint8Array)&&resources.some(r=>r.kind==='wasm'&&r.bytes[0]===0&&r.bytes[1]===97&&r.bytes[2]===115&&r.bytes[3]===109)&&resources.some(r=>r.kind==='worker'&&r.mimeType==='text/javascript')})()`);
 await e(`${button('glow-horizon')}.click()`);await wait(`${button('glow-horizon')}.textContent==='Disable'`,'saved glow Enable applies');await check('saved background preference remains enabled',`JSON.parse(localStorage.getItem('code-codex:appearance-plugins:v1')).includes('code-codex.glow-horizon-background')`);await check('background instant without host reload',`!!document.documentElement.getAttribute('data-code-codex-glow-horizon-background')||document.documentElement.hasAttribute('data-code-codex-glow-horizon-background')`);await check('stale compatible-version module reverified and replaced',`!window[Symbol.for('code-codex:background-modules:v1')].get('glow-horizon').fixtureStale&&typeof window[Symbol.for('code-codex:background-modules:v1')].get('glow-horizon').exports.GlowHorizonRenderer==='function'`);
 const lunarRuntime=`window[Symbol.for('code-codex:lunar-earthrise-background-controller:v1')]`;
-const lunarDefaults={...lunarWebDefaults,dpr:1.2,stationScale:1.74,stationOrbitSpeed:0.02,stationOffsetX:-0.22,stationTilt:-15,
+const lunarDefaults={...lunarWebDefaults,atmosphereIntensity:0.96,atmosphereThickness:0.89,glintIntensity:0.4,
+  horizonRimGlow:0.44,earthshine:0,sceneBrightness:0.8,bloomStrength:1.3,cursorGlitch:0.94,cursorRadius:0.65,
+  dpr:2.5,stationScale:0,stationOrbitSpeed:0.02,stationOffsetX:-0.46,stationTilt:-15,
   introDuration:6,introLogoScale:1.65,introGlitch:2.2,introChromatic:2.5,introScanlines:2};
 await browser.command('Emulation.setDeviceMetricsOverride',{width:800,height:650,deviceScaleFactor:1,mobile:false});
 await browser.command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
 await e(`${button('lunar-earthrise')}.click()`);
 await wait(`${lunarRuntime}.enabled&&${button('lunar-earthrise')}.textContent==='Disable'`,'Lunar Earthrise enables after WebGL first frame',35000);
-await check('Lunar Earthrise replaces the other background through the existing coordinator',`!!document.querySelector('[data-code-codex-lunar-earthrise-layer]')&&${button('glow-horizon')}.textContent==='Enable'&&${lunarRuntime}.diagnostics.stationRendered&&${lunarRuntime}.diagnostics.mode==='original-webgl'`);
+await check('Lunar Earthrise replaces the other background and skips the opening for reduced motion',`!!document.querySelector('[data-code-codex-lunar-earthrise-layer][style*="opacity: 1"]')&&${button('glow-horizon')}.textContent==='Enable'&&!${lunarRuntime}.diagnostics.stationRendered&&${lunarRuntime}.diagnostics.mode==='original-webgl'&&!document.querySelector('[data-lunar-earthrise-original] canvas[role=presentation]')`);
 await e(`${card('lunar-earthrise')}.querySelector('.lunar-earthrise-settings').click()`);
 await check('Lunar Earthrise shows the eight original parameter groups',`${s}.querySelector('.lunar-earthrise-panel').matches(':popover-open')&&${s}.querySelectorAll('[data-earthrise-control]').length===Object.keys(${JSON.stringify(lunarWebDefaults)}).length+1&&${s}.querySelectorAll('[data-earthrise-reset]').length===8`);
 await check('Saved desktop defaults and all original ranges and steps',`Object.entries(${JSON.stringify(lunarDefaults)}).every(([key,value])=>{
@@ -109,7 +111,15 @@ await check('Lunar Earthrise saves live parameters',`JSON.parse(localStorage.get
 await e(`${s}.querySelector('[data-earthrise-reset="0"]').click()`);
 await check('Lunar Earthrise group reset restores the default',`${lunarRuntime}.settings.earthScale===1`);
 await e(`(()=>{const input=${s}.querySelector('[data-earthrise-control="introDuration"]');input.value='2';input.dispatchEvent(new Event('input',{bubbles:true}));${s}.querySelector('[data-earthrise-action="reset"]').click();})()`);
-await check('Lunar Earthrise reset all restores the captured preset',`${lunarRuntime}.settings.introDuration===6&&${lunarRuntime}.settings.stationScale===1.74`);
+await check('Lunar Earthrise reset all restores the captured preset',`Object.entries(${JSON.stringify(lunarDefaults)}).every(([key,value])=>${lunarRuntime}.settings[key]===value)`);
+await e(`(()=>{const input=${s}.querySelector('[data-earthrise-control="sceneBrightness"]');input.value='0.65';input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+await check('Lunar Earthrise brightness is saved and displayed in percent',`${s}.querySelector('[data-earthrise-output="sceneBrightness"]').textContent==='65%'&&JSON.parse(localStorage.getItem('code-codex:lunar-earthrise-background:v2')).sceneBrightness===0.65`);
+await e(`${s}.querySelector('[data-earthrise-reset="4"]').click()`);
+await check('Lunar Earthrise optics reset restores brightness to 80 percent',`${lunarRuntime}.settings.sceneBrightness===0.8&&${s}.querySelector('[data-earthrise-output="sceneBrightness"]').textContent==='80%'`);
+await check('Lunar Earthrise uses the market globe and lunar horizon artwork',`(()=>{
+ const icon = ${s}.querySelector('[data-plugin-icon="lunar-earthrise"] svg');
+ return icon?.viewBox.baseVal.width===16&&icon.querySelector('[data-earthrise-globe] circle')&&icon.querySelector(':scope > path');
+})()`);
 await e(`${s}.querySelector('.lunar-earthrise-close').click();${button('lunar-earthrise')}.click()`);
 await wait(`!${lunarRuntime}.enabled&&!document.querySelector('[data-code-codex-lunar-earthrise-layer]')`,'Lunar Earthrise removes its background');
 await browser.command('Emulation.setEmulatedMedia',{features:[]});
