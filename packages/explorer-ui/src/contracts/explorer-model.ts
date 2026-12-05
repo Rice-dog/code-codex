@@ -68,6 +68,7 @@ export interface UpdateInstallResult {
   readonly latestVersion: string;
   readonly launched: boolean;
   readonly windowReady: boolean;
+  readonly tracking: boolean;
 }
 
 

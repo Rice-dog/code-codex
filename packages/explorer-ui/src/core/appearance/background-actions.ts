@@ -59,6 +59,13 @@ export class BackgroundActions implements BackgroundCommands {
       if (this.ports.enabled.has(id) || this.#required(id).runtime.enabled) await this.initialize(id, generation);
     }
   }
+  async resume(id: string, generation: number): Promise<void> {
+    if (this.#required(id).runtime.enabled || !this.ports.enabled.has(id)) return;
+    const lease = this.ports.coordinator.acquire();
+    if (!lease) return;
+    try { await this.initialize(id, generation); }
+    finally { lease.release(); if (this.ports.initializationCurrent(generation)) this.ports.changed(); }
+  }
   async initialize(id: string, generation: number): Promise<void> {
     const entry = this.#required(id);
     try {

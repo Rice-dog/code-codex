@@ -9,6 +9,28 @@ import type {NativeAccountAdapter} from './features/accounts/native-adapter';
 const result = (valid:boolean,detail:string):ProbeResult => ({status:valid?'passed':'issue',detail});
 const unavailable = (detail:string):ProbeResult => ({status:'manual',detail});
 
+export function inspectComposerAccountLayout(anchor: HTMLButtonElement | undefined): ProbeResult {
+  const composer = anchor?.closest('[data-codex-composer-root]');
+  const selector = composer?.querySelector('[data-code-codex-account-selector] button[data-account-trigger]');
+  if (!anchor || !composer || !selector?.checkVisibility()) {
+    return unavailable('A visible account selector and native model control are required.');
+  }
+  const bounds = selector.getBoundingClientRect();
+  const controls = anchor.closest('[data-composer-trailing-controls]') ?? composer;
+  const overlap = Array.from(controls.querySelectorAll('button')).some(button => {
+    if (button === selector || !button.checkVisibility()) return false;
+    const other = button.getBoundingClientRect();
+    return Math.min(bounds.right, other.right) - Math.max(bounds.left, other.left) > 1 &&
+      Math.min(bounds.bottom, other.bottom) - Math.max(bounds.top, other.top) > 1;
+  });
+  let row = controls;
+  while (row !== composer && row.clientWidth === 0 && row.parentElement) row = row.parentElement;
+  const outside = row.scrollWidth - row.clientWidth > 1;
+  return result(!overlap && !outside, overlap || outside
+    ? 'The mounted account and native controls overlap or overflow their horizontal row.'
+    : 'The account and native controls fit the mounted composer without overlap.');
+}
+
 export function inspectTreeTitlebarClearance(doc:Document,tree:HTMLElement|undefined):ProbeResult {
   if(!tree?.matches('[data-placement="inline"][data-mount-strategy="known:workspace-row"]')||tree.hasAttribute('data-home-view-hidden'))
     return unavailable('A visible inline file tree in the native workspace row is required.');

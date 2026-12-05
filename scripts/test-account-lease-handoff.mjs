@@ -128,6 +128,34 @@ function fixture(){
  checks.push('A superseded startup cannot release a lease after its candidate was cancelled');
 }
 function unsupported(){return Object.assign(Error('The host build is not qualified.'),{code:'ACCOUNT_HOST_UNSUPPORTED'});}
+{
+ for(const scenario of ['idle','adapter','candidate-unsupported','candidate-owner-busy','unrelated-protocol']){
+  const failure=Object.assign(Error(scenario==='unrelated-protocol'?'Official host assets are unavailable. Unexpected detail.':'Official host assets are unavailable.'),{code:'ACCOUNT_PROTOCOL'});
+  const calls=[];
+  const old=bindAccountTransport(async p=>{calls.push(p.action);throw failure;},`legacy-archive-${scenario}`);
+  const state={enabled:false,generation:1};
+  if(scenario==='adapter')state.adapter={canDisable:()=>true,status:()=>({busy:false})};
+  window[key]={request:old};window[stateKey]=state;
+  let checked=0;
+  const handoff=retireLegacyAccountAdapter(async p=>{
+   checked++;assert.equal(p.action,'info');
+   if(scenario==='candidate-unsupported')throw unsupported();
+   if(scenario==='candidate-owner-busy')throw Object.assign(Error('Candidate lease held'),{code:'ACCOUNT_OWNER_BUSY'});
+   return {owner:{id:'A'},activeConversations:[],sharedConversations:[]};
+  });
+  if(scenario==='idle'){
+   await handoff;
+   await assert.rejects(()=>old({action:'info'}),/ACCOUNT_TRANSPORT_RETIRED/);
+   assert.deepEqual(calls,['info']);
+  }else{
+   await assert.rejects(handoff);
+   await assert.rejects(()=>old({action:'info'}),e=>e===failure);
+   assert.deepEqual(calls,['info','info']);
+  }
+  assert.equal(checked,scenario==='adapter'||scenario==='unrelated-protocol'?0:1);
+ }
+ checks.push('Exact old renderer archive miss retires an uninitialized endpoint only after a successful exclusive candidate check');
+}
 function unsupportedFixture(){
  const calls=[];const port=bindAccountTransport(async p=>{calls.push(p.action);throw unsupported();},'unsupported-old');
  const state={enabled:true,generation:1,error:'The host build is not qualified.'};window[key]={request:port};window[stateKey]=state;

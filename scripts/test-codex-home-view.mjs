@@ -84,6 +84,37 @@ try{
  // Verify watcher behavior, rather than requiring one transport receiver.
  result.watchRetained=s.querySelectorAll('[role=treeitem][data-path="watched.ts"]').length===1&&count('explorer.watch.start')===baseline.start&&count('explorer.watch.stop')===baseline.stop;
  result.bridgeTransportClients=listeners.size;
+ // Dot is selected in the native conversation list while Home stays selected.
+ const dot=document.createElement('button');
+ dot.dataset.sidebarCycleItem='';
+ dot.dataset.sidebarDestination='builtin:orbit:fixture-agent';
+ dot.textContent='Dot';
+ marker.parentElement.append(dot);
+ const callsBeforeDot=count('explorer.context');
+ const selectDot=()=>{
+  marker.removeAttribute('data-app-action-sidebar-thread-active');
+  dot.setAttribute('aria-current','page');
+ };
+ const exitDot=()=>{
+  dot.removeAttribute('aria-current');
+  marker.setAttribute('data-app-action-sidebar-thread-active','true');
+ };
+ selectDot();
+ await wait(()=>e.hasAttribute('data-home-view-hidden')&&e.inert,'hide tree on Dot while Home stays selected');
+ result.dotHidden=getComputedStyle(e).display==='none'&&homeButton.getAttribute('aria-current')==='page'&&count('explorer.context')===callsBeforeDot;
+ exitDot();
+ await wait(()=>!e.hasAttribute('data-home-view-hidden')&&preview.parentElement===document.querySelector('#home main'),'restore tree from Dot');
+ dot.inert=true;dot.setAttribute('aria-current','page');
+ window.__codeCodexInject();
+ result.inactiveDotIgnored=!e.hasAttribute('data-home-view-hidden')&&e.dataset.collapsed==='false';
+ dot.removeAttribute('aria-current');dot.inert=false;
+ e.collapse(true);
+ selectDot();
+ await wait(()=>e.hasAttribute('data-home-view-hidden'),'hide collapsed rail on Dot');
+ exitDot();
+ await wait(()=>!e.hasAttribute('data-home-view-hidden'),'restore collapsed rail from Dot');
+ result.dotCollapsedRetained=e.dataset.collapsed==='true'&&count('explorer.context')===callsBeforeDot;
+ e.collapse(false);dot.remove();
  // Native Home can be evicted from its Activity cache. Keep our tree and editor alive.
  for(const destination of ['builtin:automations','builtin:images','settings']){
   selectFeature(destination);await wait(()=>e.hasAttribute('data-home-view-hidden'),'hidden on '+destination);
@@ -181,7 +212,7 @@ try{
 writeFileSync(join(root, nested ? 'artifacts/home-view-nested-result.json' : 'artifacts/home-view-result.json'), JSON.stringify(result, null, 2));
 console.log({...result,calls:result.calls.length});
 assert.equal(result.error, undefined);
-for(const key of ['hidden','previewHidden','nativePage','popoverClosed','retainedAway','noReconnect','scrollRetained','draftRetained','expansionRetained','watchRetained','cacheEvictionRetained','nativeRowReplacementRetained','inlineRestored','realProjectSwitch']) assert.equal(result[key],true,key);
+for(const key of ['hidden','previewHidden','nativePage','popoverClosed','retainedAway','noReconnect','scrollRetained','draftRetained','expansionRetained','watchRetained','dotHidden','inactiveDotIgnored','dotCollapsedRetained','cacheEvictionRetained','nativeRowReplacementRetained','inlineRestored','realProjectSwitch']) assert.equal(result[key],true,key);
 assert.ok(result.buttonStyles.length>=12);
 for(const button of [...result.buttonStyles,...result.lightButtonStyles]){assert.equal(button.changed,true,button.id+': changes color');assert.equal(button.shared,true,button.id+': matches existing active style');}
 assert.deepEqual(result.errors, []);

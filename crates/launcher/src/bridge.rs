@@ -146,6 +146,8 @@ pub struct NativeBridge {
 }
 
 struct BridgeInner {
+    #[cfg(windows)]
+    feedback: crate::feedback::FeedbackPanel,
     lan_remote: StdMutex<Option<Arc<crate::lan_remote::Engine>>>,
     lan_remote_start: Mutex<()>,
     accounts: crate::accounts::AccountService,
@@ -243,6 +245,8 @@ impl NativeBridge {
     ) -> Self {
         Self {
             inner: Arc::new(BridgeInner {
+                #[cfg(windows)]
+                feedback: crate::feedback::FeedbackPanel::default(),
                 lan_remote: StdMutex::new(None),
                 lan_remote_start: Mutex::new(()),
                 accounts: crate::accounts::AccountService::default(),

@@ -30,13 +30,21 @@ impl Scan<'_> {
     fn classify(&self, name: &str, bytes: Option<&[u8]>) -> Vec<String> {
         let source = bytes.map(String::from_utf8_lossy);
         // ASAR is a container, not a dependency inherited by every nested asset.
-        let name = name.rsplit("!/").next().unwrap_or(name);
+        let qualified_name = name.to_ascii_lowercase();
+        let nested_name = qualified_name.rsplit("!/").next().unwrap_or(&qualified_name);
         self.rules
             .iter()
             .filter(|r| {
                 r.paths
                     .iter()
-                    .any(|p| name.to_ascii_lowercase().contains(&p.to_ascii_lowercase()))
+                    .any(|path| {
+                        let path = path.to_ascii_lowercase();
+                        if path.contains("!/") {
+                            qualified_name == path || qualified_name.strip_prefix("app/") == Some(path.as_str())
+                        } else {
+                            nested_name.contains(&path)
+                        }
+                    })
                     || source
                         .as_ref()
                         .is_some_and(|s| r.tokens.iter().any(|t| s.contains(t)))
@@ -166,7 +174,7 @@ impl Scan<'_> {
             let result: io::Result<()> = (|| {
                 let mut file = fs::File::open(&path)?;
                 self.read(&name, &mut file, meta.len(), stamp.clone())?;
-                if name.ends_with("resources/app.asar") {
+                if name.ends_with("resources/app.asar") || name.ends_with("resources/webview.asar") {
                     self.asar(&mut file, &name, &stamp, meta.len())?;
                 }
                 let after = fs::metadata(&path)?;

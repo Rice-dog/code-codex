@@ -94,9 +94,18 @@ pub async fn verify_profile(endpoint:CdpEndpoint)->Result<()> {
  crate::runtime_log::record("accounts","account.compatibility","confirmed",json!({"stage":"capability-probe","observedVersion":manifest["version"],"policy":"capabilities","versionRestricted":false,"accountStateLoaded":false,"taskSent":false}));
  Ok(())
 }
+pub(crate) fn discover_installation() -> Result<crate::discovery::CodexInstallation> {
+ crate::discovery::discover_codex(None,None,crate::discovery::ChannelPreference::Stable)
+  .map_err(|_|AccountError::new("ACCOUNT_HOST","The official Codex host could not be located."))
+}
+
 pub(crate) fn discover_modules()->Result<Value>{
- let install=crate::discovery::discover_codex(None,None,crate::discovery::ChannelPreference::Stable).map_err(|_|AccountError::new("ACCOUNT_HOST","The official Codex host could not be located."))?;
- let mut file=std::fs::File::open(install.executable.parent().ok_or_else(||AccountError::protocol("Invalid host installation."))?.join("resources/app.asar")).map_err(|_|AccountError::protocol("The host bundle cannot be inspected."))?;
+ renderer_modules(&discover_installation()?)
+}
+
+pub(crate) fn renderer_modules(install: &crate::discovery::CodexInstallation)->Result<Value>{
+ let path=crate::bootstrap::webview_archive(&install.executable).map_err(|_|AccountError::new("ACCOUNT_HOST_UNSUPPORTED","The official renderer archive is unavailable. stage=renderer-archive; accountStateLoaded=false; no task was sent."))?;
+ let mut file=std::fs::File::open(&path).map_err(|_|AccountError::protocol("The host bundle cannot be inspected."))?;
  let mut bytes=[0u8;16];file.read_exact(&mut bytes).map_err(|_|AccountError::protocol("Invalid host bundle header."))?;
  let header_size=u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as u64;
  let json_size=u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
@@ -118,7 +127,11 @@ pub(crate) fn discover_modules()->Result<Value>{
   let mut data=vec![0u8;size as usize];file.read_exact(&mut data).map_err(|_|AccountError::protocol("Incomplete official module."))?;
   fingerprints.insert(name.clone(),json!(format!("{:x}",Sha256::digest(&data))));role.push(format!("./assets/{name}"));
  }
- Ok(json!({"version":install.version,"initial":initial,"shared":shared,"appearance":appearance,"actions":actions,"fingerprints":fingerprints,"runtimes":crate::bootstrap::read_numbered_host_runtimes(&install.executable.parent().unwrap().join("resources/app.asar")).map_err(|stage|AccountError::new("ACCOUNT_HOST_UNSUPPORTED",format!("Official runtime inventory failed. stage={stage}; accountStateLoaded=false; no task was sent.")))?}))
+ let runtimes=crate::bootstrap::read_numbered_host_runtimes(&path).map_err(|stage|AccountError::new("ACCOUNT_HOST_UNSUPPORTED",format!("Official runtime inventory failed. stage={stage}; accountStateLoaded=false; no task was sent.")))?;
+ if runtimes.is_empty() && (initial.is_empty() || shared.is_empty()) {
+  return Err(AccountError::new("ACCOUNT_HOST_UNSUPPORTED","No supported official account renderer entry was found. stage=module-inventory; accountStateLoaded=false; no task was sent."));
+ }
+ Ok(json!({"version":install.version,"archive":if path.ends_with("webview.asar"){"webview.asar"}else{"app.asar"},"initial":initial,"shared":shared,"appearance":appearance,"actions":actions,"fingerprints":fingerprints,"runtimes":runtimes}))
 }
 
 pub async fn observe(endpoint: CdpEndpoint) -> Result<Owner> {

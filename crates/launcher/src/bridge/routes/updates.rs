@@ -112,7 +112,10 @@ impl NativeBridge {
             version: params.latest_version.clone(),
         };
         progress.publish("waiting for installer window", json!({"timeoutMs":15000}));
-        let result = tokio::task::spawn_blocking(move || launch_downloaded_update(update))
+        let result = tokio::task::spawn_blocking({
+            let progress = progress.clone();
+            move || launch_downloaded_update(update, progress)
+        })
             .await
             .map_err(|_| update_internal_error())??;
         progress.publish(

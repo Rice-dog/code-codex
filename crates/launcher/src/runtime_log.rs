@@ -466,6 +466,20 @@ pub fn read(id: &str) -> Result<Value, String> {
     Ok(json!({"text":redaction::document(&text),"storageError":log.storage_error}))
 }
 
+#[cfg(windows)]
+pub(crate) fn feedback_document() -> Result<String, String> {
+    let document = LOG.get()
+        .ok_or("Runtime logging has not started.")?
+        .lock().map_err(|_| "Runtime log lock failed.")?
+        .document();
+    Ok(document.lines().map(|line| {
+        match serde_json::from_str::<Value>(line) {
+            Ok(value) => format!("{}\n", redaction::feedback_value(value)),
+            Err(_) => "{\"redactionFailed\":true}\n".into(),
+        }
+    }).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

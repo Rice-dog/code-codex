@@ -7,6 +7,7 @@ mod discovery;
 mod early_startup;
 mod exit_codes;
 mod fault_diagnostics;
+mod feedback;
 #[allow(dead_code)]
 mod gui_support;
 // Common language facade used by the core and the windowless entry point.
@@ -403,7 +404,7 @@ async fn application_main() -> ExitCode {
             let result = if let Some(directory) = import_dir {
                 plugin_store::import_directory(&directory)
             } else {
-                plugin_store::status()
+                plugin_store::status(false)
             };
             result
                 .map(|value| println!("{value}"))

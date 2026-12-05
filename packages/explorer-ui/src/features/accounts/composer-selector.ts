@@ -33,6 +33,41 @@ const SWITCH_PROGRESS_CSS=`
 [data-account-chevron], [data-account-preparing] [data-account-check] { color: var(--color-text-secondary, currentColor); }
 `;
 
+const TOOLBAR_CSS=`
+[data-code-codex-account-selector][data-composer-inline-account] {
+  flex: 0 1 auto;
+  min-width: 32px;
+  max-width: 44%;
+  margin-inline-start: auto;
+  margin-inline-end: 1px;
+}
+[data-code-codex-account-selector][data-composer-inline-account] + span { flex: 0 1 auto; }
+[data-code-codex-account-selector][data-composer-inline-account] button[data-account-trigger] {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: min(100%, 310px);
+}
+`;
+
+function composerMount(anchor: HTMLButtonElement): { target: Element | undefined; inline: boolean } {
+  const overlay = anchor.parentElement;
+  if (!overlay || overlay.tagName !== 'SPAN') return { target: anchor, inline: false };
+  if (!overlay.classList.contains('absolute') || !overlay.classList.contains('inset-0')) {
+    return { target: overlay, inline: false };
+  }
+  // The model's absolute hit target is positioned by a width-measuring flex item.
+  // Mount beside that item so the native row can allocate space for both controls.
+  const measure = overlay.parentElement;
+  const group = measure?.parentElement;
+  const trailing = overlay.closest('[data-composer-trailing-controls]');
+  if (!measure?.classList.contains('@container/composer-control') || group?.tagName !== 'SPAN' ||
+      !group.classList.contains('relative') || !group.classList.contains('flex') ||
+      !trailing || !anchor.closest(COMPOSER)?.contains(trailing)) {
+    return { target: undefined, inline: false };
+  }
+  return { target: group, inline: true };
+}
+
 type SelectorStatus=ReturnType<NativeAccountAdapter["status"]>;
 function preparingAccount(status:SelectorStatus): string | undefined {
   const target=status.selectionTarget;
@@ -57,6 +92,7 @@ export class ComposerAccountSelector {
  #rowFailure:{id:string;conversationId:string|null;code:string}|undefined;
  #anchor:HTMLButtonElement|undefined;
  #mount:Element|undefined;
+ #inlineMount=false;
  #container:Element|undefined;
  #scope:Element|undefined;
  #composerRoot:Element|undefined;
@@ -173,7 +209,9 @@ export class ComposerAccountSelector {
    const anchors=activePageElements<HTMLButtonElement>(document,ANCHOR).filter(e=>!e.closest('[inert],[aria-hidden="true"]')&&e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
    if(anchors.length===1){
     if(this.#anchor!==anchors[0]){this.#syncSendLocks(false);this.#feedback?.remove();}
-    this.#anchor=anchors[0];this.#mount=this.#anchor!.parentElement?.tagName==='SPAN'?this.#anchor!.parentElement:this.#anchor;
+    this.#anchor=anchors[0];
+    const mount=composerMount(this.#anchor!);
+    this.#mount=mount.target;this.#inlineMount=mount.inline;
     this.#container=this.#mount?.parentElement??undefined;this.#composerRoot=this.#anchor!.closest(COMPOSER)??undefined;
     this.#scope=this.#composerRoot??this.#anchor!.closest('[data-app-shell-active-page="true"]')??undefined;this.#mountConversation=status.conversationId;
    }else{
@@ -184,6 +222,7 @@ export class ComposerAccountSelector {
     const retained=!anchors.length&&this.#scope?.isConnected&&!this.#scope.closest(EXCLUDED)&&this.#container?.isConnected&&this.#scope.contains(this.#container)&&!this.#container.closest(EXCLUDED)&&this.#mountConversation===status.conversationId;
     if(!retained){
      this.#mount=this.#container=this.#scope=this.#composerRoot=undefined;this.#mountConversation=undefined;
+     this.#inlineMount=false;
      this.#models.update(undefined);this.#quota.update(undefined);this.#syncSendLocks(false);this.close();this.#host?.remove();this.#feedback?.remove();return;
     }
    }
@@ -197,7 +236,7 @@ export class ComposerAccountSelector {
    const button=this.#button=document.createElement('button');button.type='button';button.dataset.accountTrigger='';button.setAttribute('aria-haspopup','menu');button.setAttribute('aria-expanded','false');
    button.addEventListener('click',event=>this.#popup?.matches(':popover-open')?this.close():this.open(event.detail===0));
    button.addEventListener('keydown',event=>{if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();event.stopPropagation();this.open(true);}else if(event.key==='Escape'&&this.#popup?.matches(':popover-open')){event.preventDefault();event.stopPropagation();this.close();}});
-   host.append(button);const style=this.#style=document.createElement('style');style.dataset.accountSelectorStyle='';style.textContent=CSS+ANCHORED_POPUP_CSS+ROW_CSS+SWITCH_PROGRESS_CSS;document.head.append(style);
+   host.append(button);const style=this.#style=document.createElement('style');style.dataset.accountSelectorStyle='';style.textContent=CSS+ANCHORED_POPUP_CSS+ROW_CSS+SWITCH_PROGRESS_CSS+TOOLBAR_CSS;document.head.append(style);
    const popup=this.#popup=document.createElement('div');popup.dataset.codeCodexAccountPopup='';popup.setAttribute('popover','manual');popup.setAttribute('role','menu');popup.setAttribute('aria-label',t('accounts.selector'));
    popup.toggleAttribute('data-account-anchored',globalThis.CSS.supports('position-area','top span-right')&&globalThis.CSS.supports('position-try-fallbacks','flip-block'));
    popup.addEventListener('toggle',()=>{if(popup.matches(':popover-open'))this.requestUpdate();});
@@ -205,9 +244,11 @@ export class ComposerAccountSelector {
    popup.addEventListener('keydown',event=>{const options=[...popup.querySelectorAll<HTMLElement>('[data-account-id]')];let at=options.indexOf(document.activeElement as HTMLButtonElement);if(event.key==='Escape'){event.preventDefault();event.stopPropagation();this.close();button.focus();}else if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();event.stopPropagation();at=event.key==='Home'?0:event.key==='End'?options.length-1:(at+(event.key==='ArrowDown'?1:-1)+options.length)%options.length;options[at]?.focus();}});
   }
   const mount=this.#mount;
+  this.#host.toggleAttribute('data-composer-inline-account',this.#inlineMount);
   if(mount?.isConnected&&mount.parentElement===this.#container){
    if(this.#host.nextElementSibling!==mount||this.#host.parentElement!==mount.parentElement){this.close();mount.before(this.#host);}
-  }else if(this.#host.parentElement!==this.#container){this.close();this.#container?.append(this.#host);}
+  }else if(this.#inlineMount||!this.#container){this.close();this.#host.remove();}
+  else if(this.#host.parentElement!==this.#container){this.close();this.#container.append(this.#host);}
   const button=this.#button!,choices=this.#choices(),selected=choices.find(c=>c.id===status.selected);
   if(anchor){const classes=[...anchor.classList].filter(c=>!['text-tertiary','disabled:opacity-40','aria-disabled:opacity-40'].includes(c)).join(' ');if(button.className!==classes)button.className=classes;}
   if(button.disabled===status.supported)button.disabled=!status.supported;

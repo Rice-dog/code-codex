@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 94,
+  "revision": 114,
   "rules": [
     {
       "id": "plugin-background-hover-preview",
@@ -48,6 +48,7 @@
         "packages/explorer-ui/src/host-update-background.ts",
         "packages/explorer-ui/src/native-paint-targets.ts",
         "packages/explorer-ui/src/host-update-mount.ts",
+        "packages/explorer-ui/src/host/native-dot-view.ts",
         "packages/explorer-ui/src/welcome-surface.ts",
         "packages/explorer-ui/src/first-run-welcome.ts",
         "packages/explorer-ui/src/quick-tour.ts",
@@ -67,6 +68,7 @@
         "crates/launcher/src/bridge/routes/workspace.rs"
       ],
       "tests": [
+        "scripts/test-codex-home-view.mjs",
         "scripts/test-codex-layout.mjs",
         "scripts/test-codex-current-ui.mjs",
         "scripts/test-preview-native-header.mjs",
@@ -97,6 +99,7 @@
         "data-app-shell-right-panel-full-width",
         "MainContentFrame",
         "builtin:home",
+        "builtin:orbit:",
         "data-app-startup-loading",
         "data-app-navigation-rail",
         "data-app-shell-sidebar-trigger",
@@ -111,6 +114,7 @@
         "An already qualified document may briefly lose its supported layout during a host transition. In the native CDP fixture, pause dispatch until the same document passes the unchanged probe, then deliver a queued primary promotion once without reloading its UI. A persistently invalid layout or navigation must never dispatch the old document's queued write. Confirm real account switching separately.",
         "Existing/new/unknown composer layouts, missing and ambiguous anchors, navigation and disposal.",
         "During the inactive-page gap between a conversation and New Chat, retain the existing wide inline tree beside the same visible, unique native rail, then reconcile to the next qualified surface. Verify frame geometry and preserve narrow, forced and initial drawer behavior.",
+        "When the native Dot sidebar cycle item is selected, its Home rail can still be active. Assert that there is no visible file tree or collapsed rail on Dot. Verify ordinary chat and return preserve the prior tree state, and ignore unselected or inert cached Dot rows. The passive check never navigates.",
         "Collapsed inert/aria-hidden sidebar rows do not compete with the active thread; A/B retain independent saved connections, true multiple active IDs remain ambiguous, and New Chat keeps draft selection.",
         "Native right split with expanded/collapsed file tree and narrow/wide panes keeps the main transcript and composer inside its actual viewport; single-pane/full-width and tree removal restore native sizing.",
         "Compare the mounted inline tree with its owning workspace's top edge. The former fixed 8 CSS px inset must report an issue; preserve the native conversation inset and use the same check for collapsed and expanded trees. Drawer and unmounted states remain manual.",
@@ -134,6 +138,7 @@
         "package.inventory",
         "host.layout",
         "host.tree-top-alignment",
+        "host.dot-tree-visibility",
         "host.composer",
         "host.welcome-surface",
         "host.quick-tour-targets",
@@ -170,6 +175,10 @@
       "feature": "Account routing, identity and quotas",
       "sources": [
         "resources/account-host-capabilities.js",
+        "crates/launcher/src/bootstrap.rs",
+        "crates/launcher/src/host_updates/validation.rs",
+        "crates/launcher/src/host_updates/scan.rs",
+        "packages/explorer-ui/src/features/accounts/legacy-handoff.ts",
         "crates/launcher/src/accounts/host.rs",
         "packages/explorer-ui/src/features/accounts/rpc-observation.ts",
         "packages/explorer-ui/src/features/accounts/native-adapter.ts",
@@ -213,7 +222,11 @@
         "scripts/test-account-admission.mjs",
         "scripts/test-account-reset-ui.mjs",
         "crates/launcher/src/accounts/backend_diagnostics.rs",
-        "scripts/test-account-primary-internal.py"
+        "scripts/test-account-primary-internal.py",
+        "scripts/test-host-update-probes.mjs",
+        "scripts/test-account-lease-handoff.mjs",
+        "crates/launcher/src/bootstrap.rs",
+        "crates/launcher/src/host_updates/tests.rs"
       ],
       "tokens": [
         "appServerManagers",
@@ -235,13 +248,18 @@
         "account/chatgptAuthTokens/refresh",
         "thread/read"
       ],
-      "paths": [],
+      "paths": [
+        "resources/app.asar!/webview/index.html",
+        "resources/webview.asar!/webview/index.html"
+      ],
       "checks": [
         "Identity match without forced refresh; expired versus unavailable credentials; active-turn refusal and late replies. Only a structured native quota response with HTTP 401 and token_revoked is reported as revoked; ambiguous errors remain unavailable without replay or account mutation.",
         "Manual Verify returns verified login status independently of remote quota availability, then schedules the existing background quota queue. Verify and usage reuse observe_managed credentials without duplicate frontend Verify; quota failure does not fail successful login checks. Cached values, one-flight and owner/late-result protections remain. No quota-triggered backend replacement or extra retry counter.",
         "Usable native getAuthStatus credentials avoid forced account/read; near-expiry, missing claims and confirmed reauthorization retain existing refresh behavior. Wrong identity, logout/relogin, removed connection and late replies cannot commit stale results. Local credential selection is not blocked by a hung remote quota read.",
         "Account metadata refresh is event-driven; reconnect retries failed quota reads through the existing queue once and preserves the last trusted result. Recurring account/info queries and login/token refresh must not be triggered by a quota timeout.",
         "The initialized numbered runtime qualifies the unique appServerManagers service and dispatcher when the retired legacy prototype and clientCoordination field are absent. Distinct services reject qualification; legacy method requirements still apply without RPC. Do not open a manager, dispatch or move account state while probing.",
+        "Read the installed webview.asar renderer when present and the embedded app.asar renderer otherwise. Include both archives in static inventory. Report a present but invalid split renderer without guessing a fallback; the native presentation and renderer layout, menu and local regressions remain independently observable when account module discovery fails.",
+        "Hot activation can retire the uninitialized app.asar-only account endpoint after its exact pre-owner error and successful exclusive acquisition by the idle replacement. Generic ACCOUNT_PROTOCOL errors, an existing adapter or selector, and a busy or unsupported candidate must retain the previous account endpoint.",
         "Primary settings confirmation recognizes its own modal pointer event. Keep the panel open, show localized stages and elapsed seconds, read operation progress through the existing document/source lease without official account/read, and stop observation when closed or completed. Temporary progress failure is logged and cannot override the confirmed native receipt. Retired, ended and unrelated owners cannot read the local status.",
         "Failed/interrupted primary setup must release ordinary route switching and disable; explicit cancel distinguishes canceled, notFound and missing loginId. Pre-dispatch failures do not claim OAuth started. A real pending login retains existing admission. No OAuth write replay or new polling.",
         "Quota presentation distinguishes explicit connection failure, response deadline, incomplete data and generic unavailable. ACCOUNT_BACKEND/ACCOUNT_STREAM_UNCLASSIFIED alone must not imply offline or expired login. Preserve cached percentages and original diagnostic code. Current-thread terminal connection errors use existing notice, never automatic replay or extra RPC; isolated browser fixture does not certify real provider delivery.",
@@ -252,7 +270,9 @@
       ],
       "automatedChecks": [
         "package.inventory",
+        "package.modules",
         "host.interfaces",
+        "host.account-native-channel",
         "regression.interfaces",
         "regression.account-behavior"
       ],
@@ -435,11 +455,22 @@
       "feature": "Application menu and desktop integration",
       "sources": [
         "packages/explorer-ui/src/application-menu.ts",
+        "packages/explorer-ui/src/problem-feedback.ts",
+        "packages/explorer-ui/src/components/application-dialog.ts",
+        "packages/explorer-ui/src/quick-tour.ts",
+        "crates/launcher/src/feedback.rs",
+        "crates/launcher/src/feedback/panel.rs",
+        "crates/launcher/src/feedback/authorization_cache.rs",
+        "crates/launcher/src/runtime_redaction.rs",
+        "crates/launcher/src/runtime_log.rs",
+        "crates/launcher/src/bridge/router.rs",
+        ".github/ISSUE_TEMPLATE/compatibility.yml",
         "crates/launcher/src/host_updates/validation.rs",
         "packages/explorer-ui/src/host-update-probes.ts",
         "packages/explorer-ui/src/contracts/application-menu-items.ts",
         "packages/explorer-ui/src/host-update-feature-inspection.ts",
         "packages/explorer-ui/src/host/bridge/application-menu.ts",
+        "resources/bridge-contract.json",
         "packages/explorer-ui/src/bridge.ts",
         "crates/launcher/src/bridge/routes/installation.rs",
         "crates/launcher/src/menu_restart.rs",
@@ -451,6 +482,9 @@
       ],
       "tests": [
         "scripts/test-application-menu.mjs",
+        "scripts/test-first-run-welcome.mjs",
+        "crates/launcher/src/feedback.rs",
+        "crates/launcher/src/feedback/panel.rs",
         "crates/launcher/src/menu_restart.rs",
         "scripts/test-host-update-probes.mjs",
         "crates/launcher/src/host_updates/validation_tests.rs"
@@ -467,7 +501,8 @@
         "Inspect every Code-Codex top-menu entry and both submenus without invoking them: tree, market, quick tour, runtime information, installation folder, compatibility report/rescan, two languages, updates, repository, login startup, restart, and uninstall. Closed menus populate labels on open. Verify rows and roles while closed, and labels when open. Check dispatch, destination and keyboard behavior in the isolated production menu fixture.",
         "file-tree: toggle the explorer, restore the viewport and preserve active workspace identity.",
         "plugin-market: open, close, switch categories and restore focus, including an already-open settings panel.",
-        "quick-tour: open the existing welcome, start all three steps, then Skip, Escape or Done.",
+        "quick-tour: highlight the actual feedback row in an inert menu and keep the fourth card outside the entire menu at regular and narrow widths. With mouse press and release separated by a frame, one Done click removes both surfaces without triggering feedback or any other menu action. Verify Skip and Escape cleanup.",
+        "problem-feedback: opening the native modal shows only step titles and sends no request. Start activates one step at a time, preserves the modal across device authorization and the native GitHub form, and uses the configured language for the Issue description. Guided and legacy links omit diagnostics so pasting, editing and clearing the empty native textarea persist; verify the bilingual placeholder in the deployed template. Verify first-use code copy, cross-version credential reuse, one serialized renewal of expired access, temporary renewal failures retaining credentials, and installation_missing_access reusing public receipts after relaunch. Verify full redacted log copy and same-report Issue receipt. Show the localized thank-you below the Issue number only after receipt confirmation, with one short fade or immediate display under reduced motion. Verify cancellation and Escape cleanup. Live GitHub login, authorization and submission are independent provider scenarios.",
         "runtime-information: open the diagnostics and confirm current installation and owner information.",
         "installation-folder: reveal the active install directory by its resolved local path.",
         "compatibility: open the submenu with pointer and Arrow keys; Escape returns to the parent.",
@@ -491,6 +526,7 @@
         "menu.file-tree",
         "menu.plugin-market",
         "menu.quick-tour",
+        "menu.problem-feedback",
         "menu.runtime-information",
         "menu.installation-folder",
         "menu.compatibility",
@@ -1077,7 +1113,9 @@
         "packages/explorer-ui/src/host-update-feature-inspection.ts",
         "resources/plugin-definitions.json",
         "packages/explorer-ui/src/app/main-preview-element.ts",
-        "packages/explorer-ui/src/background-package-market.ts"
+        "packages/explorer-ui/src/background-package-market.ts",
+        "packages/explorer-ui/src/renderer-storage.ts",
+        "crates/launcher/src/plugin_store.rs"
       ],
       "tests": [
         "scripts/test-file-preview-packages.mjs",
@@ -1093,6 +1131,7 @@
       ],
       "paths": [],
       "checks": [
+        "In an isolated updated installation, restore verified packages for saved appearance, startup-source, preview and tool preferences while keeping user parameter bytes. Verify five in flight, queued cancellation, automatic promotion, cached reuse, and cold inactive cards. Never perform downloads or mutate saved state on a live host compatibility probe.",
         "Check every mounted format card and action independently using the known preview package IDs. Run the existing production viewer fixtures for actual format decoding and errors. A preview card does not exercise decoding.",
         "Markdown (links/render), CSV (parse/table), diagram (parse/fallback), image (view/zoom), video (play/seek), PDF (pages), audio (play/seek), Office (document/slides), notebook (cells) and 3D model (view/orbit) each use their own representative fixture and error case.",
         "Open file by tab and reuse the active viewer; distinguish loading failure, unsupported input and stale data after switching projects; release per-format resources on close."
@@ -1306,6 +1345,7 @@
       "feature": "Developer Tools / Multi-account tasks",
       "sources": [
         "packages/explorer-ui/src/host-update-feature-inspection.ts",
+        "packages/explorer-ui/src/host-update-probes.ts",
         "resources/plugin-definitions.json",
         "packages/explorer-ui/src/multi-account.ts",
         "packages/explorer-ui/src/features/accounts/composer-selector.ts",
@@ -1333,6 +1373,8 @@
         "scripts/test-account-error-presentation.mjs"
       ],
       "tokens": [
+        "data-composer-trailing-controls",
+        "composer-control",
         "appServerManagers",
         "thread/read",
         "account/usage/read",
@@ -1341,7 +1383,9 @@
       ],
       "paths": [],
       "checks": [
+        "At normal and narrow widths, the inline account selector is a sibling of the native model measuring group, with no overlap or trailing row horizontal overflow. Preserve older inline mounts and reattach after native toolbar replacement.",
         "Verify the account plugin entry independently, native account/selector boundaries and controlled quota behavior. Actual routing, repeated account switching and sign-in persistence need deliberate service acceptance.",
+        "Qualify the loaded renderer's numbered RPC manager (dup, open, subscribe) and dispatcher, or the supported legacy manager and dispatcher. Missing or ambiguous roles cannot qualify the account channel; independent workspace checks still execute.",
         "Routing disabled: opening settings shows real two-window quota and assets for the signed-in primary and connected official children while leaving account routing and inference off; closing stops queued panel reads.",
         "Login verification, provider quota read and card rendering each have their own evidence. Preserve cached real numbers on transport failure; keep incomplete snapshots, true zero, auth expiry and disconnected owner distinct.",
         "Connect, cancel sign-in, reauthorize and remove a disposable child; verify login state and manual quota refresh independently, and retain account order and follow-primary-logout policy.",
@@ -1362,6 +1406,8 @@
         "package.inventory",
         "host.plugin-multi-account",
         "host.interfaces",
+        "host.account-native-channel",
+        "host.account-composer-layout",
         "host.composer",
         "host.quota",
         "regression.account-behavior",
@@ -1427,11 +1473,22 @@
         "packages/explorer-ui/src/features/workspace/updates.ts",
         "packages/explorer-ui/src/features/updates/responses.ts",
         "packages/explorer-ui/src/version-feedback.ts",
-        "installer/src/install/execute.ps1"
+        "installer/src/install/execute.ps1",
+        "installer/src/install/diagnostics.ps1",
+        "crates/launcher/src/services/updates.rs",
+        "crates/launcher/src/bridge/routes/updates.rs",
+        "crates/launcher/src/bin/code-codex-setup.rs",
+        "crates/launcher/src/gui_support.rs",
+        "crates/launcher/src/app/runtime.rs",
+        "crates/launcher/src/app/endpoints.rs",
+        "crates/launcher/src/process_guard.rs",
+        "crates/launcher/src/process_preflight.rs",
+        "crates/launcher/src/host_updates/validation.rs"
       ],
       "tests": [
         "scripts/test-version-feedback.mjs",
         "scripts/test-update-handoff.mjs",
+        "scripts/test-activation-observer.ps1",
         "scripts/test-same-version-install.ps1"
       ],
       "tokens": [
@@ -1442,17 +1499,19 @@
       "checks": [
         "Startup version number, checking indicator, latest and update-available feedback, failure, reduced motion and collapsed-tree feedback deferral. With intact controls, workspace loading defers the version assertion; a wrong running version after readiness or missing required controls is an issue.",
         "Footer manual recheck, no-change/ahead/available/error feedback, Later and focus restoration.",
-        "Select an available release, validate actual download and hash, finish install, then verify current core, Bridge and visible footer owner agree before signing off hot activation."
+        "Menu and footer share the update dialog. Check download percentage, package verification, single progress surface, and keep the dialog open when setup is visible. Exercise stale notifications, an early installer exit and an unconfirmed window.",
+        "The original version dialog advances from installation to hot activation and remains visible through renderer replacement. The normal setup finish page shows file installation completion. In the original dialog, only a visible target-version tree with a working Bridge confirms completion; distinguish timeout or loss of the target. Verify the native listener fast path on the original window and retain the full compatibility check for ambiguous listeners."
       ],
       "automatedChecks": [
         "host.tree-version-control",
         "regression.tree-version-startup",
         "regression.tree-version-manual",
-        "regression.tree-version-install"
+        "regression.tree-version-install",
+        "host.update-hot-activation"
       ],
       "manualReason": "The running application may be current. To verify installation and relaunch, a real published update and a disposable idle installation are required.",
       "manualSteps": [
-        "Use the footer of an older disposable install to select a real newer release. Check downloaded bytes, setup result, native owner and immediately visible version."
+        "Use the footer of an older disposable install to select a real newer release. Check downloaded bytes, the original popover remaining open after setup appears, file commit and hot-activation stages, normal setup completion, and the final visible popover on the verified target version."
       ],
       "area": "Workspace / Product update"
     },

@@ -16,19 +16,28 @@ fn substitute(text: &str, pattern: &Regex, replacement: impl Fn(&str) -> String)
 }
 
 pub fn text(input: &str) -> String {
+    let clipped: String = input.chars().take(8000).collect();
+    let mut result: String = redact_text(&clipped, false).chars().take(4000).collect();
+    if input.chars().count() > 8000 {
+        result.push_str(" [truncated]");
+    }
+    result
+}
+
+fn redact_text(input: &str, public: bool) -> String {
     static PATTERNS: OnceLock<Vec<Regex>> = OnceLock::new();
     let patterns = PATTERNS.get_or_init(|| {
         [
             r#"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s"'<>]+"#,
             r#"(?:\b[A-Za-z]:[\\/]|\\\\|/(?:Users|home|tmp|var|etc|opt|mnt)/|~/)[^\r\n"'<>]*"#,
             r"(?i)\b(?:Bearer\s+\S+|(?:authorization|password|secret|(?:access[_-]?|refresh[_-]?)?token|api[_-]?key|cookie)\s*[:=]\s*[^,;\r\n]+)",
-            r"\bsk-[A-Za-z0-9_-]{8,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+",
+            r"\bsk-[A-Za-z0-9_-]{8,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{8,}",
             r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
         ].iter().map(|pattern| Regex::new(pattern).expect("static diagnostic pattern")).collect()
     });
-    let mut result: String = input.chars().take(8000).collect();
-    result = substitute(&result, &patterns[0], |raw| {
-        if let Ok(url) = url::Url::parse(raw)
+    let mut result = substitute(input, &patterns[0], |raw| {
+        if !public
+            && let Ok(url) = url::Url::parse(raw)
             && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
             && url.username().is_empty()
             && url.password().is_none()
@@ -44,10 +53,6 @@ pub fn text(input: &str) -> String {
             .zip(["[path]", "[credential]", "[credential]", "[email]"])
     {
         result = substitute(&result, pattern, |_| marker.into());
-    }
-    let mut result: String = result.chars().take(4000).collect();
-    if input.chars().count() > 8000 {
-        result.push_str(" [truncated]");
     }
     result
 }
@@ -122,6 +127,52 @@ pub fn value(input: Value) -> Value {
         }
     }
     visit(input, 0, &mut 256)
+}
+
+#[cfg(windows)]
+pub fn feedback_value(input: Value) -> Value {
+    match input {
+        Value::String(text) => Value::String(redact_text(&text, true)),
+        Value::Array(items) => Value::Array(items.into_iter().map(feedback_value).collect()),
+        Value::Object(fields) => Value::Object(
+            fields
+                .into_iter()
+                .map(|(key, field)| {
+                    let public_key = redact_text(&key, true);
+                    let value = if private_key(&key)
+                        || matches!(
+                            key.as_str(),
+                            "userId"
+                                | "id"
+                                | "workspaceId"
+                                | "conversationId"
+                                | "connectionId"
+                                | "turnId"
+                                | "runId"
+                                | "requestRef"
+                                | "traceId"
+                                | "email"
+                                | "username"
+                                | "accountFingerprint"
+                                | "legacySession"
+                                | "nativeSession"
+                                | "nativeThread"
+                                | "scopeId"
+                                | "target"
+                                | "host"
+                                | "finalHost"
+                                | "loopbackHost"
+                        ) {
+                        Value::String("[redacted]".into())
+                    } else {
+                        feedback_value(field)
+                    };
+                    (public_key, value)
+                })
+                .collect(),
+        ),
+        primitive => primitive,
+    }
 }
 
 pub fn document(input: &str) -> String {

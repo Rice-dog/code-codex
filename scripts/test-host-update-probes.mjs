@@ -24,10 +24,22 @@ try{
  for(const id of ['regression.interfaces','regression.layout','regression.tree-route-mount','regression.models','regression.account-quota-card','regression.account-api-continuation','regression.official-update-handoff','regression.tree-version-startup','regression.tree-version-manual','regression.tree-version-install','regression.startup-video-selection','regression.startup-video-timeline'])assert.equal(r.checks.find(c=>c.id===id)?.status,'passed',id);
  const state=(id,result=r)=>result.checks.find(c=>c.id===id)?.status;
  assert.equal(state('host.interfaces'),'passed');checks.push('Production qualifier accepts real imported fixture modules independently of a version floor');
+ assert.equal(state('host.account-native-channel'),'passed');
+ const missing=await browser.evaluate('probe.probeHostUpdate(null)');
+ for(const id of ['host.interfaces','host.account-native-channel','host.account-manual-reset','host.quota'])assert.equal(state(id,missing),'manual',id);
+ for(const id of ['regression.interfaces','regression.account-behavior','host.layout','host.menu','host.theme'])assert.equal(state(id,missing),'passed',id);
+ checks.push('Missing renderer inventory leaves dependent checks pending while layout, menu, theme and controlled account checks still execute');
  assert.equal(state('host.layout'),'passed');checks.push('Production layout adapter executes on mounted fixture DOM');
  assert.equal(state('host.menu'),'passed');assert.equal(state('host.theme'),'passed');checks.push('Native menu/theme probes execute without clicking or modifying theme');
  assert.equal(state('host.composer'),'manual');assert.equal(state('host.quota'),'manual');checks.push('Absent composer/uninitialized quota roles remain unavailable, never passed or falsely broken');
  assert.equal(await browser.evaluate('window.rpc'),0);assert.equal(await browser.evaluate('window[Symbol.for("code-codex:account-host-profile:v1")]===originalProfile'),true);assert.equal(await browser.evaluate('document.documentElement.outerHTML'),before);checks.push('No native RPC, profile publication or DOM mutation');
+ assert.equal(state('host.dot-tree-visibility'), 'manual');
+ await browser.evaluate(`document.querySelector('aside').innerHTML='<button data-sidebar-cycle-item data-sidebar-destination="builtin:orbit:fixture" aria-current="page">Dot</button>';document.querySelector('main').innerHTML='<div data-code-codex-owned data-placement="inline">Tree</div>'`);
+ assert.equal(state('host.dot-tree-visibility', await run()), 'issue');
+ await browser.evaluate(`document.querySelector('[data-placement]').hidden=true`);
+ assert.equal(state('host.dot-tree-visibility', await run()), 'passed');
+ await browser.evaluate(`document.querySelector('aside').replaceChildren();document.querySelector('main').replaceChildren()`);
+ checks.push('Dot visibility stays manual off Dot and differentiates a hidden tree from a visible tree on Dot');
  const observe=async(binding,retained,actual,sendBlocked,adapterBinding,nativeRouting)=>{
   await browser.evaluate(`(()=>{const owner={nativeBinding:'new',retainedAccounts:${JSON.stringify(retained?{nativeBinding:'old'}:null)}};const request=()=>{window.rpc++;throw Error('never call');};request.runtimeIdentity=${JSON.stringify(binding)};window[Symbol.for('code-codex:document-connection-owner:v2')]=owner;window[Symbol.for('code-codex:accounts-capability:v1')]={request};window[Symbol.for('code-codex:multi-account-runtime:v1')]={enabled:true,adapter:{request:{runtimeIdentity:${JSON.stringify(adapterBinding??binding)}},status:()=>({active:true,supported:true,conversationId:'fixture',sendBlocked:${sendBlocked}}),info:{nativeRouting:${nativeRouting??true},selected:{fixture:'api'},nativeRoutes:{fixture:${JSON.stringify(actual)}}}}};})()`);
   return await run();
@@ -53,7 +65,7 @@ try{
  await browser.evaluate(`document.querySelector('main').replaceChildren()`);
  checks.push('Welcome uses the mounted production gate, reports an unrecognized mounted composer, and does not open a dialog or write state');
  assert.equal(state('host.quick-tour-targets',await run()),'manual');
- await browser.evaluate(`window.tree=document.createElement('div');tree.dataset.codeCodexOwned='true';document.body.append(tree);window.treeRoot=tree.attachShadow({mode:'open'});treeRoot.innerHTML='<div class="preview-market-popover"></div><button class="preview-market-button"></button><button class="status-code"></button>';document.querySelector('header').insertAdjacentHTML('beforeend','<span data-code-codex-application-menu><button id="code-codex-application-menu-trigger"></button></span>');`);
+ await browser.evaluate(`window.tree=document.createElement('div');tree.dataset.codeCodexOwned='true';document.body.append(tree);window.treeRoot=tree.attachShadow({mode:'open'});treeRoot.innerHTML='<div class="preview-market-popover"></div><button class="preview-market-button"></button><button class="status-code"></button>';document.querySelector('header').insertAdjacentHTML('beforeend','<span data-code-codex-application-menu><button id="code-codex-application-menu-trigger"></button></span><div id="code-codex-application-menu-popup" hidden><button data-code-codex-menu-item="problem-feedback"></button></div>');`);
  assert.equal(state('host.quick-tour-targets',await run()),'passed');
  await browser.evaluate(`treeRoot.append(treeRoot.querySelector('.status-code').cloneNode());`);
  assert.equal(state('host.quick-tour-targets',await run()),'issue');

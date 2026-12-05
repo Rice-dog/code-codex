@@ -15,9 +15,19 @@ const lease=()=>({dup(){return this},onRpcBroken(){},[Symbol.dispose](){}});
 const manager={...lease(),registerReplayAdmission(f){admit=f;return Promise.resolve(lease());},subscribe(p){notification=p.listener;return Promise.resolve(lease());},getThreadExecutionState:async()=>({inProgress:active,latestModel:model,latestReasoningEffort:effort}),updateThreadSettingsForNextTurn:async(_id,value)=>{assert(!active);model=value.model;effort=value.effort;modelWrites++;return true;},startTurnWithOutcome:async(id,operation)=>{starts.push({id,selected:state.nativeRoutes[id]??'host',operation});active=true;notification({method:'turn/started',params:{threadId:id,turn:{id:'automatic-'+starts.length}}});return 'accepted';}};
 const registry={...lease(),subscribe(_id,f){queueMicrotask(()=>f({status:'ready',manager}));return Promise.resolve(lease());}};
 const services={appServerManagers:registry,executionHosts:{},clientCoordination:{},appActions:{}},subscribers=new Set();
-const dispatcher={subscribe(_type,f){subscribers.add(f);return()=>subscribers.delete(f)},dispatchMessage(_type,m){queueMicrotask(()=>{for(const f of subscribers)f({message:{...(resetFault&&m.request.method==='account/rateLimitResetCredit/consume'?{error:{code:-32601}}:{}),id:m.request.id,result:m.request.method==='account/rateLimitResetCredit/consume'?{outcome:'reset'}:quota(remaining.host)}})})}};
+const dispatcher={subscribe(_type,f){subscribers.add(f);return()=>subscribers.delete(f)},dispatchMessage(_type,m){assert.equal(m.request.method,'account/rateLimits/read');queueMicrotask(()=>{for(const f of subscribers)f({message:{id:m.request.id,result:quota(remaining.host)}})})}};
+let hostResetCalls=0;
+const CodexRequest={safeGet(){throw Error('Unexpected reset GET');},getRequestBody(){throw Error('Unexpected raw reset request');},async safePost(path,opts){
+ assert.equal(path,'/wham/rate-limit-reset-credits/consume');
+ assert.equal(opts.requestBody.credit_id,'fixture-card');
+ assert.match(opts.requestBody.redeem_request_id,/^[a-f0-9-]{36}$/);
+ opts.assertRequestCurrent();
+ hostResetCalls++;
+ if(resetFault)throw Object.assign(Error('Fixture upstream failure'),{status:503});
+ return {code:'reset'};
+}};
 const request=async p=>{calls.push(p);switch(p.action){case 'info':return structuredClone(state);case 'reset.consume':return {outcome:'reset'};case 'usage':return quota(remaining[p.connectionId]);case 'native.status':return {ready:true,connectionId:state.nativeRoutes[p.conversationId]??'host',quota:routeQuota};case 'native.detach':assert(!active);delete state.nativeRoutes[p.conversationId];state.selected[p.conversationId]='host';return {};case 'native.ensure':if(failEnsure)throw Error('ACCOUNT_RPC_STATE_UNKNOWN: fixture');if(ensureGate)await ensureGate;if(p.connectionId!=='host'&&state.nativeRoutes[p.conversationId]!==p.connectionId){assert(!active);state.nativeRoutes[p.conversationId]=p.connectionId;}return {ready:true,selected:p.connectionId,threadId:p.conversationId};case 'native.prepare':if(failPrepare)throw Error('ACCOUNT_NATIVE_ROUTE: stage=native-route-resume; fixture');assert(!active);state.selected[p.conversationId]=p.connectionId;if(p.connectionId==='host')delete state.nativeRoutes[p.conversationId];else state.nativeRoutes[p.conversationId]=p.connectionId;return {ready:true,selected:p.connectionId,threadId:p.conversationId};case 'shared.status':return {status:'none'};case 'release':return {};default:throw Error('Unexpected action '+p.action)}};
-const notices=[];const adapter=new NativeAccountAdapter(request,structuredClone(state),message=>notices.push(message),async()=>({services,dispatcher}));await adapter.start();
+const notices=[];const adapter=new NativeAccountAdapter(request,structuredClone(state),message=>notices.push(message),async()=>({services,dispatcher,CodexRequest}));await adapter.start();
 try{
  const beforeNetwork=calls.length;
  notification({method:'error',params:{threadId:'task',willRetry:true,error:{message:'error sending request',codexErrorInfo:'httpConnectionFailed'}}});
@@ -61,7 +71,7 @@ try{
  assetMode=true;adapter.setAutoContinue(false);adapter.setEnabled(true);remaining.B=0;await adapter.select('B');adapter.usage.observe('B',quota(0));await assert.rejects(()=>adapter.prepareSend(),/ACCOUNT_CREDITS_DISABLED/);checks.push('Disabled credit permission blocks an exhausted credit-capable child before send');
  await adapter.usage.assetActions.toggle('B');assert(adapter.usage.creditAllowed('B'));await adapter.prepareSend();checks.push('Explicit credit permission permits subsequent preparation without changing official recharge');
  const first=adapter.usage.consumeCard('B','fixture-card',crypto.randomUUID());const second=adapter.usage.consumeCard('B','fixture-card',crypto.randomUUID());assert.strictEqual(first,second);assert.equal(await first,'reset');assert.equal(calls.filter(c=>c.action==='reset.consume').length,1);checks.push('Explicit child reset uses selected ID and a single retained idempotent redemption');
- await adapter.usage.assetActions.toggle('B');remaining.B=50;await adapter.prepareSend();checks.push('Included usage remains usable with credit permission disabled');resetFault=true;await assert.rejects(()=>adapter.usage.assetActions.consume('host','fixture-card',crypto.randomUUID()),/ACCOUNT_RESET_FAILED: stage=official-response; rpcCode=-32601/);checks.push('Official reset RPC failure exposes its own stage and code instead of a quota-read error');resetFault=false;assetMode=false;
+ await adapter.usage.assetActions.toggle('B');remaining.B=50;await adapter.prepareSend();checks.push('Included usage remains usable with credit permission disabled');resetFault=true;await assert.rejects(()=>adapter.usage.assetActions.consume('host','fixture-card',crypto.randomUUID()),/ACCOUNT_RESET_OUTCOME_UNKNOWN/);assert.equal(hostResetCalls,1);checks.push('Official HTTP reset failure retains an uncertain receipt without falling back to a reset RPC');resetFault=false;assetMode=false;
 
  await adapter.select('B');adapter.setAutoContinue(true);remaining.C=60;
  active=true;notification({method:'turn/started',params:{threadId:'task',turn:{id:'deferred-rotation'}}});

@@ -438,21 +438,33 @@ fn shared_route_report_includes_implementation_and_acceptance_without_certifying
 #[test]
 fn complete_inventory_hashes_packed_unpacked_and_unknown_resources_without_source_logging() {
     let d = tempfile::tempdir().unwrap();
-    fs::create_dir(d.path().join("resources")).unwrap();
-    fs::write(d.path().join("ChatGPT.exe"), b"fixture").unwrap();
+    fs::create_dir_all(d.path().join("app/resources")).unwrap();
+    fs::write(d.path().join("AppxManifest.xml"), b"<Package/>").unwrap();
+    let mut install = installation(d.path());
+    install.executable = d.path().join("app/ChatGPT.exe");
+    fs::write(&install.executable, b"fixture").unwrap();
     let body = b"appServerManagers";
     asar(
-        &d.path().join("resources/app.asar"),
+        &d.path().join("app/resources/app.asar"),
         json!({"old-or-new.js":{"offset":"0","size":body.len()},"native.node":{"unpacked":true,"size":1},"alias":{"link":"old-or-new.js"}}),
         body,
     );
+    asar(
+        &d.path().join("app/resources/webview.asar"),
+        json!({"webview":{"files":{"index.html":{"offset":"0","size":1},"assets":{"files":{"123.abc.js":{"offset":"0","size":body.len()}}}}}}),
+        body,
+    );
     fs::write(d.path().join("logo.png"), b"x").unwrap();
-    let s = scan::inventory(&installation(d.path()), None, true).unwrap();
+    let s = scan::inventory(&install, None, true).unwrap();
     assert!(s.complete, "{:?}", s.issues);
-    let e = &s.entries["resources/app.asar!/old-or-new.js"];
+    let e = &s.entries["app/resources/app.asar!/old-or-new.js"];
     assert_eq!(e.sha256, hash(body));
     assert!(e.dependencies.contains(&"accounts".into()));
-    assert!(s.entries.contains_key("resources/app.asar!/native.node"));
+    let split = &s.entries["app/resources/webview.asar!/webview/assets/123.abc.js"];
+    assert_eq!(split.sha256, hash(body));
+    assert!(split.dependencies.contains(&"accounts".into()));
+    assert!(s.entries["app/resources/webview.asar!/webview/index.html"].dependencies.contains(&"accounts".into()));
+    assert!(s.entries.contains_key("app/resources/app.asar!/native.node"));
     assert!(
         !String::from_utf8(encode(&s).unwrap())
             .unwrap()

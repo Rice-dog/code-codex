@@ -12,10 +12,12 @@ import { monitorStartupReadiness } from './startup-readiness';
 import { disposeWelcome, openWelcomeFromMenu, reconcileFirstRunWelcome } from './first-run-welcome';
 import { disposeQuickTour, openQuickTour } from './quick-tour';
 import { getBootstrapConfig } from "./bridge";
+import { languagePreference } from "./i18n";
 import { prepareStartupTransitionHandoff, getEarlyStartupTransition } from "./startup-transition-plugin";
-import { reconcileApplicationMenu } from "./application-menu";
+import { reconcileApplicationMenu, showFeedbackMenuInTour } from "./application-menu";
+import { disposeProblemFeedback, openProblemFeedback } from './problem-feedback';
 import { requestApplicationMenu } from './host/bridge/application-menu';
-import { openRuntimeInformation, observeCodexRuntime } from "./runtime-information";
+import { flushRuntimeEvents, openRuntimeInformation, observeCodexRuntime } from "./runtime-information";
 import { runtimeEvent } from "./runtime-events";
 import { CodeCodexElement } from "./app/explorer-element";
 import { GLOW_HORIZON_BACKGROUND_ATTRIBUTE, GLOW_HORIZON_BACKGROUND_COLOR_PROPERTY, PARTICLE_BACKGROUND_ATTRIBUTE, PARTICLE_BACKGROUND_COLOR_PROPERTY, TRANSPARENT_BACKGROUND_ATTRIBUTE, TRANSPARENT_BACKGROUND_COLOR_PROPERTY } from "./core/configuration/explorer";
@@ -31,6 +33,7 @@ import {
   SPLIT_MAIN_VIEW_SELECTOR,
 } from "./adapters/codex-26.715";
 import { isHomeWorkspaceView } from "./home-view";
+import { isNativeDotView } from './host/native-dot-view';
 import { LOGIN_BACKGROUND_CSS, reconcileLoginBackground, isNativeLoginView } from "./native-login";
 import {observeNativeStructure} from './native-structure-changes';
 import {canRetainWorkspaceMount, UPDATE_MOUNT_READY} from './host-update-mount';
@@ -448,8 +451,12 @@ function stableInlineMount(mainSurface: HTMLElement | null): MountPoint | null {
   return null;
 }
 
+function canShowExplorer(): boolean {
+  return isHomeWorkspaceView() && !isNativeDotView();
+}
+
 function chooseMount(): MountPoint | null {
-  if (!document.body || !isHomeWorkspaceView()) return null;
+  if (!document.body) return null;
   const bootstrap = getBootstrapConfig();
   const mainSurface = qualifiedMainSurface();
   if (!bootstrap.forceDrawer && window.innerWidth > 820) {
@@ -529,18 +536,20 @@ function installGlowHorizonBackgroundStyle(): void {
 }
 
 function revealExplorer(): CodeCodexElement | null {
+  if (isNativeDotView()) return null;
   if (sessionDismissed()) clearExplorerDismissalForSession();
   remountEnabled = true;
   installRemountObserver();
   const explorer = injectExplorer();
-  if (isHomeWorkspaceView() && explorer?.isConnected && explorer.dataset.collapsed === "true") explorer.collapse(false);
+  if (canShowExplorer() && explorer?.isConnected && explorer.dataset.collapsed === "true") explorer.collapse(false);
   return explorer;
 }
 
 function startQuickTour(): void {
   openQuickTour({
     explorerRoot: () => document.querySelector(EXPLORER_TAG)?.shadowRoot ?? null,
-    ...(isHomeWorkspaceView() ? { revealExplorer } : {}),
+    revealFeedback: showFeedbackMenuInTour,
+    ...(canShowExplorer() ? { revealExplorer } : {}),
   });
 }
 
@@ -548,6 +557,9 @@ const applicationMenuActions = {
   openQuickTour: () => {
     disposeQuickTour();
     openWelcomeFromMenu(getBootstrapConfig().welcomeBanner ?? '', startQuickTour);
+  },
+  openProblemFeedback: () => {
+    void openProblemFeedback(requestApplicationMenu, getBootstrapConfig().codexVersion, flushRuntimeEvents);
   },
   getLoginStartup: () => {
     return requestApplicationMenu<import('./contracts/login-startup').LoginStartupStatus>('explorer.login.startup.get');
@@ -572,7 +584,7 @@ const applicationMenuActions = {
   },
   toggleExplorer: () => {
     runtimeEvent("renderer", "file tree", "toggle requested");
-    if (!isHomeWorkspaceView()) return;
+    if (!canShowExplorer()) return;
     const explorer = document.querySelector<CodeCodexElement>(EXPLORER_TAG);
     if (sessionDismissed() || !explorer?.isConnected) {
       revealExplorer();
@@ -582,17 +594,17 @@ const applicationMenuActions = {
   },
   openPreviewMarket: () => {
     const explorer = revealExplorer();
-    if (explorer?.isConnected && isHomeWorkspaceView()) {
+    if (explorer?.isConnected && canShowExplorer()) {
       requestAnimationFrame(() => {
-        if (explorer.isConnected && isHomeWorkspaceView()) explorer.openPreviewMarket();
+        if (explorer.isConnected && canShowExplorer()) explorer.openPreviewMarket();
       });
     }
   },
   checkForUpdates: async () => {
     const explorer = revealExplorer();
-    if (!explorer?.isConnected || !isHomeWorkspaceView()) return false;
+    if (!explorer?.isConnected || !canShowExplorer()) return false;
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-    return explorer.isConnected && isHomeWorkspaceView() ? explorer.checkForUpdates() : false;
+    return explorer.isConnected && canShowExplorer() ? explorer.checkForUpdates() : false;
   },
 };
 
@@ -606,7 +618,7 @@ export function injectExplorer(): CodeCodexElement | null {
   installGlowHorizonBackgroundStyle();
   const existing = document.querySelector<CodeCodexElement>(EXPLORER_TAG);
   if (sessionDismissed()) return existing;
-  const homeView = isHomeWorkspaceView();
+  const homeView = canShowExplorer();
   existing?.setHomeViewActive(homeView);
   existing?.reconcileLoginSession(isNativeLoginView(document));
   if (!homeView) {
@@ -758,6 +770,7 @@ export function installInjector(): void {
   if (!claimRuntimeOwnership()) return;
   disposeWelcome();
   disposeQuickTour();
+  disposeProblemFeedback();
   const startupSplashActive = getBootstrapConfig().startupSplashActive === true;
   prepareStartupTransitionHandoff(startupSplashActive);
   window.__codeCodexInject = injectExplorer;

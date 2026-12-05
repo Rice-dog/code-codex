@@ -168,6 +168,37 @@ fn markdown(result: &Value) -> String {
     s += "\nThe inventory baseline is not a compatibility certificate. Original report/snapshot bytes and earlier validation runs are retained.\n";
     s
 }
+fn update_activation_check() -> Value {
+    let id = "host.update-hot-activation";
+    let unmatched = || check(id, "manual", "local-install-receipt",
+        "No installation report for this Code-Codex version confirms a hot activation attempt.");
+    let Some(root) = workspace_service::application_paths::install_root().ok().flatten() else {
+        return unmatched();
+    };
+    let Ok(entries) = fs::read_dir(root.join("logs/install")) else { return unmatched(); };
+    let latest = entries.filter_map(Result::ok).filter(|entry| {
+        let name = entry.file_name();
+        name.to_str().is_some_and(|name| name.starts_with("install-") && name.ends_with(".json"))
+            && entry.file_type().is_ok_and(|kind| kind.is_file())
+            && entry.metadata().is_ok_and(|meta| meta.len() <= 128 * 1024)
+    }).max_by_key(|entry| entry.file_name());
+    let Some(report) = latest.and_then(|entry| read_json(&entry.path()).ok()) else { return unmatched(); };
+    if report["version"] != env!("CARGO_PKG_VERSION") || report["outcome"] != "passed" {
+        return unmatched();
+    }
+    let activation = &report["activation"];
+    match activation["outcome"].as_str() {
+        Some("ready") if activation["installationCommitted"] == true
+            && activation["expectedVersion"] == env!("CARGO_PKG_VERSION")
+            && activation["code"] == "CC-INSTALL-ACTIVATE-005"
+            && matches!(activation["rendererState"].as_str(), Some("ready" | "empty" | "no-project")) =>
+            check(id, "passed", "local-install-receipt", "The current installer confirmed the expected version on a visible file tree with a connected Bridge."),
+        Some("readiness-timeout" | "process-exited" | "activation-error" | "ready") =>
+            check(id, "issue", "local-install-receipt", "The files were installed, but the installer did not produce a valid current-window readiness receipt."),
+        _ => unmatched(),
+    }
+}
+
 pub(crate) async fn run(endpoint: Option<CdpEndpoint>, force: bool, cancel: Option<tokio_util::sync::CancellationToken>) -> io::Result<Value> {
     let dir = directory()?;
     if !dir.join("latest.json").is_file() { return Ok(json!({"status":"pending"})); }
@@ -180,6 +211,7 @@ pub(crate) async fn run(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
     if !force && index_path.is_file() && read_json(&index_path)?["identity"] == identity { return status(&dir); }
     if cancel.as_ref().is_some_and(|c|c.is_cancelled()) { return Ok(json!({"status":"cancelled"})); }
     let mut checks = vec![check("package.inventory",if report["complete"]==true{"passed"}else{"issue"},"inventory-integrity",if report["complete"]==true{"The recorded official inventory is complete. This is not functional validation."}else{"The inventory is incomplete; removed files and no-impact results cannot be certified."})];
+    checks.push(update_activation_check());
     let mut launch_contract = check("isolated.host.startup-first-visible-frame",
         if crate::early_startup::presentation_contract_ok() {"passed"} else {"issue"},
         "local-synthetic-contract","The production startup classifier covers timely composition, late acquisition, interrupted readback and missing cold-launch evidence.");
@@ -216,29 +248,52 @@ pub(crate) async fn run(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
         } else {
             "The native chat and local executor do not consistently use the verified primary store selection."
         }));
-    let manifest = tokio::task::spawn_blocking(crate::accounts::host::discover_modules).await;
-    match manifest {
-        Ok(Ok(manifest)) if manifest["version"]==report["version"] => {
-            checks.push(check("package.modules","passed","actual-installed-package","Production ASAR/module discovery accepted the current official package and entrypoint inventory."));
-            if let Some(endpoint) = endpoint {
-                let dependency_registry = registry();
-                let background: BTreeSet<_> = dependency_registry["rules"].as_array().into_iter().flatten()
-                    .flat_map(|rule| rule["automatedChecks"].as_array().into_iter().flatten())
-                    .filter_map(Value::as_str).filter(|id| id.starts_with("background.")).collect();
-                let options = json!({"version": env!("CARGO_PKG_VERSION"), "background": background});
-                let expression = format!("(async()=>{{{};return await codeCodexHostUpdateProbe.probeHostUpdate({},{});}})()",include_str!("../../../../packages/explorer-ui/dist/host-update-probes.js"),manifest,options);
-                match crate::accounts::host::evaluate(endpoint,&expression).await {
-                    Ok(value) => {
-                        for c in value["checks"].as_array().into_iter().flatten() { checks.push(c.clone()); }
-                    }
-                    Err(_) => checks.push(check("host.connection","manual","actual-host-read-only","The qualified official document could not be observed. No functional failure was inferred; recheck when its connection is available.")),
-                }
-                let (status,detail)=crate::early_startup::presentation_check(endpoint.port());
-                checks.push(check("host.startup-first-visible-frame",status,"native-launch-observation",detail));
-            } else { checks.push(check("host.connection","manual","actual-host-read-only","No launch-owned official endpoint was supplied. Package checks ran; host checks require an attached native window.")); }
+    let report_version = report["version"].as_str().unwrap_or_default().to_owned();
+    let discovery = tokio::task::spawn_blocking(move || {
+        use crate::accounts::host::{discover_installation, renderer_modules};
+        let installation = discover_installation()?;
+        Ok::<_, crate::accounts::AccountError>((installation.version == report_version)
+            .then(|| renderer_modules(&installation)))
+    }).await;
+    let wrong_version = matches!(&discovery, Ok(Ok(None)));
+    let manifest = match discovery {
+        Ok(Ok(Some(Ok(manifest)))) => {
+            let archive = manifest["archive"].as_str().unwrap_or("official archive");
+            checks.push(check("package.modules","passed","actual-installed-package",&format!("Production discovery accepted the official renderer entrypoints in {archive}.")));
+            manifest
         }
-        Ok(Ok(_)) => checks.push(check("package.modules","manual","actual-installed-package","The currently installed package differs from this report. Historical behavior cannot be validated using another version.")),
-        _ => checks.push(check("package.modules","manual","actual-installed-package","The current official module inventory could not be read. This is unavailable evidence, not a proven compatibility defect.")),
+        Ok(Ok(None)) => {
+            checks.push(check("package.modules","manual","actual-installed-package","The currently installed package differs from this report. Historical behavior cannot be validated using another version."));
+            Value::Null
+        }
+        Ok(Ok(Some(Err(error)))) | Ok(Err(error)) => {
+            let status = if error.code == "ACCOUNT_HOST" { "manual" } else { "issue" };
+            checks.push(check("package.modules",status,"actual-installed-package",&error.message));
+            Value::Null
+        }
+        Err(_) => {
+            checks.push(check("package.modules","manual","actual-installed-package","The renderer discovery worker did not complete."));
+            Value::Null
+        }
+    };
+    if let Some(endpoint) = endpoint.filter(|_| !wrong_version) {
+        let (status,detail)=crate::early_startup::presentation_check(endpoint.port());
+        checks.push(check("host.startup-first-visible-frame",status,"native-launch-observation",detail));
+        let dependency_registry = registry();
+        let background: BTreeSet<_> = dependency_registry["rules"].as_array().into_iter().flatten()
+            .flat_map(|rule| rule["automatedChecks"].as_array().into_iter().flatten())
+            .filter_map(Value::as_str).filter(|id| id.starts_with("background.")).collect();
+        let options = json!({"version": env!("CARGO_PKG_VERSION"), "background": background});
+        let expression = format!("(async()=>{{{};return await codeCodexHostUpdateProbe.probeHostUpdate({},{});}})()",include_str!("../../../../packages/explorer-ui/dist/host-update-probes.js"),manifest,options);
+        match crate::accounts::host::evaluate(endpoint,&expression).await {
+            Ok(value) if value["checks"].is_array() => {
+                for c in value["checks"].as_array().into_iter().flatten() { checks.push(c.clone()); }
+            }
+            _ => checks.push(check("host.connection","manual","actual-host-read-only","The qualified official document could not be observed. Independent package and startup results are retained.")),
+        }
+    } else {
+        let reason = if wrong_version { "The attached host cannot validate another official package version." } else { "No launch-owned official endpoint was supplied. Host checks require an attached native window." };
+        checks.push(check("host.connection","manual","actual-host-read-only",reason));
     }
     if cancel.as_ref().is_some_and(|c|c.is_cancelled()) { return Ok(json!({"status":"cancelled"})); }
     let mut result = summarize(&report,&checks);

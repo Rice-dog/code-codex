@@ -13,6 +13,22 @@
       "effect": "read"
     },
     {
+      "name": "explorer.feedback.open",
+      "effect": "external-ui"
+    },
+    {
+      "name": "explorer.feedback.status",
+      "effect": "external-ui"
+    },
+    {
+      "name": "explorer.feedback.logs",
+      "effect": "read"
+    },
+    {
+      "name": "explorer.feedback.cancel",
+      "effect": "session-state"
+    },
+    {
       "name": "explorer.startup.examples.status",
       "effect": "read"
     },

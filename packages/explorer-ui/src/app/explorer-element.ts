@@ -49,8 +49,10 @@ import { requireConstructor } from '../plugin-host/api1';
 // Domain extracted from the original explorer composition; behavior and storage contracts retained.
 import { type CustomBackground } from "../../plugins/appearance/custom-background/controller";
 import { ActiveThreadTracker } from "../active-thread";
+import { isNativeDotView } from '../host/native-dot-view';
 import { MAIN_SURFACE_SELECTOR,activePageElements } from "../adapters/codex-26.715";
-import { BackgroundPackageMarket } from "../background-package-market";
+import { appearancePackageKey, BackgroundPackageMarket } from "../background-package-market";
+import { MULTI_ACCOUNT_AVAILABLE } from "../core/configuration/optional-features";
 import { backgroundModule,connectBackgroundPackages } from "../background-plugin-runtime";
 import { BridgeUnavailableError,ExplorerBridge,ExplorerBridgeError,assessBootstrapCompatibility,getBootstrapConfig } from "../bridge";
 import { backgroundSettingsText,bilingualLabelMarkup } from "../components/parameter-format";
@@ -75,8 +77,8 @@ import { getMilkyWayBackgroundController } from "../plugin-host/backgrounds/milk
 import { getMountainBackgroundController } from "../plugin-host/backgrounds/mountain";
 import { getParticleBackgroundController } from "../plugin-host/backgrounds/particle";
 import { getPixelSculptBackgroundController } from "../plugin-host/backgrounds/pixel-sculpt";
-import { ensureBackgroundPackage } from "../plugin-load-diagnostics";
-import { isPluginPackageLoaded } from "../plugin-runtime";
+import { ensureBackgroundPackage, ensurePluginPackage } from "../plugin-load-diagnostics";
+import { isPluginPackageLoaded, PLUGIN_PACKAGES } from "../plugin-runtime";
 import { runtimeEvent,runtimeTaskLabel } from "../runtime-events";
 import { observePluginControls } from "../runtime-information";
 import { beginRuntimeOperation,recordCaughtRuntimeError,runtimeErrorDetails } from "../runtime-operations";
@@ -648,7 +650,7 @@ export class CodeCodexElement extends HTMLElement {
           <button class="preview-market-button" type="button" aria-haspopup="dialog" aria-controls="cle-preview-market" aria-expanded="false">${icons.preview}<span>Preview Market</span></button>
           <div class="update-popover" id="cle-update-dialog" role="dialog" aria-modal="false" aria-labelledby="cle-update-title" aria-describedby="cle-update-message" hidden>
             <h3 id="cle-update-title">Code-Codex update available</h3>
-            <p class="update-message" id="cle-update-message"></p>
+            <p class="update-message" id="cle-update-message" role="status"></p>
             <div class="update-actions">
               <button class="update-later" type="button">Later</button>
               <button class="update-install" type="button">Update</button>
@@ -1128,7 +1130,7 @@ export class CodeCodexElement extends HTMLElement {
             HEAVENLY_CLOUD_BACKGROUND_PLUGIN_ID, AURORA_IONOSPHERE_BACKGROUND_PLUGIN_ID, MILKY_WAY_BACKGROUND_PLUGIN_ID,
             MOUNTAIN_BACKGROUND_PLUGIN_ID, CLOUD_TRAIN_BACKGROUND_PLUGIN_ID, PIXEL_SCULPT_BACKGROUND_PLUGIN_ID,
             BLINKING_SQUARES_BACKGROUND_PLUGIN_ID, ASCII_TILES_BACKGROUND_PLUGIN_ID, SHALLOW_OCEAN_ID,
-            LIQUID_ASCII_BACKGROUND_PLUGIN_ID, SPECTRAL_DRAPE_BACKGROUND_PLUGIN_ID,
+            LIQUID_ASCII_BACKGROUND_PLUGIN_ID, SPECTRAL_DRAPE_BACKGROUND_PLUGIN_ID, LUNAR_EARTHRISE_ID,
         ], appearanceInitializationGeneration);
         this.#surfaceOpacity.start();
         this.#multiAccount.start();
@@ -1155,6 +1157,7 @@ export class CodeCodexElement extends HTMLElement {
             return;
         }
         this.#versionFeedback.connect();
+        this.#updatesSettings.restoreInstallProgress();
         void this.#updatesSettings.checkStartupVersion();
         this.#connectPackageMarket(this.#workspaceSession.bridge);
         this.#startupTransitionNativeSync = this.#startupSettings.syncStartupTransitionNativePreference(this.#workspaceSession.bridge);
@@ -1592,6 +1595,7 @@ export class CodeCodexElement extends HTMLElement {
             return;
         }
         this.#versionFeedback.connect();
+        this.#updatesSettings.restoreInstallProgress();
         void this.#updatesSettings.checkStartupVersion();
         this.#connectPackageMarket(bridge);
         this.#setState("loading");
@@ -1609,8 +1613,9 @@ export class CodeCodexElement extends HTMLElement {
             return;
         }
         this.#tracker.start((threadId, homeView) => {
-            this.setHomeViewActive(homeView);
-            if (homeView)
+            const workspaceActive = homeView && !isNativeDotView();
+            this.setHomeViewActive(workspaceActive);
+            if (workspaceActive)
                 void this.#switchThread(threadId);
         });
     }
@@ -2625,25 +2630,7 @@ export class CodeCodexElement extends HTMLElement {
     #onNotification(method: string, params: unknown): void {
         if(method==='explorer.lan.state'){this.#lanRemote.accept(params);return;}
         if (method === "explorer.update.progress") {
-            const value = asRecord(params);
-            if (!value || !this.#updatesSettings.updateInstallPending || value.latestVersion !== this.#updatesSettings.updateCandidate?.latestVersion)
-                return;
-            const phase = value?.phase;
-            const details = asRecord(value?.details);
-            const percent = typeof details?.percent === "number" && Number.isFinite(details.percent) ? ` ${Math.max(0, Math.min(100, Math.floor(details.percent)))}%` : "";
-            const messages: Record<string, string> = {
-                "checking release": "Checking the update package…",
-                "downloading": `Downloading the update${percent}…`,
-                "verifying": "Download complete. Verifying the update package…",
-                "waiting for installer window": "Package verified. Starting setup and waiting for its window…",
-                "installer window shown": "Setup window is now visible. Continue installation there.",
-                "installer window unconfirmed": "Setup started, but its window has not been confirmed. Please wait; do not start another update.",
-            };
-            if (typeof phase === "string" && messages[phase]) {
-                this.#showActionProgress(messages[phase]);
-                this.#updateMessage.textContent = messages[phase];
-                runtimeEvent("renderer", "update progress", "observed", { phase, latestVersion: value.latestVersion, percent: details?.percent });
-            }
+            this.#updatesSettings.handleInstallProgress(params);
             return;
         }
         if (method === "explorer.changed") {
@@ -2785,6 +2772,7 @@ export class CodeCodexElement extends HTMLElement {
         if (!showTree)
             this.#renderStatePanel();
         this.#renderStatus();
+        this.#updatesSettings.confirmRunningVersion(this.isConnected && !this.hasAttribute('data-home-view-hidden'));
     }
     #renderStatePanel(): void {
         const copy = this.#stateCopy();
@@ -3394,6 +3382,48 @@ export class CodeCodexElement extends HTMLElement {
         }
     }
     #backgroundPackageMarket: BackgroundPackageMarket | undefined;
+    readonly #automaticPackageAttempts = new Set<string>();
+    #packagePreferenceEnabled(key: string): boolean {
+        try { return JSON.parse(localStorage.getItem(key) ?? 'null')?.enabled === true; }
+        catch (error) { recordCaughtRuntimeError('read enabled plugin preference', error); return false; }
+    }
+    #enabledPackageIds(): Set<string> {
+        const ids = new Set<string>();
+        for (const info of PLUGIN_PACKAGES) {
+            if (info.category === 'file-preview' && this.#enabledPreviewers.has(`code-codex.${info.id}`))
+                ids.add(info.id);
+            if (info.category === 'appearance' && this.#enabledAppearancePlugins.has(appearancePackageKey(info.id)))
+                ids.add(info.id);
+        }
+        if (this.#packagePreferenceEnabled('code-codex.surface-opacity.v1')) ids.add('surface-opacity');
+        if (this.#packagePreferenceEnabled('code-codex:custom-background:v1')) ids.add('custom-background');
+        if (MULTI_ACCOUNT_AVAILABLE && localStorage.getItem('code-codex:multi-account-enabled:v1') === 'true') ids.add('multi-account');
+        const startup = readStartupTransitionSettings();
+        if (startup.enabled) {
+            ids.add('codex-startup-transition');
+            if (startup.source === 'background') ids.add(startup.backgroundId);
+        }
+        return ids;
+    }
+    async #resumeUpdatedPackage(id: string, bridge: WorkspaceBridge): Promise<void> {
+        if (!this.#canUseAppearanceBridge(bridge)) return;
+        if (id === 'custom-background' && this.#packagePreferenceEnabled('code-codex:custom-background:v1')) {
+            await this.#prepareCustomBackground();
+        } else if (id === 'codex-startup-transition') {
+            await ensurePluginPackage(id);
+            if (this.#canUseAppearanceBridge(bridge)) this.#startupSettings.renderStartupTransition();
+        } else if (id === 'surface-opacity' || id === 'multi-account') {
+            // Their existing package-loaded listeners attach and restore the stored settings.
+            await ensurePluginPackage(id);
+        } else {
+            const appearanceId = appearancePackageKey(id);
+            if (id === 'transparent-background' || !this.#enabledAppearancePlugins.has(appearanceId)) return;
+            const generation = this.#appearanceInitializationGeneration;
+            await this.#backgroundInitialization;
+            if (this.#canUseAppearanceBridge(bridge) && this.#enabledAppearancePlugins.has(appearanceId))
+                await this.#backgroundActions.resume(appearanceId, generation);
+        }
+    }
     #connectPackageMarket(bridge: WorkspaceBridge): void {
         this.#lanRemote.connect(bridge);
         connectBackgroundPackages((method, params, timeout) => bridge.request(method, params, timeout));
@@ -3402,6 +3432,10 @@ export class CodeCodexElement extends HTMLElement {
             this.#prepareDownloadedPluginAction(id, intent);
             if (id === 'custom-background')
                 await this.#prepareCustomBackground();
+        }, {
+            enabled: () => this.#enabledPackageIds(),
+            attempted: this.#automaticPackageAttempts,
+            ready: id => this.#resumeUpdatedPackage(id, bridge),
         });
         this.#installCustomBackground();
     }
@@ -3468,8 +3502,8 @@ export class CodeCodexElement extends HTMLElement {
         };
         this.#shadow.addEventListener('click', this.#customBackgroundClick, true);
         try {
-            if (JSON.parse(localStorage.getItem('code-codex:custom-background:v1') ?? '{}').enabled && !this.#customBackground)
-                void this.#prepareCustomBackground().catch(e => this.#showActionNotice(String(e), 'error'));
+            if (this.#packagePreferenceEnabled('code-codex:custom-background:v1') && !this.#customBackground)
+                void this.#prepareCustomBackground().catch(e => recordCaughtRuntimeError('custom background restore', e));
         }
         catch (e) {
             recordCaughtRuntimeError('custom background restore', e);

@@ -60,15 +60,16 @@ export function normalizeUpdateInstallResult(raw: unknown): UpdateInstallResult 
   const object=asRecord(raw);
   if(
     !object
-    ||Object.keys(object).some(key => !["latestVersion","launched","windowReady"].includes(key))
+    ||Object.keys(object).some(key => !["latestVersion","launched","windowReady","tracking"].includes(key))
     ||typeof object.latestVersion!=="string"
     ||!/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(object.latestVersion)
     ||object.launched!==true
     ||(object.windowReady!==undefined&&typeof object.windowReady!=="boolean")
+    ||(object.tracking!==undefined&&typeof object.tracking!=="boolean")
   ) {
     throw new ExplorerBridgeError({ code: "INVALID_REQUEST",message: "The update installer response was not valid." });
   }
-  return { latestVersion: object.latestVersion,launched: true,windowReady: object.windowReady===true };
+  return { latestVersion: object.latestVersion,launched: true,windowReady: object.windowReady===true, tracking: object.tracking===true };
 }
 
 

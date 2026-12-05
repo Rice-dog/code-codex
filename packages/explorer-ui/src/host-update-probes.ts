@@ -12,7 +12,7 @@ import {inspectSidePanelOpacity} from './native-side-panel-opacity';
 import {welcomeSurfaceState} from './welcome-surface';
 import {missingQuickTourTargets} from './quick-tour';
 import {discoverCodexAppearanceAdapter,readCodexAppearanceTheme} from './host/appearance/appearance-actions';
-import {BACKGROUND_PLUGIN_IDS,inspectAccountExecution,inspectAccountPanel,inspectClosedMenuIndicators,inspectMarketCards,inspectMenuActions,inspectTreeControl,inspectTreeShortcuts,inspectTreeTitlebarClearance,inspectTreeVersionControl} from './host-update-feature-inspection';
+import {BACKGROUND_PLUGIN_IDS,inspectComposerAccountLayout,inspectAccountExecution,inspectAccountPanel,inspectClosedMenuIndicators,inspectMarketCards,inspectMenuActions,inspectTreeControl,inspectTreeShortcuts,inspectTreeTitlebarClearance,inspectTreeVersionControl} from './host-update-feature-inspection';
 import {wrapOfficialUpdateService} from './official-update-service';
 import {UpdatesController,type UpdatesControllerPorts} from './features/workspace/updates';
 import {DEFAULT_STARTUP_TRANSITION_SETTINGS,settingsForStartupVideo,startupDefaultClip,startupPlaybackVideoId} from './startup-transition-settings';
@@ -22,6 +22,7 @@ import {inspectPreviewTitlebarClearance} from './host/native-preview-titlebar';
 import {AccountList} from './features/accounts/account-list';
 import {ACCOUNT_UI_CHANGED,type AccountsInfo} from './features/accounts/contracts';
 import {canRetainWorkspaceMount} from './host-update-mount';
+import {isNativeDotView} from './host/native-dot-view';
 
 const documentOwnerKey=Symbol.for('code-codex:document-connection-owner:v2');
 function watchAccountHandoff():{settled:Promise<void>;dispose:()=>void}|undefined {
@@ -237,12 +238,19 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
   retire();assert(steps.length===2);
  });
  const calls:string[]=[],feedback:string[]=[];
+ let setupWindowReady=false, tracking=false;
+ const updateDocument={};
+ let installerStarted: (()=>void)|undefined;
  const version=__CODE_CODEX_VERSION__,next=version.replace(/\d+$/,n=>String(Number(n)+1));
  let startupRelease: (()=>void) | undefined;
  let pauseStartup = false;
  const bridge={available:true,request:async(method:string,params:{latestVersion?:string})=>{
   calls.push(method);
-  if(method==='explorer.update.install'){assert(params.latestVersion===next);return {latestVersion:next,launched:true,windowReady:false};}
+  if(method==='explorer.update.install'){
+   assert(params.latestVersion===next);
+   installerStarted?.();
+   return {latestVersion:next,launched:true,windowReady:setupWindowReady,tracking};
+  }
   const startup=method==='explorer.update.startup';
   if(startup&&pauseStartup)await new Promise<void>(resolve=>{startupRelease=resolve;});
   const latest=startup&&!pauseStartup,latestVersion=latest?version:next;
@@ -250,10 +258,10 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  }};
  const noop=()=>{},updatePopover=document.createElement('div');
  const host={bridge,connected:true,state:'ready',versionFeedback:{cancel:noop,show:(kind:string)=>feedback.push(kind)},
-  actionNotice:document.createElement('div'),hideActionNotice:noop,renderStatus:noop,showActionNotice:noop,showActionProgress:noop,closePreviewMarket:noop,
+  actionNotice:document.createElement('div'),hideActionNotice:noop,renderStatus:noop,showActionNotice:noop,showActionProgress:(message:string)=>feedback.push(message),closePreviewMarket:noop,
   updateMessage:document.createElement('p'),updatePopover,statusCode:document.createElement('button'),
   updateInstallButton:document.createElement('button'),updateLaterButton:document.createElement('button')} as unknown as UpdatesControllerPorts;
- const controller=new UpdatesController(host,noop);
+ const controller=new UpdatesController(host,noop,updateDocument);
  await regression('regression.tree-version-startup','Production startup version check: one lookup and delivery to the version feedback renderer.',async()=>{
   await controller.checkStartupVersion();
   await controller.checkStartupVersion();
@@ -263,7 +271,7 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
   await controller.checkForUpdates();
   assert(calls.at(-1)==='explorer.update.check'&&!updatePopover.hidden&&controller.updateCandidate?.latestVersion===next);
   controller.closeUpdateDialog(false);assert(updatePopover.hidden);
-  const joined=new UpdatesController(host,noop),at=calls.length;
+  const joined=new UpdatesController(host,noop,updateDocument),at=calls.length;
   pauseStartup=true;
   const startup=joined.checkStartupVersion(),manual=joined.checkForUpdates();
   startupRelease?.();
@@ -272,10 +280,42 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
   assert(calls.slice(at).join()==='explorer.update.startup'&&joined.updateDialogOpen);
   joined.closeUpdateDialog(false);
  });
- await regression('regression.tree-version-install','Production installer entry: selected version delivery and separate process-launch and visible-window outcomes.',async()=>{
+ await regression('regression.tree-version-install','Production update dialog stays open through setup, installation, renderer replacement and verified activation. Wrong versions, hidden or disconnected views cannot complete it.',async()=>{
   await controller.checkForUpdates();
+  const before=feedback.length;
+  installerStarted=()=>{
+   controller.handleInstallProgress({latestVersion:next,phase:'downloading',details:{percent:42}});
+   assert(host.updateMessage.textContent?.includes('42%')&&!updatePopover.hidden);
+   controller.handleInstallProgress({latestVersion:version,phase:'downloading',details:{percent:99}});
+   assert(host.updateMessage.textContent?.includes('42%')&&feedback.length===before);
+  };
   await controller.installUpdate();
-  assert(calls.at(-1)==='explorer.update.install'&&updatePopover.hidden&&controller.updateCheckSummary.includes('has not been confirmed'));
+  assert(calls.at(-1)==='explorer.update.install'&&!updatePopover.hidden&&host.updateMessage.textContent?.includes('has not been confirmed'));
+  setupWindowReady=true;
+  tracking=true;
+  await controller.installUpdate();
+  assert(!updatePopover.hidden&&controller.updateInstallPending&&host.updateMessage.textContent?.includes('Installing'));
+  controller.closeUpdateDialog(false);
+  assert(!updatePopover.hidden);
+  controller.handleInstallProgress({latestVersion:next,phase:'files installed'});
+  assert(host.updateMessage.textContent?.includes('Reloading'));
+  controller.handleInstallProgress({latestVersion:next,phase:'downloading',details:{percent:99}});
+  assert(host.updateMessage.textContent?.includes('Reloading')&&feedback.length===before);
+  const replacementHost={...host,updatePopover:document.createElement('div'),updateMessage:document.createElement('p')};
+  replacementHost.updatePopover.hidden=true;
+  const replacement=new UpdatesController(replacementHost,noop,updateDocument);
+  replacement.restoreInstallProgress(next);
+  replacement.confirmRunningVersion(false,next);
+  replacement.confirmRunningVersion(true,version);
+  bridge.available=false;
+  replacement.confirmRunningVersion(true,next);
+  assert(!replacementHost.updatePopover.hidden&&replacementHost.updateMessage.textContent?.includes('Reloading'));
+  bridge.available=true;
+  replacement.confirmRunningVersion(true,next);
+  assert(!replacementHost.updatePopover.hidden&&replacementHost.updateMessage.textContent?.includes('installed and running'));
+  assert(!replacement.updateInstallPending&&replacementHost.updateInstallButton.hidden);
+  replacement.closeUpdateDialog(false);
+  assert(replacementHost.updatePopover.hidden);
  });
  const start={...DEFAULT_STARTUP_TRANSITION_SETTINGS,clipStart:2,clipEnd:10,playbackRate:2,fadePercent:25,selectedVideoId:'chosen'};
  await regression('regression.startup-video-selection','Production startup media profile: chosen source and short-clip defaults.',()=>{
@@ -293,11 +333,19 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  const observed=[existing?.initial?.split('#')[0],existing?.shared?.split('#')[0],...Array.from(document.querySelectorAll<HTMLScriptElement>('script[type="module"][src],link[rel="modulepreload"][href]'),e=>e.getAttribute('src')??e.getAttribute('href')),...performance.getEntriesByType('resource').map(e=>e.name)];
  const loaded=new Set(observed.filter(Boolean).map(p=>{try{const u=new URL(p,location.href);return u.protocol===location.protocol&&u.host===location.host&&!u.search&&!u.hash?u.href:'';}catch{return '';}}));
  const load=async(path:string)=>{if(!loaded.has(new URL(path,location.href).href))throw Error('HOST_UPDATE_MODULE_NOT_LOADED');return import(/* @vite-ignore */path);};
- try{profile=await qualifyHostModules(manifest,load);add('host.interfaces','passed',profile.managerExport?'The loaded conversation-manager and dispatcher contracts qualified.':'The loaded native RPC manager service and dispatcher contracts qualified.');}
+ if(!manifest) add('host.interfaces','manual','Official renderer discovery did not supply an entrypoint. Layout, startup and local checks can still run.');
+ else try{profile=await qualifyHostModules(manifest,load);add('host.interfaces','passed',profile.managerExport?'The loaded conversation-manager and dispatcher contracts qualified.':'The loaded native RPC manager service and dispatcher contracts qualified.');}
  catch(error:any){
-  const issue=error?.stage==='role-selection';
-  const role=['conversation-manager','dispatcher','rpc-manager-service'].includes(error?.capability)?error.capability:'unknown';
+  const issue=['role-selection','runtime-selection','runtime-contract','runtime-role-budget'].includes(error?.stage);
+  const role=['conversation-manager','dispatcher','rpc-manager-service','runtime'].includes(error?.capability)?error.capability:'unknown';
   add('host.interfaces',issue?'issue':'manual',issue?`The initialized role ${role} did not qualify (matches: ${Number.isInteger(error?.matches)?error.matches:'unknown'}).`:'Official module qualification could not complete in this document. Recheck after the native page is ready.');
+ }
+ if(profile?.contractRevision===2&&profile.managerExport==='') {
+  add('host.account-native-channel','passed',`The loaded numbered runtime from ${manifest.archive==='webview.asar'?'webview.asar':'the official renderer archive'} exposes the account RPC manager (dup, open, subscribe) and dispatcher. No account action was sent.`);
+ }else if(profile) {
+  add('host.account-native-channel','passed','The loaded account runtime qualified the conversation-manager and dispatcher channel. No account action was sent.');
+ }else {
+  add('host.account-native-channel','manual','The account channel requires a qualified official renderer runtime. See host.interfaces and package.modules.');
  }
  try{
   if(!profile)throw Error('HOST_UPDATE_PROFILE_UNAVAILABLE');
@@ -310,6 +358,14 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  const mains=activePageElements(document,MAIN_SURFACE_SELECTOR);
  add('host.layout',mains.length===0?'manual':codex26715Adapter.qualifiesRenderer(document)?'passed':'issue',mains.length===0?'No native workspace is mounted; check an existing conversation and New Chat.':'Production workspace qualification checked active-page ownership, native rail and main surface.');
  const explorer = mountedExplorer();
+ if (isNativeDotView()) {
+  const visibleTree = [...document.querySelectorAll('[data-code-codex-owned][data-placement]')]
+    .some(tree => tree.checkVisibility({checkVisibilityCSS:true}));
+  add('host.dot-tree-visibility',visibleTree?'issue':'passed',
+    visibleTree?'The file tree is visible in the native Dot conversation.':'The active native Dot conversation has no visible file tree.');
+ } else {
+  add('host.dot-tree-visibility','manual','Open the native Dot conversation to check file-tree visibility.');
+ }
  const marketCards = inspectMarketCards(explorer);
  add('host.plugin-backgrounds',...marketCards(...BACKGROUND_PLUGIN_IDS));
  add('host.plugin-codex-startup-transition',...marketCards('codex-startup-transition'));
@@ -384,6 +440,7 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  add('menu.file-tree',...menuItem('file-tree'));
  add('menu.plugin-market',...menuItem('plugin-market'));
  add('menu.quick-tour',...menuItem('quick-tour'));
+ add('menu.problem-feedback',...menuItem('problem-feedback'));
  add('menu.runtime-information',...menuItem('runtime-information'));
  add('menu.installation-folder',...menuItem('installation-folder'));
  add('menu.compatibility',...menuItem('compatibility'));
@@ -399,6 +456,7 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  add('menu.uninstall',...menuItem('uninstall'));
  const anchors=activePageElements<HTMLButtonElement>(document,'[data-codex-composer-root] button[data-composer-navigation-target="reasoning"]')
    .filter(anchor=>!anchor.closest('[inert],[aria-hidden="true"]')&&anchor.checkVisibility());
+ add('host.account-composer-layout',...fields(inspectComposerAccountLayout(anchors.length===1?anchors[0]:undefined)));
  if(profile?.contractRevision===2){
   try{
    const capability=await nativeQuotaCapabilities(profile.initial);
@@ -427,7 +485,7 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
   const missing = missingQuickTourTargets(tourExplorer);
   add('host.quick-tour-targets', missing.length ? 'issue' : 'passed', missing.length
    ? `Quick tour targets missing or ambiguous: ${missing.join(', ')}.`
-   : 'Quick tour resolves both owned file-tree footer controls and the Code-Codex application menu; no actions were triggered.');
+   : 'Quick tour resolves the file-tree footer controls, the Code-Codex menu and its feedback row without opening the menu or drafting an issue.');
  } else {
   add('host.quick-tour-targets', 'manual', 'A mounted file tree and native menu bar are needed to verify quick tour target resolution.');
  }
@@ -479,5 +537,5 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  accountHandoff?.dispose();
  add('host.account-execution-owner',...fields(accountExecution.owner));
  add('host.account-execution-route',...fields(accountExecution.route));
- return {checks,documentVersion:manifest.version??null};
+ return {checks,documentVersion:manifest?.version??null};
 }

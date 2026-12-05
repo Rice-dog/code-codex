@@ -59,11 +59,28 @@ struct BootstrapMetadata<'a> {
     appearance_modules: &'a serde_json::Value,
 }
 
+/// Select the renderer archive from the verified installation directory.
+pub(crate) fn webview_archive(executable: &Path) -> std::io::Result<PathBuf> {
+    let resources = executable.parent()
+        .ok_or_else(|| std::io::Error::other("Official image parent is unavailable."))?
+        .join("resources");
+    let split = resources.join("webview.asar");
+    match crate::renderer_storage::regular(&split) {
+        Ok(_) => Ok(split),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let legacy = resources.join("app.asar");
+            crate::renderer_storage::regular(&legacy)?;
+            Ok(legacy)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// Inventory only the verified installation's role names; never initialize accounts
 /// or execute official actions here. Renderer capability/response checks remain required.
 pub fn appearance_module_hints(executable: Option<&Path>) -> serde_json::Value {
     let result = executable.ok_or("installation-unavailable").and_then(|p| {
-        let path=p.parent().ok_or("installation-parent")?.join("resources/app.asar");
+        let path=webview_archive(p).map_err(|_|"bundle-selection")?;
         read_appearance_modules(&path)
     });
     let (value,stage)=match result {
@@ -278,6 +295,23 @@ mod tests {
     fn fixture_asar(path:&Path,entries:serde_json::Value) {
         let header=serde_json::to_vec(&serde_json::json!({"files":{"webview":{"files":{"assets":{"files":entries}}}}})).unwrap();
         let size=header.len() as u32;let mut b=Vec::new();for n in [4u32,size+8,size+4,size]{b.extend(n.to_le_bytes());}b.extend(header);b.extend([0;32]);fs::write(path,b).unwrap();
+    }
+    #[test]
+    fn renderer_archive_prefers_split_and_uses_legacy_only_when_split_is_absent() {
+        let root = TempDir::new().unwrap();
+        let executable = root.path().join("ChatGPT.exe");
+        let resources = root.path().join("resources");
+        fs::create_dir(&resources).unwrap();
+        let legacy = resources.join("app.asar");
+        let split = resources.join("webview.asar");
+        assert_eq!(webview_archive(&executable).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        fixture_asar(&legacy, serde_json::json!({}));
+        assert_eq!(webview_archive(&executable).unwrap(), legacy);
+        fs::create_dir(&split).unwrap();
+        assert!(webview_archive(&executable).is_err());
+        fs::remove_dir(&split).unwrap();
+        fixture_asar(&split, serde_json::json!({}));
+        assert_eq!(webview_archive(&executable).unwrap(), split);
     }
     #[test] fn appearance_inventory_is_independent_bounded_and_uses_existing_role_paths(){
         let root=TempDir::new().unwrap();let p=root.path().join("app.asar");

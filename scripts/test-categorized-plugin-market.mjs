@@ -22,10 +22,33 @@ const previewPreferences=catalog.filter(p=>p.category==='file-preview').map(p=>'
 const startup={enabled:true,source:'video',backgroundId:'particle-image',backgroundFadeSeconds:3,minimumVisiblePercent:45,fadePercent:3,clipStart:29,clipEnd:60.093016,playbackRate:1,videoBrightness:1.4,videoFit:'cover'};
 const opacity={enabled:true,values:{navigation:44,sidebar:55,tree:60,conversation:42,preview:43,tabs:71,composer:81,utility:50,login:49}};
 const seed={ 'code-codex:previewers:v1':JSON.stringify(previewPreferences),'code-codex:appearance-plugins:v1':JSON.stringify(['code-codex.glow-horizon-background']),'code-codex:startup-transition:v1':JSON.stringify(startup),'code-codex.surface-opacity.v1':JSON.stringify(opacity)};
-const setup=`if(!localStorage.getItem('fixture-seeded')){for(const[k,v]of Object.entries(${JSON.stringify(seed)}))localStorage.setItem(k,v);localStorage.setItem('fixture-seeded','true');}window[Symbol.for('code-codex:background-modules:v1')]=new Map([['glow-horizon',{id:'glow-horizon',api:1,version:'1.0.0',exports:{},fixtureStale:true}]]);window.errors=[];addEventListener('error',e=>errors.push(e.message));addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));window.calls=[];window.packages=${JSON.stringify(catalog)};window.packageJobs={};window.installed=new Set(JSON.parse(localStorage.getItem('fixture-packages')||'[]'));window.__CODE_CODEX_BOOTSTRAP__={token:'fixture',codexVersion:'26.930.7945.0',supported:true};window.__codeCodex={request:async({method,params})=>{
+const upgradeSeed={...seed,'code-codex:startup-transition:v1':JSON.stringify({...startup,source:'background',backgroundId:'cloud-train'}),'code-codex:glow-horizon-background:v1':JSON.stringify({rimColor:'#3578aa',wheelSensitivity:1.4})};
+const setup=`
+window.upgradeFixture=location.search==='?upgrade';
+if(upgradeFixture&&!localStorage.getItem('fixture-upgrade-seeded')){
+  for(const [key,value] of Object.entries(${JSON.stringify(upgradeSeed)}))localStorage.setItem(key,value);
+  localStorage.setItem('fixture-packages','["audio-preview"]');
+  localStorage.setItem('fixture-upgrade-seeded','true');
+}
+window[Symbol.for('code-codex:background-modules:v1')]=new Map([['glow-horizon',{id:'glow-horizon',api:1,version:'1.0.0',exports:{},fixtureStale:true}]]);
+window.errors=[];addEventListener('error',e=>errors.push(e.message));addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));window.calls=[];window.packages=${JSON.stringify(catalog)};window.packageJobs={};window.installed=new Set(JSON.parse(localStorage.getItem('fixture-packages')||'[]'));
+window.queued=[];window.started=[];window.activeDownloads=new Set();
+window.promote=()=>{while(activeDownloads.size<5&&queued.length){const id=queued.shift();activeDownloads.add(id);started.push(id);packageJobs[id].phase='downloading';}};
+window.finishDownload=(id,status='installed')=>{
+  activeDownloads.delete(id);const index=queued.indexOf(id);if(index>=0)queued.splice(index,1);
+  packageJobs[id].phase=status;
+  if(status==='installed'){installed.add(id);localStorage.setItem('fixture-packages',JSON.stringify([...installed]));}
+  promote();
+};
+window.__CODE_CODEX_BOOTSTRAP__={token:'fixture',codexVersion:'26.930.7945.0',supported:true};window.__codeCodex={request:async({method,params})=>{
 calls.push({method,params});
-if(method==='explorer.plugins.status')return packages.map(p=>({id:p.id,category:p.category,installed:installed.has(p.id),phase:packageJobs[p.id]?.phase,downloaded:packageJobs[p.id]?.bytes??0,error:packageJobs[p.id]?.error,total:p.size+(p.resources??[]).reduce((a,r)=>a+r.size,0)}));
-if(method==='explorer.plugins.cancel'){if(packageJobs[params.id])packageJobs[params.id].cancelled=true;return {};}
+if(method==='explorer.plugins.status')return packages.map(p=>({id:p.id,category:p.category,installed:installed.has(p.id),previousDownload:upgradeFixture&&params?.includePreviousTools&&p.id==='git-history',phase:packageJobs[p.id]?.phase,downloaded:packageJobs[p.id]?.bytes??0,error:packageJobs[p.id]?.error,total:p.size+(p.resources??[]).reduce((a,r)=>a+r.size,0)}));
+if(method==='explorer.plugins.cancel'){if(upgradeFixture)finishDownload(params.id,'cancelled');else if(packageJobs[params.id])packageJobs[params.id].cancelled=true;return {};}
+if(method==='explorer.plugins.install'&&upgradeFixture){
+  if(!params.enqueueOnly)throw Error('Upgrade should use a short queue admission request');
+  for(const id of params.ids??[params.id])if(!packageJobs[id]||['failed','cancelled'].includes(packageJobs[id].phase)){packageJobs[id]={phase:'queued',bytes:0};queued.push(id);}
+  promote();return {accepted:true};
+}
 if(method==='explorer.plugins.install'){const job=packageJobs[params.id]={phase:'downloading',bytes:0};window.maxDownloads=Math.max(window.maxDownloads||0,Object.values(packageJobs).filter(j=>['downloading','verifying'].includes(j.phase)).length);if(window.slowPackage===params.id){const p=packages.find(p=>p.id===params.id),total=p.size+(p.resources??[]).reduce((a,r)=>a+r.size,0);job.bytes=Math.floor(total/2);while(!window.finishTransfer&&!job.cancelled)await new Promise(r=>setTimeout(r,40));job.phase='verifying';job.bytes=total;while(!window.finishVerify&&!job.cancelled)await new Promise(r=>setTimeout(r,40));}await new Promise(r=>setTimeout(r,220));if(window.failPackage===params.id){window.failPackage=null;job.phase='failed';job.error='Fixture network interruption';throw Error(job.error);}if(job.cancelled){job.phase='cancelled';throw Error('Download cancelled');}job.bytes=packages.find(p=>p.id===params.id).size;installed.add(params.id);localStorage.setItem('fixture-packages',JSON.stringify([...installed]));job.phase='installed';return {installed:true};}
 if(method==='explorer.plugins.load'){if(!installed.has(params.id))throw Error('Download plugin first');const sources=await(await fetch('/sources/'+params.id)).json();for(const source of sources)(0,eval)(source);return {};}
 if(method==='explorer.settings.get'||method==='explorer.settings.set')return {collapsed:false,panelWidth:260};
@@ -50,7 +73,7 @@ await e(`document.querySelector('${tag}').reconnectNative({...window.__CODE_CODE
 await wait(`document.querySelector('${tag}').dataset.state==='ready'&&${button('notebook-preview')}.textContent==='Download'`,'reconnect restores download handler');
 await check('native reconnect restores all declared package controls',catalog.map(p=>`${button(p.id)}.textContent==='Download'`).join('&&'));
 await e(`document.querySelector('${tag}').openPreviewMarket();true`);
-await check('all declared freshcache Download regardless saved enabled preferences',catalog.map(p=>`${button(p.id)}.textContent==='Download'`).join('&&'));await check('no automatic downloads',`calls.every(c=>c.method!=='explorer.plugins.install')`);
+await check('all declared fresh cache cards offer Download',catalog.map(p=>`${button(p.id)}.textContent==='Download'`).join('&&'));await check('fresh profile does not automatically download',`calls.every(c=>c.method!=='explorer.plugins.install')`);
 // Render every category at the market's normal narrow width, including direct
 // action buttons and appearance action groups. Check actual browser geometry.
 for(const category of ['appearance','file-preview','developer-tools']){
@@ -79,6 +102,7 @@ await e(`${button('glow-horizon')}.click()`);await check('download pending suppo
 for(const p of catalog){if(p.id!=='notebook-preview'){await e(`${button(p.id)}.click()`);await wait(`${button(p.id)}.textContent==='Enable'`,`download ${p.id} returns Enable`);}await check(`${p.id} download ready without reload`,`${card(p.id)}.dataset.packageInstalled==='true'&&${button(p.id)}.getAttribute('aria-pressed')==='false'&&!${card(p.id)}.querySelector('.preview-extension-download')&&${button(p.id)}.closest('.preview-extension-copy')===null`);}
 const prefsAfter=await e(`Object.fromEntries(Object.keys(${JSON.stringify(seed)}).map(k=>[k,localStorage.getItem(k)]))`);assert.deepEqual(prefsAfter,prefsBefore);report.checks.push({name:'all declared Download preserved settings before Enable',actual:true});
 await check('downloads do not load/autoenable modules',`(window[Symbol.for('code-codex:plugin-modules:v1')]?.size??0)===0&&window[Symbol.for('code-codex:background-modules:v1')].size===1&&window[Symbol.for('code-codex:background-modules:v1')].get('glow-horizon').fixtureStale===true`);
+await e(`for(const [key,value] of Object.entries(${JSON.stringify(seed)}))localStorage.setItem(key,value)`);
 await e(`${button('markdown-preview')}.click()`);await wait(`${button('markdown-preview')}.textContent==='Disable'`,'saved preview Enable applies rather than disables');await check('saved preview preference remains enabled',`JSON.parse(localStorage.getItem('code-codex:previewers:v1')).includes('code-codex.markdown-preview')`);await e(`${button('markdown-preview')}.click()`);await wait(`${button('markdown-preview')}.textContent==='Enable'`,'preview Disable');await e(`${button('markdown-preview')}.click()`);await wait(`${button('markdown-preview')}.textContent==='Disable'`,'cached preview Enable');
 await check('saved enabled untouched Office remains Enable until verified load',`${button('office-preview')}.textContent==='Enable'&&${button('office-preview')}.dataset.enabled==='false'`);
 await e(`${button('office-preview')}.click()`);await wait(`${button('office-preview')}.textContent==='Disable'`,'Office downloaded module hotenable');await check('Office Worker/WASM registered as verified bytes',`(()=>{const p=window[Symbol.for('code-codex:plugin-resources:v1')]?.get('office-preview');if(!p)return false;const resources=[...p.resources.values()];return p.version==='1.0.0'&&resources.length===2&&resources.every(r=>r.bytes instanceof Uint8Array)&&resources.some(r=>r.kind==='wasm'&&r.bytes[0]===0&&r.bytes[1]===97&&r.bytes[2]===115&&r.bytes[3]===109)&&resources.some(r=>r.kind==='worker'&&r.mimeType==='text/javascript')})()`);
@@ -137,6 +161,20 @@ await e(`location.reload();true`);await delay(300);await wait(`document.querySel
 await check('reload reuses all declared local packages without installs',`calls.every(c=>c.method!=='explorer.plugins.install')`);
 assert.deepEqual(await e(`Object.fromEntries(Object.keys(${JSON.stringify(seed)}).map(k=>[k,localStorage.getItem(k)]))`),savedAfterActions);report.checks.push({name:'warm reload preserves post-action parameter/preferences',actual:true});
 await e(`window.gitDelay=500;${button('git-history')}.click()`);await wait(`!${s}.querySelector('.git-history-panel').hidden`,'warm Git loading panel');await e(`${s}.querySelector('.git-history-close').click()`);await delay(650);await check('late Git reply does not reopen closed panel',`${s}.querySelector('.git-history-panel').hidden&&!${s}.querySelector('.git-history-list').querySelector('.git-history-commit')`);
+await e(`location.search='upgrade';true`);
+await wait(`upgradeFixture&&document.querySelector('${tag}')?.dataset.state==='ready'&&activeDownloads.size===5`,'tree is ready while the upgrade queue is busy');
+await e(`document.querySelector('${tag}').openPreviewMarket()`);
+await wait(`${card('markdown-preview')}.querySelector('.preview-extension-download-label')?.textContent==='Waiting to download'`,'sixth plugin visibly queued');
+await check('five downloads in flight and sixth is cancellable without a fake progress bar',`activeDownloads.size===5&&${button('markdown-preview')}.textContent==='Cancel'&&${card('markdown-preview')}.querySelector('progress').hidden`);
+await check('automatic admission is one request and excludes verified or inactive packages',`(()=>{const requests=calls.filter(c=>c.method==='explorer.plugins.install');const ids=requests[0]?.params.ids;return requests.length===1&&ids.includes('cloud-train')&&ids.includes('git-history')&&ids.includes('surface-opacity')&&!ids.includes('audio-preview')&&!ids.includes('lan-remote')&&!ids.includes('lunar-earthrise');})()`);
+await e(`${button('markdown-preview')}.click();finishDownload('glow-horizon')`);
+await wait(`packageJobs['markdown-preview'].phase==='cancelled'&&started.includes('csv-preview')&&activeDownloads.size===5`,'next queued download starts without clicking');
+await e(`finishDownload('surface-opacity');finishDownload('git-history');finishDownload('codex-startup-transition')`);
+await wait(`document.documentElement.hasAttribute('data-code-codex-glow-horizon-background')&&document.documentElement.style.getPropertyValue('--code-codex-mask-navigation')==='0.44'`,'saved background and opacity automatically resume');
+await check('previously installed Git tool is updated without reopening its panel',`installed.has('git-history')&&${s}.querySelector('.git-history-panel').hidden`);
+await wait(`${button('codex-startup-transition')}.textContent==='Disable'`,'startup animation preference is visible after the update');
+assert.deepEqual(await e(`Object.fromEntries(Object.keys(${JSON.stringify(upgradeSeed)}).map(key=>[key,localStorage.getItem(key)]))`),upgradeSeed);
+report.checks.push({name:'upgrade keeps the exact saved preferences and parameters',actual:true});
 report.errors=await e('errors');assert.deepEqual(report.errors,[]);report.calls=await e(`calls.map(c=>({method:c.method,id:c.params?.id}))`);
 }catch(error){report.failures.push(error.stack??String(error));if(browser)report.debug=await browser.evaluate(`({errors:window.errors,cards:[...document.querySelector('${tag}')?.shadowRoot?.querySelectorAll('.preview-extension')??[]].map(x=>({id:x.dataset.appearancePlugin??x.dataset.previewExtension,text:x.textContent,disabled:x.querySelector('.preview-extension-action')?.disabled,pressed:x.querySelector('.preview-extension-action')?.getAttribute('aria-pressed')})),calls:window.calls,storage:Object.fromEntries(Object.keys(${JSON.stringify(seed)}).map(k=>[k,localStorage.getItem(k)]))})`).catch(()=>{});}
 finally{await browser?.close();await new Promise(r=>server.close(r));mkdirSync(resolve(root,`artifacts/categorized-plugin-market-${version}`),{recursive:true});writeFileSync(resolve(root,`artifacts/categorized-plugin-market-${version}/result.json`),JSON.stringify(report,null,2));}

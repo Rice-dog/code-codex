@@ -1684,10 +1684,17 @@ impl AttachedProcess {
 
     #[cfg(windows)]
     pub(crate) fn verify_restart_listener(&self, port: u16) -> Result<&'static str, ProcessGuardError> {
+        self.verify_live_listener(port)
+    }
+
+    pub(crate) fn verify_live_listener(&self, port: u16) -> Result<&'static str, ProcessGuardError> {
+        #[cfg(windows)]
+        {
         self.running()?;
         if crate::process_preflight::loopback_listener_pids(port).is_ok_and(|owners| owners == [self.pid]) {
             self.running()?;
             return Ok("direct-native");
+        }
         }
         self.verify_listener(port)?;
         Ok("ancestry-cim")
@@ -1730,6 +1737,8 @@ impl AttachedProcess {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct DebugListenerCandidate {
+    process_id: u32,
+    creation_unix_millis: u64,
     executable_path: String,
     command_line: String,
 }
@@ -1744,9 +1753,9 @@ struct DebugListenerCandidates {
 /// process. Candidate command lines are treated as untrusted observations and
 /// every selected port is verified again against the canonical official
 /// executable before it can be used.
-pub fn discover_listener_port(
+pub(crate) fn discover_activation_target(
     official_executable: &Path,
-) -> Result<Option<u16>, ProcessGuardError> {
+) -> Result<Option<(u16, AttachedProcess, &'static str)>, ProcessGuardError> {
     #[cfg(not(windows))]
     {
         let _ = official_executable;
@@ -1755,7 +1764,7 @@ pub fn discover_listener_port(
     #[cfg(windows)]
     {
         const MAX_OUTPUT_BYTES: usize = 256 * 1024;
-        const SCRIPT: &str = r#"$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $script:ccStep='Get-CimInstance (debugging port discovery)'; Write-CCObservation $script:ccStep 'started' @{}; $items=@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.CommandLine -and $_.CommandLine -match '(?i)(^|\s)--remote-debugging-port(?:=|\s+)' } | Select-Object ExecutablePath,CommandLine); [pscustomobject]@{Candidates=$items} | ConvertTo-Json -Compress -Depth 3"#;
+        const SCRIPT: &str = r#"$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $script:ccStep='Get-CimInstance (debugging port discovery)'; Write-CCObservation $script:ccStep 'started' @{}; $items=@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.CommandLine -and $_.CommandLine -match '(?i)(^|\s)--remote-debugging-port(?:=|\s+)' } | Select-Object ExecutablePath,CommandLine,ProcessId,@{Name='CreationUnixMillis';Expression={ if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate.ToUniversalTime()).ToUnixTimeMilliseconds() } else { 0 } }}); [pscustomobject]@{Candidates=$items} | ConvertTo-Json -Compress -Depth 3"#;
 
         let official_executable = dunce::canonicalize(official_executable).map_err(|error| {
             ProcessGuardError::OwnershipUnknown
@@ -1778,7 +1787,7 @@ pub fn discover_listener_port(
                     .context("discover_listener_port", format!("cause={error}"))
             })?;
         let expected = official_executable.to_string_lossy().to_lowercase();
-        let mut candidate_ports = HashSet::new();
+        let mut candidates_by_port = HashMap::<u16, Vec<_>>::new();
         for candidate in snapshot.candidates {
             let Ok(executable) = dunce::canonicalize(&candidate.executable_path) else {
                 continue;
@@ -1789,17 +1798,25 @@ pub fn discover_listener_port(
             let Some(port) = loopback_debugging_port(&candidate.command_line) else {
                 continue;
             };
-            candidate_ports.insert(port);
+            candidates_by_port.entry(port).or_default().push(candidate);
         }
-        let ports: HashSet<_> = candidate_ports
-            .into_iter()
-            .filter(|port| verify_listener_executable(*port, &official_executable).is_ok())
-            .collect();
-        match ports.len() {
-            0 => Ok(None),
-            1 => Ok(ports.into_iter().next()),
-            _ => Err(ProcessGuardError::OwnershipUnknown),
+        let mut selected = None;
+        for (port, candidates) in candidates_by_port {
+            let direct = crate::process_preflight::loopback_listener_pids(port)
+                .ok()
+                .and_then(|owners| candidates.iter().find(|candidate| owners == [candidate.process_id]))
+                .and_then(|candidate| AttachedProcess::from_identity(
+                    candidate.process_id, candidate.creation_unix_millis, &official_executable
+                ).ok());
+            let target = direct.map(|target| (target, "direct-native")).or_else(|| {
+                AttachedProcess::for_listener(port, &official_executable).ok().map(|target| (target, "ancestry-cim"))
+            });
+            if let Some((target, proof)) = target {
+                if selected.is_some() { return Err(ProcessGuardError::OwnershipUnknown); }
+                selected = Some((port, target, proof));
+            }
         }
+        Ok(selected)
     }
 }
 

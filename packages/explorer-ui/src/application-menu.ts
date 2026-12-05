@@ -4,12 +4,14 @@ import {nativeMenuCheckSvg} from './components/menu-check';
 import type { LoginStartupActions } from './contracts/login-startup';
 import { LoginStartupController } from './features/startup/login-startup';
 import { APPLICATION_MENU_ITEMS } from './contracts/application-menu-items';
+import { quickTourSideSpace } from './quick-tour';
 
 interface ApplicationMenuActions extends LoginStartupActions {
   isExplorerVisible(): boolean;
   toggleExplorer(): void;
   openPreviewMarket(): void;
   openQuickTour(): void;
+  openProblemFeedback(): void;
   checkForUpdates(): Promise<boolean>;
   openRuntimeInformation(): void;
   openInstallationFolder(): void;
@@ -32,6 +34,7 @@ interface MenuState {
   mount: MenuMount;
   host: HTMLElement;
   popup: HTMLElement;
+  showFeedbackInTour(): () => void;
   dispose(): void;
 }
 
@@ -318,14 +321,18 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
   quickTourItem.tabIndex = -1;
   quickTourItem.setAttribute('role', 'menuitem');
   quickTourItem.dataset.codeCodexQuickTourAction = 'true';
-  popup.append(treeItem, marketItem, quickTourItem, runtimeItem, installationItem, compatibility.item, language.item, separator, updateItem, repositoryItem, uninstallSeparator, loginStartupItem, restartItem, uninstallItem);
+  const feedbackItem = document.createElement('button');
+  feedbackItem.type = 'button';
+  feedbackItem.tabIndex = -1;
+  feedbackItem.setAttribute('role', 'menuitem');
+  popup.append(treeItem, marketItem, quickTourItem, feedbackItem, runtimeItem, installationItem, compatibility.item, language.item, separator, updateItem, repositoryItem, uninstallSeparator, loginStartupItem, restartItem, uninstallItem);
 
   // Keep this sibling separate from Codex's React-owned Radix menubar. It
   // shares the visual row without joining Radix's private keyboard collection.
   mount.topBar.insertBefore(host, mount.menubar.nextSibling);
   document.body.append(popup, languagePopup, compatibility.panel);
 
-  const items: HTMLElement[] = [treeItem, marketItem, quickTourItem, runtimeItem, installationItem, compatibility.item, language.item, updateItem, repositoryItem, loginStartupItem, restartItem, uninstallItem];
+  const items: HTMLElement[] = [treeItem, marketItem, quickTourItem, feedbackItem, runtimeItem, installationItem, compatibility.item, language.item, updateItem, repositoryItem, loginStartupItem, restartItem, uninstallItem];
   for (const [name, group] of [
     ['main', items],
     ['compatibility', [hostUpdatesItem, retryUpdatesItem]],
@@ -369,6 +376,7 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
     loginStartup.render();
     treeItem.textContent=t(actions.isExplorerVisible()?'menu.hideTree':'menu.showTree');
     quickTourItem.textContent = t('welcome.quickTour');
+    feedbackItem.textContent = t('menu.problemFeedback');
     for(const [item,key] of [[marketItem,'menu.market'],[runtimeItem,'menu.runtime'],[retryUpdatesItem,'menu.hostUpdatesRetry'],[installationItem,'menu.installation'],[repositoryItem,'menu.repository']] as const)item.textContent=t(key);
     renderActionProgress();
     for (const { label, panel, key } of submenus) {
@@ -415,8 +423,18 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
     if (popup.hidden) return;
     const rect = trigger.getBoundingClientRect();
     const left = Math.max(8, Math.min(Math.round(rect.left), window.innerWidth - popup.offsetWidth - 8));
+    // With no room for a card alongside, leave room below the preview.
+    if (popup.inert) {
+      const sideRoom = Math.max(left, window.innerWidth - left - popup.offsetWidth);
+      popup.style.maxHeight = sideRoom < quickTourSideSpace ? '45vh' : '';
+    }
     popup.style.left = `${left}px`;
     popup.style.top = `${Math.max(8, Math.min(Math.round(rect.bottom), window.innerHeight - popup.offsetHeight - 8))}px`;
+    if (popup.inert) {
+      const rowEnd = feedbackItem.offsetTop + feedbackItem.offsetHeight + 4;
+      popup.scrollTop = Math.max(0, rowEnd - popup.clientHeight);
+      return;
+    }
     positionSubmenus();
   };
   let hostStatusEpoch=0;
@@ -424,12 +442,18 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
     hostStatusEpoch++;
     closeSub();
     if (popup.hidden) return;
+    if (popup.inert) {
+      popup.inert = false;
+      popup.style.maxHeight = '';
+      popup.scrollTop = 0;
+    }
     popup.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
     trigger.dataset.state = 'closed';
     if (returnFocus && trigger.isConnected) trigger.focus();
   };
   const open = (focusFirst = false) => {
+    if (popup.inert) close();
     const statusEpoch=++hostStatusEpoch;
     dismissNativeMenu();
     void loginStartup.refresh();
@@ -574,6 +598,11 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
   treeItem.addEventListener("click", () => { close(); actions.toggleExplorer(); }, { signal });
   marketItem.addEventListener("click", () => { close(); actions.openPreviewMarket(); }, { signal });
   quickTourItem.addEventListener('click', () => { close(true); actions.openQuickTour(); }, { signal });
+  feedbackItem.addEventListener('click', () => {
+    if (popup.inert) return;
+    close(true);
+    actions.openProblemFeedback();
+  }, { signal });
   runtimeItem.addEventListener("click", () => { close(); actions.openRuntimeInformation(); }, { signal });
   installationItem.addEventListener("click", () => { close(); actions.openInstallationFolder(); }, { signal });
   retryUpdatesItem.addEventListener('click',()=>{if(retryUpdatesItem.disabled)return;close();retryUpdatesItem.disabled=true;void actions.retryHostUpdates?.().catch(error=>window.alert(`Starting the official update scan failed.\n${String(error)}`)).finally(()=>{retryUpdatesItem.disabled=false;});},{signal});
@@ -638,17 +667,30 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
     });
   }, { signal });
   document.addEventListener("pointerdown", (event) => {
+    // The tour owns the preview until it dismisses its card.
+    if (popup.inert) return;
     const target = event.target;
     if (target instanceof Node && !host.contains(target) && !popup.contains(target) && !activeSubmenu?.panel.contains(target)) close();
   }, { capture: true, signal });
   window.addEventListener("resize", position, { signal });
   window.addEventListener("scroll", position, { capture: true, signal });
   window.addEventListener('blur', () => {
-    if (!restartPhase && !openingUninstaller) close();
+    if (!popup.inert && !restartPhase && !openingUninstaller) close();
   }, { signal });
 
   return {
     owner, mount, host, popup,
+    showFeedbackInTour: () => {
+      // Show the actual menu row without enabling actions, focus transfer or requests.
+      close();
+      updateText();
+      popup.inert = true;
+      popup.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      trigger.dataset.state = 'open';
+      position();
+      return () => { if (popup.inert) close(); };
+    },
     dispose: () => {
       controller.abort();
       nativeStateObserver.disconnect();
@@ -659,6 +701,11 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
       popup.remove();
     },
   };
+}
+
+export function showFeedbackMenuInTour(): (() => void) | undefined {
+  const state = stateStore()[MENU_STATE] as MenuState | undefined;
+  return state?.owner === owner ? state.showFeedbackInTour() : undefined;
 }
 
 export function reconcileApplicationMenu(actions: ApplicationMenuActions): void {

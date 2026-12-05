@@ -212,29 +212,36 @@ fn main() -> ExitCode {
 
             let stdout = String::from_utf8_lossy(&output.stdout);
             let activation_detail = installation_activation_detail(&stdout);
-            progress.set_progress_detail(
-                100,
-                "Installation complete",
-                activation_detail,
-            );
+            if !automatic_update {
+                progress.set_progress_detail(100, "Installation complete", activation_detail);
+            }
             let shortcut = stdout
                 .lines()
                 .find_map(|line| line.strip_prefix("Code-Codex managed shortcut: "))
                 .map(str::trim)
                 .filter(|path| !path.is_empty());
-            let mut message = match shortcut {
+            let mut message = if automatic_update {
+                activation_detail.to_owned()
+            } else { match shortcut {
                 Some(path) => format!(
                     "Code-Codex was installed successfully.\n\nUse this desktop shortcut to start Codex with Code-Codex:\n{path}"
                 ),
                 None => "Code-Codex was installed successfully. Open the Code-Codex desktop shortcut to start Codex with Code-Codex.".to_owned(),
-            };
-            message.push_str("\n\n");
-            message.push_str(activation_detail);
+            }};
+            if !automatic_update {
+                message.push_str("\n\n");
+                message.push_str(activation_detail);
+            }
             if stdout.lines().any(|line|line.trim()=="CODECODEX_LANGUAGE_NOT_SAVED") {
                 message.push_str("\n\nLanguage preference was not saved. Open Code-Codex > Language and select it again to repair this preference.");
             }
             if branded_wizard {
-                if let Err(error) = progress.finish_setup(&message) {
+                let finished = if automatic_update {
+                    progress.wait_for_user_close()
+                } else {
+                    progress.finish_setup(&message)
+                };
+                if let Err(error) = finished {
                     deliver_failure(
                         &mut progress,
                         &format!(
@@ -1118,8 +1125,12 @@ fn verify_extracted_installer(extraction_root: &Path, installer: &Path) -> Resul
     Ok(installer)
 }
 
+fn installation_activation_ready(stdout: &str) -> bool {
+    stdout.lines().any(|line| line.trim() == "CODECODEX_ACTIVATION_STATE=ready")
+}
+
 fn installation_activation_detail(stdout: &str) -> &'static str {
-    if stdout.lines().any(|line| line.trim() == "CODECODEX_ACTIVATION_STATE=ready") {
+    if installation_activation_ready(stdout) {
         "The open Codex interface has been updated."
     } else {
         "Files are installed. The open Codex interface has not confirmed the update yet."

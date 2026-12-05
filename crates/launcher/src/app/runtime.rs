@@ -19,7 +19,7 @@ use crate::discovery::{
 use context_resolver::{AppServerClient, AppServerCommand};
 
 use crate::process_guard::{
-    AttachedProcess, CodexProcessGuard, PortReservation, ProcessGuardError, discover_listener_port,
+    CodexProcessGuard, PortReservation, ProcessGuardError, discover_activation_target,
     is_executable_running, launched_process_state, verify_listener_executable,
     verify_listener_owner,
 };
@@ -620,12 +620,12 @@ pub(super) async fn activate(args: ActivateArgs) -> Result<(), AppError> {
         return Ok(());
     }
     let executable = installation.executable.clone();
-    let port = tokio::task::spawn_blocking(move || discover_listener_port(&executable))
+    let activation_target = tokio::task::spawn_blocking(move || discover_activation_target(&executable))
         .await
         .map_err(|error| {
             ProcessGuardError::OwnershipUnknown.context("activate ownership worker", error)
         })??;
-    let Some(port) = port else {
+    let Some((port, target, proof)) = activation_target else {
         let running = is_executable_running(&installation.executable).ok();
         runtime_log::record(
             "launcher",
@@ -640,21 +640,15 @@ pub(super) async fn activate(args: ActivateArgs) -> Result<(), AppError> {
         return Ok(());
     };
     let endpoint = CdpEndpoint::loopback(port);
-    let executable = installation.executable.clone();
-    let observed_process = Arc::new(
-        tokio::task::spawn_blocking(move || AttachedProcess::for_listener(port, &executable))
-            .await
-            .map_err(|e| {
-                ProcessGuardError::OwnershipUnknown.context("activate lifetime observer", e)
-            })??,
-    );
+    let observed_process = Arc::new(target);
     runtime_log::record(
         "launcher",
         "activation lifetime",
         "attached",
-        json!({"code":"CC-SESSION-OWNER-001","pid":observed_process.pid(),"retainedHandle":true,"terminationRights":false,"idlePolicy":"recover-until-process-exit"}),
+        json!({"code":"CC-SESSION-OWNER-001","pid":observed_process.pid(),"listenerProof":proof,"retainedHandle":true,"terminationRights":false,"idlePolicy":"recover-until-process-exit"}),
     );
     record_renderer_port(port);
+    record_listener_verified();
     record_startup_event("CDP version", "waiting for discovered listener");
     wait_for_endpoint(endpoint, Duration::from_secs(5)).await?;
     record_startup_event("CDP version", "endpoint responded");
@@ -682,14 +676,7 @@ pub(super) async fn activate(args: ActivateArgs) -> Result<(), AppError> {
     )
     .await?;
     record_startup_event("runtime preparation", "UI bundle and bridge prepared");
-    let executable = installation.executable.clone();
-    tokio::task::spawn_blocking(move || verify_listener_executable(port, &executable))
-        .await
-        .map_err(|error| {
-            ProcessGuardError::OwnershipUnknown.context("activate ownership worker", error)
-        })??;
-    record_listener_verified();
-    record_startup_event("listener ownership", "verified official executable");
+    // The supervisor rechecks the retained identity before connecting to CDP.
     tracing::info!(
         event = "live_activation_started",
         port,
