@@ -11,6 +11,7 @@ const css=source.match(/const SHELL_LAYOUT_CSS = `([\s\S]*?)`;/)[1]
  .replaceAll('${NATIVE_SIDE_PANEL_OPACITY_CSS}','') // Independently exercised by test-native-side-panel-opacity.mjs.
  .replaceAll('${NATIVE_COMPOSER_BACKDROP_CSS}','') // Independently exercised by test-native-composer-backdrop.mjs.
  .replaceAll('${NATIVE_WORKSPACE_BACKGROUND_CSS}','') // Exercised by test-host-update-probes.mjs.
+ .replaceAll('${NATIVE_PREVIEW_RESERVATION_CSS}','') // Exercised by test-preview-native-header.mjs.
  .replaceAll('${SPLIT_MAIN_VIEW_SELECTOR}',selector('SPLIT_MAIN_VIEW_SELECTOR'))
  .replaceAll('${NATIVE_FIXED_TITLEBAR_SELECTOR}',selector('NATIVE_FIXED_TITLEBAR_SELECTOR'))
  .replaceAll('${CURRENT_LAYOUT_EXPLORER_SELECTOR}',owned+'[data-placement="inline"][data-mount-strategy="known:workspace-row"]')

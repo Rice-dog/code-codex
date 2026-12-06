@@ -20,6 +20,32 @@ const MAX_PACKAGE: usize = 32 * 1024 * 1024;
 const MAX_RESOURCES: usize = 32;
 const RESOURCE_CHUNK: usize = 1024 * 1024;
 const CATEGORIES: [&str; 3] = ["appearance", "file-preview", "developer-tools"];
+
+/// Built-in market clips have a fixed allowlist and never resolve a caller path.
+pub fn hover_preview(id: &str) -> Result<Value, BridgeError> {
+    macro_rules! clip {
+        ($name:literal) => { include_bytes!(concat!("../../../resources/market-previews/", $name, ".webm")).as_slice() };
+    }
+    let bytes = match id {
+        "ascii-tiles" => clip!("ascii-tiles"),
+        "aurora-ionosphere" => clip!("aurora-ionosphere"),
+        "black-hole" => clip!("black-hole"),
+        "blinking-squares" => clip!("blinking-squares"),
+        "cloud-train" => clip!("cloud-train"),
+        "glow-horizon" => clip!("glow-horizon"),
+        "heavenly-cloud" => clip!("heavenly-cloud"),
+        "liquid-ascii" => clip!("liquid-ascii"),
+        "lunar-earthrise" => clip!("lunar-earthrise"),
+        "milky-way" => clip!("milky-way"),
+        "mountain" => clip!("mountain"),
+        "particle-image" => clip!("particle-image"),
+        "pixel-sculpt" => clip!("pixel-sculpt"),
+        "shallow-ocean" => clip!("shallow-ocean"),
+        "spectral-drape" => clip!("spectral-drape"),
+        _ => return Err(BridgeError::new("PLUGIN_PREVIEW_ID", "This plugin has no background preview.")),
+    };
+    Ok(json!({"data": base64::engine::general_purpose::STANDARD.encode(bytes)}))
+}
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Resource {
@@ -64,6 +90,8 @@ pub(crate) struct Package {
     pub mime_type: String,
     #[serde(default)]
     pub dependencies: Vec<String>,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
 }
 fn appearance_category() -> String {
     "appearance".into()
@@ -100,22 +128,45 @@ impl Package {
             .fold(self.size, |total, r| total.saturating_add(r.size))
     }
 }
+const DOWNLOAD_CONCURRENCY: usize = 5;
+type DownloadResult = Result<Value, BridgeError>;
+
 struct Job {
     cancel: CancellationToken,
     phase: &'static str,
     bytes: usize,
     error: Option<String>,
     error_code: Option<String>,
+    result: tokio::sync::watch::Receiver<Option<DownloadResult>>,
+}
+impl Job {
+    fn active(&self) -> bool {
+        matches!(self.phase, "queued" | "downloading" | "verifying" | "committing")
+    }
 }
 fn jobs() -> &'static Mutex<HashMap<String, Job>> {
     static JOBS: OnceLock<Mutex<HashMap<String, Job>>> = OnceLock::new();
     JOBS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+async fn download_slot<'a>(
+    slots: &'a tokio::sync::Semaphore,
+    cancel: &CancellationToken,
+) -> Result<tokio::sync::SemaphorePermit<'a>, BridgeError> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(error("PLUGIN_CANCELLED", "Plugin download was cancelled.")),
+        permit = slots.acquire() => permit.map_err(|_| error("PLUGIN_STATE", "Plugin download queue is unavailable.")),
+    }
 }
 fn error(code: &str, message: impl Into<String>) -> BridgeError {
     BridgeError::new(code, message.into())
 }
 pub(crate) fn catalog() -> Result<Vec<Package>, BridgeError> {
     parse_catalog(CATALOG)
+}
+pub(crate) fn compatibility_background_packages() -> usize {
+    catalog().map_or(0, |packages| packages.into_iter().filter(|package|
+        package.capabilities.iter().any(|capability| capability == "background")).count())
 }
 fn parse_catalog(source: &str) -> Result<Vec<Package>, BridgeError> {
     let packages: Vec<Package> = serde_json::from_str(source).map_err(|parse| {
@@ -678,7 +729,32 @@ pub(crate) fn installed(id:&str)->Result<bool,BridgeError>{
     let closure=dependency_order(&packages,id)?;
     Ok(closure.iter().all(|p|p.assets().iter().all(|asset|source_available(&root,asset))))
 }
-pub(crate) fn status() -> Result<Value, BridgeError> {
+fn has_previous_tool_download(root: &Path, package: &Package) -> bool {
+    let Some(prefix) = package.asset.strip_suffix(&format!("-{}.js", package.version)) else {
+        return false;
+    };
+    let Ok(current) = semver::Version::parse(&package.version) else {
+        return false;
+    };
+    let categorized = root.join("plugins").join(&package.category).join(&package.id);
+    let legacy = root.join("plugins").join(&package.id);
+    [categorized, legacy].iter().any(|parent| {
+        // This is download intent only. The old asset is never loaded or copied.
+        verify_parents(root, &parent.join("child"), false).is_ok()
+            && std::fs::read_dir(parent).into_iter().flatten().take(64).flatten().any(|entry| {
+                let name = entry.file_name();
+                let Some(version) = name.to_str().filter(|name| safe_component(name)) else { return false; };
+                if !semver::Version::parse(version).is_ok_and(|version| version < current) {
+                    return false;
+                }
+                let path = entry.path().join(format!("{prefix}-{version}.js"));
+                verify_parents(root, &path, false).is_ok()
+                    && std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file() && !meta.file_type().is_symlink())
+            })
+    })
+}
+
+pub(crate) fn status(include_previous_tools: bool) -> Result<Value, BridgeError> {
     let root = cache_root()?;
     let packages = catalog()?;
     let jobs = jobs()
@@ -687,7 +763,11 @@ pub(crate) fn status() -> Result<Value, BridgeError> {
     Ok(Value::Array(packages.iter().map(|p|{
         let job=jobs.get(&p.id);
         let closure=dependency_order(&packages,&p.id).expect("catalog dependencies were validated");
-        json!({"id":p.id,"category":p.category,"version":p.version,"installed":closure.iter().all(|p|p.assets().iter().all(|asset|source_available(&root,asset))),"phase":job.map(|j|j.phase),"downloaded":job.map(|j|j.bytes).unwrap_or(0),"total":closure.iter().map(|p|p.total_size()).sum::<usize>(),"error":job.and_then(|j|j.error.as_ref()),"errorCode":job.and_then(|j|j.error_code.as_ref())})
+        let installed = closure.iter().all(|p|p.assets().iter().all(|asset|source_available(&root,asset)));
+        let previous_download = include_previous_tools && !installed
+            && matches!(p.id.as_str(), "git-history" | "lan-remote")
+            && has_previous_tool_download(&root, p);
+        json!({"id":p.id,"category":p.category,"version":p.version,"installed":installed,"previousDownload":previous_download,"phase":job.map(|j|j.phase),"downloaded":job.map(|j|j.bytes).unwrap_or(0),"total":closure.iter().map(|p|p.total_size()).sum::<usize>(),"error":job.and_then(|j|j.error.as_ref()),"errorCode":job.and_then(|j|j.error_code.as_ref())})
     }).collect()))
 }
 fn source_available(root: &Path, p: &Package) -> bool {
@@ -776,26 +856,28 @@ pub(crate) fn cancel(id: &str) -> Result<Value, BridgeError> {
     let jobs = jobs()
         .lock()
         .map_err(|_|error("PLUGIN_STATE","Plugin download state lock is poisoned; operation state could not be inspected safely; no lock bypass was attempted."))?;
-    if let Some(job) = jobs.get(id) {
+    let active = jobs.get(id).filter(|job| job.active());
+    if let Some(job) = active {
         job.cancel.cancel();
     }
     crate::runtime_log::record(
         "plugin-package",
         "cancel",
         "requested",
-        json!({"id":id,"activeJob":jobs.contains_key(id)}),
+        json!({"id":id,"activeJob":active.is_some()}),
     );
     Ok(json!({"cancelRequested":true}))
 }
-struct JobGuard(String);
+struct JobGuard(Option<String>);
 impl Drop for JobGuard {
     fn drop(&mut self) {
-        if let Ok(mut jobs) = jobs().lock() {
-            if let Some(j) = jobs.get_mut(&self.0) {
-                if !["installed", "failed", "cancelled"].contains(&j.phase) {
-                    j.phase = "cancelled";
-                }
-            }
+        if let Some(id) = self.0.as_ref()
+            && let Ok(mut jobs) = jobs().lock()
+            && let Some(job) = jobs.get_mut(id)
+        {
+            job.phase = "failed";
+            job.error_code = Some("PLUGIN_STATE".into());
+            job.error = Some("Plugin download ended without a result.".into());
         }
     }
 }
@@ -821,89 +903,114 @@ fn trusted_url(url: &url::Url) -> bool {
             )
         ) || github_asset::trusted_api_asset(url))
 }
-pub(crate) async fn install(id: &str) -> Result<Value, BridgeError> {
+fn enqueue(id: &str) -> Result<tokio::sync::watch::Receiver<Option<DownloadResult>>, BridgeError> {
+    // A renderer reconnect can rejoin the same native job. Its request lifetime
+    // is independent of a particular renderer or open marketplace.
+    Ok({
+        let mut queue = jobs()
+            .lock()
+            .map_err(|_| error("PLUGIN_STATE", "Plugin download state lock is poisoned."))?;
+        if let Some(job) = queue.get(id).filter(|job| job.active()) {
+            job.result.clone()
+        } else {
+            let cancel = CancellationToken::new();
+            let (sender, receiver) = tokio::sync::watch::channel(None);
+            queue.insert(id.to_owned(), Job {
+                cancel: cancel.clone(),
+                phase: "queued",
+                bytes: 0,
+                error: None,
+                error_code: None,
+                result: receiver.clone(),
+            });
+            let id = id.to_owned();
+            tokio::spawn(async move {
+                let mut guard = JobGuard(Some(id.clone()));
+                let result = run_install(&id, &cancel).await;
+                if let Ok(mut jobs) = jobs().lock()
+                    && let Some(job) = jobs.get_mut(&id)
+                {
+                    guard.0 = None;
+                    match &result {
+                        Ok(_) => job.phase = "installed",
+                        Err(e) => {
+                            job.phase = if e.code == "PLUGIN_CANCELLED" { "cancelled" } else { "failed" };
+                            job.error = Some(e.message.clone());
+                            job.error_code = Some(e.code.clone());
+                        }
+                    }
+                    sender.send_replace(Some(result));
+                }
+            });
+            receiver
+        }
+    })
+}
+
+pub(crate) fn enqueue_many(values: &[Value]) -> Result<Value, BridgeError> {
+    let packages = catalog()?;
+    if values.is_empty() || values.len() > packages.len() {
+        return Err(error("PLUGIN_ID", "The plugin download list is empty or exceeds the catalogue."));
+    }
+    let ids = values.iter().map(|value| value.as_str()
+        .filter(|id| packages.iter().any(|package| package.id == *id))
+        .ok_or_else(|| error("PLUGIN_ID", "The download list contains an unknown plugin ID.")))
+        .collect::<Result<Vec<_>, _>>()?;
+    for id in ids { enqueue(id)?; }
+    Ok(json!({"accepted":true}))
+}
+
+pub(crate) async fn install(id: &str, enqueue_only: bool) -> Result<Value, BridgeError> {
+    package(id)?;
+    let mut result = enqueue(id)?;
+    if enqueue_only {
+        return Ok(json!({"id":id,"accepted":true}));
+    }
+    loop {
+        if let Some(outcome) = result.borrow_and_update().clone() {
+            return outcome;
+        }
+        result.changed().await.map_err(|_| error("PLUGIN_STATE", "Plugin download ended without a result."))?;
+    }
+}
+
+async fn run_install(id: &str, cancel: &CancellationToken) -> DownloadResult {
     let mut operation =
         crate::runtime_log::Operation::start("plugin-package", "download", json!({"id":id}));
-    let result = install_inner(id, &operation).await;
-    let job = jobs().lock().ok().and_then(|jobs| {
-        jobs.get(id)
-            .map(|j| json!({"phase":j.phase,"receivedBytes":j.bytes}))
-    });
+    let result = install_inner(id, cancel, &operation).await;
     match &result {
-        Ok(value)=>operation.finish("passed",json!({"id":id,"cached":value.get("cached").and_then(Value::as_bool).unwrap_or(false),"job":job})),
-        Err(e)=>operation.finish(if e.code=="PLUGIN_CANCELLED" {"cancelled"}else{"failed"},json!({"id":id,"code":e.code,"reason":e.message,"job":job})),
+        Ok(value)=>operation.finish("passed",json!({"id":id,"version":value.get("version"),"cached":value.get("cached").and_then(Value::as_bool).unwrap_or(false)})),
+        Err(e)=>operation.finish(if e.code=="PLUGIN_CANCELLED" {"cancelled"}else{"failed"},json!({"id":id,"code":e.code,"reason":e.message})),
     }
     result
 }
 async fn install_inner(
     id: &str,
+    cancel: &CancellationToken,
     operation: &crate::runtime_log::Operation,
 ) -> Result<Value, BridgeError> {
-    let p = package(id)?;
+    static SLOTS: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
+    let slots = SLOTS.get_or_init(|| tokio::sync::Semaphore::new(DOWNLOAD_CONCURRENCY));
+    let _permit = download_slot(slots, cancel).await?;
     let packages = catalog()?;
     let closure = dependency_order(&packages, id)?;
+    let p = closure.last().expect("validated dependency closure includes the requested package");
     if sources(id).is_ok() {
         return Ok(
             json!({"id":id,"category":p.category,"version":p.version,"installed":true,"cached":true}),
         );
     }
-    let cancel = CancellationToken::new();
-    {
-        let mut jobs = jobs()
-            .lock()
-            .map_err(|_|error("PLUGIN_STATE","Plugin download state lock is poisoned; operation state could not be inspected safely; no lock bypass was attempted."))?;
-        if jobs
-            .get(id)
-            .is_some_and(|j| ["downloading", "verifying", "committing"].contains(&j.phase))
-        {
-            return Err(error("PLUGIN_BUSY", "This plugin is already downloading."));
-        }
-        if jobs
-            .values()
-            .filter(|j| ["downloading", "verifying", "committing"].contains(&j.phase))
-            .count()
-            >= 3
-        {
-            return Err(error(
-                "PLUGIN_BUSY",
-                "Three plugin downloads are already running.",
-            ));
-        }
-        jobs.insert(
-            id.to_owned(),
-            Job {
-                cancel: cancel.clone(),
-                phase: "downloading",
-                bytes: 0,
-                error: None,
-                error_code: None,
-            },
-        );
-    }
-    let _guard = JobGuard(id.to_owned());
+    progress(id, "downloading", 0);
     operation.event(
         "download plan",
         "prepared",
         json!({"id":id,"category":p.category,"version":p.version,"expectedBytes":closure.iter().map(|p|p.total_size()).sum::<usize>(),"resourceCount":p.resources.len(),"dependencyCount":closure.len()-1}),
     );
-    let result = tokio::select! {
+    tokio::select! {
+        biased;
         ()=cancel.cancelled()=>Err(error("PLUGIN_CANCELLED","Plugin download was cancelled.")),
-        result=tokio::time::timeout(Duration::from_secs(120),download(&p,&closure, operation))=>result.map_err(|_|crate::network_diagnostics::timeout_error("PLUGIN","package download","plugin package and resources",120_000,None)).and_then(|result|result),
-    };
-    if let Err(e) = &result {
-        if let Ok(mut jobs) = jobs().lock() {
-            if let Some(j) = jobs.get_mut(id) {
-                j.phase = if cancel.is_cancelled() {
-                    "cancelled"
-                } else {
-                    "failed"
-                };
-                j.error = Some(e.message.clone());
-                j.error_code = Some(e.code.clone());
-            }
-        }
+        result=tokio::time::timeout(Duration::from_secs(120),download(p,&closure, operation))=>result.map_err(|_|crate::network_diagnostics::timeout_error("PLUGIN","package download","plugin package and resources",120_000,None)).and_then(|result|result),
     }
-    result
 }
 async fn download(
     p: &Package,
@@ -932,7 +1039,6 @@ async fn download(
     }
     sources(&p.id)?;
     operation.event("package availability", "verified", json!({"id":p.id,"verifiedBytes":completed,"dependencyCount":closure.len()-1,"enabledAutomatically":false}));
-    progress(&p.id, "installed", completed);
     Ok(json!({"id":p.id,"category":p.category,"installed":true,"version":p.version}))
 }
 async fn download_asset(
@@ -1229,6 +1335,26 @@ pub(crate) fn import_directory(directory: &Path) -> Result<Value, BridgeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn five_download_slots_queue_and_cancel_without_blocking_the_next_job() {
+        use std::{future::Future, task::{Context, Poll, Waker}};
+
+        let slots = tokio::sync::Semaphore::new(DOWNLOAD_CONCURRENCY);
+        let active: Vec<_> = (0..5).map(|_| slots.try_acquire().unwrap()).collect();
+        let sixth_cancel = CancellationToken::new();
+        let seventh_cancel = CancellationToken::new();
+        let mut sixth = std::pin::pin!(download_slot(&slots, &sixth_cancel));
+        let mut seventh = std::pin::pin!(download_slot(&slots, &seventh_cancel));
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(sixth.as_mut().poll(&mut context).is_pending());
+        assert!(seventh.as_mut().poll(&mut context).is_pending());
+        sixth_cancel.cancel();
+        assert!(matches!(sixth.as_mut().poll(&mut context), Poll::Ready(Err(e)) if e.code == "PLUGIN_CANCELLED"));
+        assert!(seventh.as_mut().poll(&mut context).is_pending());
+        let mut active = active;
+        drop(active.pop());
+        assert!(matches!(seventh.as_mut().poll(&mut context), Poll::Ready(Ok(_))));
+    }
     #[test]
     fn script_status_reuses_stamps_but_load_rechecks_bytes_and_legacy_survives() {
         use std::fs;

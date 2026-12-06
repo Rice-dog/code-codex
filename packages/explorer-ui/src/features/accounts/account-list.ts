@@ -32,20 +32,20 @@ export class AccountList {
   this.#announcement=node('span');this.#announcement.className='accounts-reorder-announcement';this.#announcement.setAttribute('aria-live','polite');root.append(this.#announcement);list.setAttribute('role','list');
   this.#sort=new HoldReorder(list,()=>!this.#busy,reorder,saved=>{this.#announcement.textContent=saved?t('accounts.orderSaved'):'Could not save the account order.';});
   const options={signal:this.#abort.signal};
-  list.addEventListener('click',event=>{const button=(event.target as Element).closest<HTMLButtonElement>('button[data-account-action]');if(!button||button.disabled)return;if(button.dataset.accountAction==='menu')this.#open(button);else if(button.dataset.accountAction==='add')this.#openAdd(button);else action(button.dataset.accountAction!,button.dataset.connection??'');},options);
+  list.addEventListener('click',event=>{const button=(event.target as Element).closest<HTMLButtonElement>('button[data-account-action]');if(!button||button.disabled)return;const name=button.dataset.accountAction!;if(name==='menu')this.#open(button);else if(name==='add')this.#openAdd(button);else if(name==='verify')void this.#runCheck(name,button.dataset.connection!);else void action(name,button.dataset.connection??'');},options);
   menu.addEventListener('click',event=>{const button=(event.target as Element).closest<HTMLButtonElement>('button[data-account-action]');if(!button||button.disabled)return;const name=button.dataset.accountAction!,id=button.dataset.connection!;if(name==='verify'||name==='reconcile')void this.#runCheck(name,id);else{this.close(true);void action(name,id);}},options);
   menu.addEventListener('keydown',event=>{
    const buttons=[...menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')],at=buttons.indexOf(root.activeElement as HTMLButtonElement);
    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();this.close(true);}
    else if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();event.stopPropagation();buttons[event.key==='Home'?0:event.key==='End'?buttons.length-1:(at+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]?.focus();}
   },options);
-  document.addEventListener('pointerdown',event=>{if(!event.composedPath().includes(menu)&&!event.composedPath().includes(this.#anchor!))this.close();},{...options,capture:true});
+  document.addEventListener('pointerdown',event=>{if(this.#anchor&&!event.composedPath().includes(menu)&&!event.composedPath().includes(this.#anchor))this.close();},{...options,capture:true});
   window.addEventListener('resize',()=>this.#positionMenu(),options);
  }
  render(info:AccountsInfo|undefined,busy:boolean,usage?:AccountUsageStore):void{
   this.#info=info;this.#busy=busy;
-  const signature=JSON.stringify([info?.owner,info?.connections.slice().sort((a,b)=>a.id.localeCompare(b.id)),info?.activeConversations,info?.primarySwitch,getLocale()]);
-  if(signature===this.#signature){this.#sort.sync(info?.connections.map(c=>c.id)??[]);for(const e of this.list.querySelectorAll<HTMLElement>('.account-quota'))updateQuota(e,usage);for(const b of this.list.querySelectorAll<HTMLButtonElement>('button'))b.disabled=busy||b.dataset.accountAction==='add'&&(info?.connections.length??0)>=16;this.#feedback();return;}this.#signature=signature;
+  const signature=JSON.stringify([info?.owner,info?.connections.slice().sort((a,b)=>a.id.localeCompare(b.id)),info?.primarySwitch,getLocale()]);
+  if(signature===this.#signature){this.#sort.sync(info?.connections.map(c=>c.id)??[]);for(const e of this.list.querySelectorAll<HTMLElement>('.account-quota'))updateQuota(e,usage);for(const b of this.list.querySelectorAll<HTMLButtonElement>('button[data-account-action="menu"],button[data-account-action="add"]')){const disabled=busy||b.dataset.accountAction==='add'&&(info?.connections.length??0)>=16;if(b.disabled!==disabled)b.disabled=disabled;}this.#feedback();return;}this.#signature=signature;
   const reopen=this.#menu.matches(':popover-open')?this.#anchor?.dataset.connection:undefined,menuFocus=(this.root.activeElement as HTMLElement|null)?.dataset.accountAction;
   if(this.#menu.matches(':popover-open'))this.#menu.hidePopover();this.#anchor=undefined;this.#menu.replaceChildren();
   const focused=this.root.activeElement as HTMLElement|null,focusAction=focused?.dataset.accountAction,focusId=focused?.dataset.connection;
@@ -56,13 +56,14 @@ export class AccountList {
    const identity=node('strong',api?connection.label:connection.email??t('accounts.unsigned'));identity.className='accounts-identity';
    const dot=node('span');dot.className='accounts-login-dot';dot.setAttribute('role','img');dot.setAttribute('aria-label',t(pending?'accounts.pendingSignIn':required?'accounts.signInRequired':signed?'accounts.signed':'accounts.unsigned'));
    const quota=quotaElement(connection.id,true);updateQuota(quota,usage);if(api){const models=api.models?.length?api.models:[api.model];const summary=models.join(' · ');quota.textContent=summary;quota.title=summary;quota.setAttribute('aria-label',summary);quota.className='account-api-model';}const details=node('span');details.className='accounts-details';const identityLine=node('span');identityLine.className='account-identity-line';identityLine.append(identity,planBadge(api?'API':connection.plan));details.append(identityLine,quota);if(required||pending){const warning=node('span',t(pending?'accounts.pendingSignIn':'accounts.signInRequired'));warning.className='accounts-auth-label';details.append(warning);}row.append(avatar,details,dot);
-   if(host){const mark=node('span');mark.className='accounts-host-mark';mark.setAttribute('role','img');mark.setAttribute('aria-label',t('accounts.current'));mark.innerHTML=monitor;row.append(mark);}
+   if(host){const button=node('button');button.type='button';button.className='accounts-icon-action accounts-host-mark';button.dataset.accountAction='verify';button.dataset.connection='host';button.innerHTML=monitor;row.append(button);}
    else{const button=node('button');button.type='button';button.className='accounts-icon-action';button.dataset.accountAction='menu';button.dataset.connection=connection.id;button.setAttribute('aria-label',t('accounts.options'));button.setAttribute('aria-haspopup','menu');button.setAttribute('aria-expanded','false');button.disabled=busy;button.innerHTML=more;row.append(button);}
    this.list.append(row);
   }
   const add=node('button');add.type='button';add.className='accounts-add-tile';add.dataset.accountAction='add';add.setAttribute('aria-label',t('accounts.add'));add.disabled=busy||(info?.connections.length??0)>=16;add.innerHTML=plus;this.list.append(add);
   if(reopen){const anchor=[...this.list.querySelectorAll<HTMLButtonElement>('button[data-account-action=menu]')].find(b=>b.dataset.connection===reopen);if(anchor){this.#open(anchor,true);this.#menu.querySelector<HTMLButtonElement>(`[data-account-action="${menuFocus}"]`)?.focus();}else this.close();}
-  if(focusAction&&focusAction!=='verify'&&focusAction!=='reconcile'){[...this.list.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.dataset.accountAction===focusAction&&b.dataset.connection===focusId)?.focus();}
+  if(focusAction&&focusAction!=='reconcile'&&(focusAction!=='verify'||focusId==='host')){[...this.list.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.dataset.accountAction===focusAction&&b.dataset.connection===focusId)?.focus();}
+  this.#feedback();
  }
  #open(anchor:HTMLButtonElement,preserve=false):void{
   const menu=this.#menu;if(this.#anchor===anchor&&menu.matches(':popover-open')){this.close();return;}if(!preserve&&this.#anchor?.dataset.connection!==anchor.dataset.connection)this.close();else menu.replaceChildren();
@@ -85,18 +86,37 @@ export class AccountList {
   if(this.#busy||this.#check?.pending)return;
   clearTimeout(this.#reset);const epoch=++this.#epoch;
   this.#check={id,action,key:'accounts.checking',pending:true};this.#feedback();
+  if(id==='host')this.#announcement.textContent=t('accounts.checking');
   try{const result=await this.action(action,id);if(epoch!==this.#epoch)return;this.#check={id,action,key:'accounts.check.'+(result??'idle'),pending:false};}
   catch{if(epoch!==this.#epoch)return;this.#check={id,action,key:'accounts.check.failed',pending:false};}
+  if(id==='host')this.#announcement.textContent=this.#check.key==='accounts.check.failed'?'Check failed. Try again.':t(this.#check.key);
   this.#feedback();this.#reset=setTimeout(()=>{if(epoch===this.#epoch){this.#check=undefined;this.#feedback();}},4000);
  }
  #feedback():void{
   const check=this.#check;
+  const host=this.list.querySelector<HTMLButtonElement>('button.accounts-host-mark');
+  if(host){
+   const active=check?.id==='host',pending=active&&check.pending;
+   const label=active?(check.key==='accounts.check.failed'?'Check failed. Try again.':t(check.key)):t('accounts.refresh');
+   const disabled=this.#busy||pending,ariaLabel=t('accounts.current')+' · '+label;
+   if(host.disabled!==disabled)host.disabled=disabled;
+   if(host.title!==label)host.title=label;
+   if(host.getAttribute('aria-label')!==ariaLabel)host.setAttribute('aria-label',ariaLabel);
+   if(host.getAttribute('aria-busy')!==String(pending))host.setAttribute('aria-busy',String(pending));
+   if(host.dataset.checking!==String(pending)){host.dataset.checking=String(pending);host.innerHTML=pending?icons.refresh:monitor;}
+  }
   for(const b of this.#menu.querySelectorAll<HTMLButtonElement>('button')){
    const active=!!check&&check.id===b.dataset.connection&&check.action===b.dataset.accountAction;
-   b.disabled=this.#busy||!!check?.pending||b.dataset.accountAction!=='reconcile'&&!!this.#info?.activeConversations.length;
-   b.dataset.checking=String(!!active&&!!check?.pending);b.setAttribute('aria-busy',String(!!active&&!!check?.pending));
+   const pending=active&&!!check?.pending,disabled=this.#busy||pending||b.dataset.accountAction!=='reconcile'&&!!this.#info?.activeConversations.length;
+   if(b.disabled!==disabled)b.disabled=disabled;
+   if(b.dataset.checking!==String(pending))b.dataset.checking=String(pending);
+   if(b.getAttribute('aria-busy')!==String(pending))b.setAttribute('aria-busy',String(pending));
    const label=b.querySelector<HTMLElement>('.account-action-label');
-   if(label){label.setAttribute('aria-live','polite');label.textContent=active?(check!.key==='accounts.check.failed'?'Check failed. Try again.':t(check!.key)):t(b.dataset.label??(b.dataset.accountAction==='add'?'accounts.addOfficial':b.dataset.accountAction==='api.add'?'accounts.apiAdd':b.dataset.accountAction==='api.edit'?'accounts.apiEdit':b.dataset.accountAction==='primary.start'?'accounts.makePrimary':b.dataset.accountAction==='verify'?'accounts.refresh':b.dataset.accountAction==='reconcile'?'accounts.reconcile':b.dataset.accountAction==='remove'?'accounts.remove':b.dataset.accountAction==='login'?'accounts.authorize':'accounts.cancelLogin'));}
+   if(label){
+    const text=active?(check!.key==='accounts.check.failed'?'Check failed. Try again.':t(check!.key)):t(b.dataset.label!);
+    if(label.getAttribute('aria-live')!=='polite')label.setAttribute('aria-live','polite');
+    if(label.textContent!==text)label.textContent=text;
+   }
   }
  }
  close(restore=false):void{this.#epoch++;clearTimeout(this.#reset);this.#check=undefined;if(this.#menu.matches(':popover-open'))this.#menu.hidePopover();this.#anchor?.setAttribute('aria-expanded','false');if(restore&&this.#anchor?.isConnected)this.#anchor.focus();this.#anchor=undefined;this.#menu.replaceChildren();}
@@ -151,9 +171,9 @@ ${accountQuotaCss}${planBadgeCss}
 .accounts-actions-menu button:disabled{opacity:.45;cursor:default}
 .accounts-actions-menu button[data-checking=true]{opacity:1;color:var(--cle-ink)}
 .accounts-actions-menu .account-check-icon{display:grid;place-items:center;flex:0 0 16px}
-.accounts-actions-menu button[data-checking=true] .account-check-icon{animation:account-check-spin 900ms linear infinite}
+.accounts-actions-menu button[data-checking=true] .account-check-icon,.accounts-host-mark[data-checking=true] svg{animation:account-check-spin 900ms linear infinite}
 @keyframes account-check-spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.accounts-actions-menu button[data-checking=true] .account-check-icon{animation:none}}
+@media(prefers-reduced-motion:reduce){.accounts-actions-menu button[data-checking=true] .account-check-icon,.accounts-host-mark[data-checking=true] svg{animation:none}}
 `;
 
 // API metadata deliberately does not render official quota/asset controls.

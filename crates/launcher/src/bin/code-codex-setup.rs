@@ -61,7 +61,32 @@ struct InstallErrorReport {
     #[serde(default)]
     error_id: String,
 }
-const EXPAND_ARCHIVE_SCRIPT: &str = r#"$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); try { Expand-Archive -LiteralPath $env:CLE_ARCHIVE_PATH -DestinationPath $env:CLE_DESTINATION_PATH -Force } catch { $e=$_.Exception.GetBaseException(); $hr=[Convert]::ToString($e.HResult,16).ToUpperInvariant().PadLeft(8,'0'); $detail=[ordered]@{stage='Expanding package';operation='Expand-Archive';targetName='installer payload';targetExists=$null;attempt=1;exception=$e.GetType().Name;hresult='0x'+$hr;win32=$(if($hr.StartsWith('8007')){[Convert]::ToInt32($hr.Substring(4),16)}else{$null});line=$_.InvocationInfo.ScriptLineNumber;messageBase64=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($e.Message))}; [Console]::Out.WriteLine('CODECODEX_INSTALL_ERROR:'+(ConvertTo-Json -InputObject $detail -Compress)); exit 1 }"#;
+const EXPAND_ARCHIVE_SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+try {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($env:CLE_ARCHIVE_PATH, $env:CLE_DESTINATION_PATH)
+} catch {
+    $e = $_.Exception.GetBaseException()
+    $hr = [Convert]::ToString($e.HResult,16).ToUpperInvariant().PadLeft(8,'0')
+    $detail = [ordered]@{
+        code = 'CC-INSTALL-EXPAND-001'
+        stage = 'Expanding package'
+        operation = 'ExtractToDirectory'
+        targetName = 'installer payload'
+        targetExists = $null
+        attempt = 1
+        exception = $e.GetType().Name
+        hresult = '0x' + $hr
+        win32 = $(if ($hr.StartsWith('8007')) { [Convert]::ToInt32($hr.Substring(4),16) } else { $null })
+        line = $_.InvocationInfo.ScriptLineNumber
+        messageBase64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($e.Message))
+    }
+    [Console]::Out.WriteLine('CODECODEX_INSTALL_ERROR:' + (ConvertTo-Json -InputObject $detail -Compress))
+    exit 1
+}
+"#;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SetupSource {
@@ -212,29 +237,36 @@ fn main() -> ExitCode {
 
             let stdout = String::from_utf8_lossy(&output.stdout);
             let activation_detail = installation_activation_detail(&stdout);
-            progress.set_progress_detail(
-                100,
-                "Installation complete",
-                activation_detail,
-            );
+            if !automatic_update {
+                progress.set_progress_detail(100, "Installation complete", activation_detail);
+            }
             let shortcut = stdout
                 .lines()
                 .find_map(|line| line.strip_prefix("Code-Codex managed shortcut: "))
                 .map(str::trim)
                 .filter(|path| !path.is_empty());
-            let mut message = match shortcut {
+            let mut message = if automatic_update {
+                activation_detail.to_owned()
+            } else { match shortcut {
                 Some(path) => format!(
                     "Code-Codex was installed successfully.\n\nUse this desktop shortcut to start Codex with Code-Codex:\n{path}"
                 ),
                 None => "Code-Codex was installed successfully. Open the Code-Codex desktop shortcut to start Codex with Code-Codex.".to_owned(),
-            };
-            message.push_str("\n\n");
-            message.push_str(activation_detail);
+            }};
+            if !automatic_update {
+                message.push_str("\n\n");
+                message.push_str(activation_detail);
+            }
             if stdout.lines().any(|line|line.trim()=="CODECODEX_LANGUAGE_NOT_SAVED") {
                 message.push_str("\n\nLanguage preference was not saved. Open Code-Codex > Language and select it again to repair this preference.");
             }
             if branded_wizard {
-                if let Err(error) = progress.finish_setup(&message) {
+                let finished = if automatic_update {
+                    progress.wait_for_user_close()
+                } else {
+                    progress.finish_setup(&message)
+                };
+                if let Err(error) = finished {
                     deliver_failure(
                         &mut progress,
                         &format!(
@@ -1118,8 +1150,12 @@ fn verify_extracted_installer(extraction_root: &Path, installer: &Path) -> Resul
     Ok(installer)
 }
 
+fn installation_activation_ready(stdout: &str) -> bool {
+    stdout.lines().any(|line| line.trim() == "CODECODEX_ACTIVATION_STATE=ready")
+}
+
 fn installation_activation_detail(stdout: &str) -> &'static str {
-    if stdout.lines().any(|line| line.trim() == "CODECODEX_ACTIVATION_STATE=ready") {
+    if installation_activation_ready(stdout) {
         "The open Codex interface has been updated."
     } else {
         "Files are installed. The open Codex interface has not confirmed the update yet."

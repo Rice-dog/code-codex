@@ -9,6 +9,28 @@ import type {NativeAccountAdapter} from './features/accounts/native-adapter';
 const result = (valid:boolean,detail:string):ProbeResult => ({status:valid?'passed':'issue',detail});
 const unavailable = (detail:string):ProbeResult => ({status:'manual',detail});
 
+export function inspectComposerAccountLayout(anchor: HTMLButtonElement | undefined): ProbeResult {
+  const composer = anchor?.closest('[data-codex-composer-root]');
+  const selector = composer?.querySelector('[data-code-codex-account-selector] button[data-account-trigger]');
+  if (!anchor || !composer || !selector?.checkVisibility()) {
+    return unavailable('A visible account selector and native model control are required.');
+  }
+  const bounds = selector.getBoundingClientRect();
+  const controls = anchor.closest('[data-composer-trailing-controls]') ?? composer;
+  const overlap = Array.from(controls.querySelectorAll('button')).some(button => {
+    if (button === selector || !button.checkVisibility()) return false;
+    const other = button.getBoundingClientRect();
+    return Math.min(bounds.right, other.right) - Math.max(bounds.left, other.left) > 1 &&
+      Math.min(bounds.bottom, other.bottom) - Math.max(bounds.top, other.top) > 1;
+  });
+  let row = controls;
+  while (row !== composer && row.clientWidth === 0 && row.parentElement) row = row.parentElement;
+  const outside = row.scrollWidth - row.clientWidth > 1;
+  return result(!overlap && !outside, overlap || outside
+    ? 'The mounted account and native controls overlap or overflow their horizontal row.'
+    : 'The account and native controls fit the mounted composer without overlap.');
+}
+
 export function inspectTreeTitlebarClearance(doc:Document,tree:HTMLElement|undefined):ProbeResult {
   if(!tree?.matches('[data-placement="inline"][data-mount-strategy="known:workspace-row"]')||tree.hasAttribute('data-home-view-hidden'))
     return unavailable('A visible inline file tree in the native workspace row is required.');
@@ -78,8 +100,9 @@ export function inspectAccountPanel(tree:HTMLElement|undefined,kind:'identity'|'
   const rows=[...panel.querySelectorAll<HTMLElement>('.accounts-connection')];
   if((!isolated&&!panel.matches(':popover-open'))||!rows.length)return unavailable('There are no materialized account cards to inspect in this document.');
   if(kind==='identity')return result(rows.filter(row=>row.dataset.host==='true').length===1&&rows.every(row=>
-    ['true','false'].includes(row.dataset.signed??'')&&!!row.querySelector('.accounts-login-dot[aria-label]')),
-    `Checked separate, accessible login states for ${rows.length} account card(s).`);
+    ['true','false'].includes(row.dataset.signed??'')&&!!row.querySelector('.accounts-login-dot[aria-label]')&&
+    (row.dataset.host!=='true'||row.querySelectorAll('button.accounts-host-mark[data-account-action="verify"][data-connection="host"][aria-label]').length===1)),
+    `Checked accessible login states for ${rows.length} account card(s) and the primary sign-in check button without clicking it.`);
   const signed=rows.filter(row=>row.dataset.signed==='true'&&!row.querySelector('.account-api-model'));
   if(!signed.length)return unavailable('No signed-in official account card is available.');
   const quotas=signed.map(row=>row.querySelector<HTMLElement>('.account-quota[data-quota-resets]'));

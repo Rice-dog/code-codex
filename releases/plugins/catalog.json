@@ -529,12 +529,12 @@
     "name": "Codex Startup Transition",
     "category": "appearance",
     "api": 1,
-    "version": "1.1.34",
+    "version": "1.1.36",
     "releaseTag": "plugin-assets-2026-11-22",
-    "asset": "CodeCodex-plugin-codex-startup-transition-1.1.34.js",
-    "relativePath": "CodeCodex-plugin-codex-startup-transition-1.1.34.js",
-    "size": 42585,
-    "sha256": "1d0fd13bc485c26de62458e15266f6200155d42b1c6a580df6eabc9f870290be",
+    "asset": "CodeCodex-plugin-codex-startup-transition-1.1.36.js",
+    "relativePath": "CodeCodex-plugin-codex-startup-transition-1.1.36.js",
+    "size": 42714,
+    "sha256": "4b59b624c881da377d3ec8a286e8e6b68547d06adb223c6a8ef463a6cb5d8dac",
     "resources": [],
     "capabilities": [
       "startup",
@@ -803,12 +803,12 @@
     "name": "Multi-account Tasks",
     "category": "developer-tools",
     "api": 1,
-    "version": "1.0.129",
-    "releaseTag": "plugin-assets-2026-11-21",
-    "asset": "CodeCodex-plugin-multi-account-1.0.129.js",
-    "relativePath": "CodeCodex-plugin-multi-account-1.0.129.js",
-    "size": 232124,
-    "sha256": "01904dcb26e918a51c1b6c4391a86b1996de8629c1fe02b9493b06ad526ba8e9",
+    "version": "1.0.137",
+    "releaseTag": "v0.6.121",
+    "asset": "CodeCodex-plugin-multi-account-1.0.137.js",
+    "relativePath": "CodeCodex-plugin-multi-account-1.0.137.js",
+    "size": 231676,
+    "sha256": "29d8ad9dba1fb7aa081bdd7b3eeeb4af7df2eb7c7eac007a3fe0c28e15b1fb39",
     "resources": [],
     "capabilities": [
       "developer-tools"
@@ -889,6 +889,24 @@
     "relativePath": "CodeCodex-background-liquid-ascii-1.0.2.js",
     "size": 42876,
     "sha256": "513a73d1f23874480f90e6f60c838cd957ed919453e4dd90ce2ad2787b5f1343",
+    "resources": [],
+    "source": "https://github.com/Rice-dog/code-codex"
+  },
+  {
+    "id": "lunar-earthrise",
+    "name": "Lunar Earthrise Background",
+    "category": "appearance",
+    "api": 1,
+    "version": "1.0.10",
+    "releaseTag": "plugin-assets-2026-12-05",
+    "capabilities": [
+      "background",
+      "preview"
+    ],
+    "asset": "CodeCodex-background-lunar-earthrise-1.0.10.js",
+    "relativePath": "CodeCodex-background-lunar-earthrise-1.0.10.js",
+    "size": 1062352,
+    "sha256": "d0d3244b60747c3cf065f0ad367cda6f9086664722825f5a3a4f3b92ba1c659b",
     "resources": [],
     "source": "https://github.com/Rice-dog/code-codex"
   }

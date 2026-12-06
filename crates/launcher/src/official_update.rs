@@ -1,31 +1,42 @@
 //! One user-requested official update; normal close and failed installs do not relaunch.
-use std::{sync::atomic::{AtomicBool,Ordering},ffi::OsString};
+use std::{ffi::OsString, os::windows::io::OwnedHandle, time::SystemTime};
 #[cfg(windows)]
 #[path="official_update_registration.rs"]
 mod registration;
-static PENDING:AtomicBool=AtomicBool::new(false);
+struct PreparedUpdate {
+    port: u16,
+    target: crate::process_guard::AttachedProcess,
+    worker: OwnedHandle,
+}
+static PREPARED: tokio::sync::Mutex<Option<PreparedUpdate>> = tokio::sync::Mutex::const_new(None);
 pub(crate) fn is_newer(current:&str,previous:&str)->bool {
     fn parts(s:&str)->Option<Vec<u32>>{s.split('.').map(|v|v.parse().ok()).collect()}
     matches!((parts(current),parts(previous)),(Some(a),Some(b)) if a.len()==4&&b.len()==4&&a>b)
 }
 pub(crate) async fn schedule(port:u16)->Result<(),String>{
-    if PENDING.swap(true,Ordering::AcqRel){return Ok(())}
-    let result=async{
-        let app=crate::discovery::discover_codex(None,None,crate::discovery::ChannelPreference::Stable).map_err(|e|e.to_string())?;
-        let target=crate::process_guard::AttachedProcess::for_listener(port,&app.executable).map_err(|e|e.to_string())?;
-        let ready=tempfile::Builder::new().prefix("cc-update-handoff-").tempdir().map_err(|e|e.to_string())?;
-        let ready_path=ready.path().join("ready");
-        let exe=std::env::current_exe().map_err(|e|e.to_string())?;
-        let args:Vec<OsString>=vec!["official-update-follow".into(),"--port".into(),port.to_string().into(),"--pid".into(),target.pid().to_string().into(),"--created-ms".into(),target.created_ms().to_string().into(),"--from-version".into(),app.version.into(),"--image".into(),app.executable.into_os_string(),"--ready".into(),ready_path.clone().into_os_string()];
-        let pid=crate::activation_lifetime::broker(&exe,&args).await.map_err(|e|e.to_string())?;
-        // The native install must not race the worker retaining the old process.
-        tokio::time::timeout(std::time::Duration::from_secs(20),async {
-            loop {if std::fs::read_to_string(&ready_path).ok().as_deref()==Some(&pid.to_string()){break;}tokio::time::sleep(std::time::Duration::from_millis(25)).await;}
-        }).await.map_err(|_|"The update handoff worker did not become ready".to_string())?;
-        crate::runtime_log::record("launcher","official update handoff","prepared",serde_json::json!({"workerPid":pid,"officialPid":target.pid()}));
-        Ok(())
-    }.await;
-    if result.is_err(){PENDING.store(false,Ordering::Release);}result
+    let mut prepared=PREPARED.lock().await;
+    if prepared.as_ref().is_some_and(|previous|previous.port==port
+        && crate::process_guard::process_handle_exit_code(&previous.worker).is_ok_and(|code|code.is_none())
+        && previous.target.verify_live_listener(port).is_ok()) {
+        return Ok(());
+    }
+    *prepared=None;
+    let app=crate::discovery::discover_codex(None,None,crate::discovery::ChannelPreference::Stable).map_err(|e|e.to_string())?;
+    let target=crate::process_guard::AttachedProcess::for_listener(port,&app.executable).map_err(|e|e.to_string())?;
+    let ready=tempfile::Builder::new().prefix("cc-update-handoff-").tempdir().map_err(|e|e.to_string())?;
+    let ready_path=ready.path().join("ready");
+    let exe=std::env::current_exe().map_err(|e|e.to_string())?;
+    let args:Vec<OsString>=vec!["official-update-follow".into(),"--port".into(),port.to_string().into(),"--pid".into(),target.pid().to_string().into(),"--created-ms".into(),target.created_ms().to_string().into(),"--from-version".into(),app.version.into(),"--image".into(),app.executable.into_os_string(),"--ready".into(),ready_path.clone().into_os_string()];
+    let started=SystemTime::now();
+    let pid=crate::activation_lifetime::broker(&exe,&args).await.map_err(|e|e.to_string())?;
+    // The native install must not race the worker retaining the old process.
+    tokio::time::timeout(std::time::Duration::from_secs(20),async {
+        loop {if std::fs::read_to_string(&ready_path).ok().as_deref()==Some(&pid.to_string()){break;}tokio::time::sleep(std::time::Duration::from_millis(25)).await;}
+    }).await.map_err(|_|"The update handoff worker did not become ready".to_string())?;
+    let worker=crate::process_guard::retain_native_identity(pid,started,&exe,None).map_err(|error|error.to_string())?;
+    *prepared=Some(PreparedUpdate{port,target,worker});
+    crate::runtime_log::record("launcher","official update handoff","prepared",serde_json::json!({"workerPid":pid,"officialPid":prepared.as_ref().map(|value|value.target.pid())}));
+    Ok(())
 }
 pub(crate) async fn follow(port:u16,pid:u32,created_ms:u64,from:String,image:std::path::PathBuf,ready:std::path::PathBuf)->Result<(),String>{
     let target=crate::process_guard::AttachedProcess::for_listener(port,&image).map_err(|e|e.to_string())?;

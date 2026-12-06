@@ -129,7 +129,7 @@ fn validate_preferences(value: &Value) -> io::Result<()> {
     if values.len() > 128
         || value.to_string().len() > 80 * 1024
         || values.iter().any(|(k, v)| {
-            !k.starts_with("code-codex:")
+            (!k.starts_with("code-codex:") && k != "code-codex.surface-opacity.v1")
                 || k.contains("lease")
                 || k.len() > 128
                 || !v.is_string()

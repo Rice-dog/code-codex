@@ -32,6 +32,7 @@ export interface BackgroundActionPorts {
   readonly holdBacking?: () => (() => void) | undefined;
   readonly transferTheme: (target: string) => void;
   readonly committed: () => void;
+  readonly observed?: (id: string, stage: 'render'|'release'|'rollback', outcome: 'passed'|'failed') => void;
   readonly changed: () => void;
   readonly suspendHealth: () => void;
   readonly resumeHealth: () => void;
@@ -50,7 +51,10 @@ export class BackgroundActions implements BackgroundCommands {
   get busy(): boolean { return this.ports.coordinator.busy || this.ports.entries.some(entry => entry.runtime.pending); }
   async deactivate(id: string): Promise<void> {
     const entry = this.#required(id);
-    if (this.ports.enabled.has(id) || entry.runtime.enabled) await entry.runtime.disable(true);
+    if (this.ports.enabled.has(id) || entry.runtime.enabled) {
+      await entry.runtime.disable(true);
+      if (!entry.runtime.enabled) this.ports.observed?.(id,'release','passed');
+    }
     if (this.ports.enabled.delete(id)) this.ports.committed();
   }
   async restore(ids: readonly string[], generation: number): Promise<void> {
@@ -58,6 +62,13 @@ export class BackgroundActions implements BackgroundCommands {
       if (!this.ports.initializationCurrent(generation)) return;
       if (this.ports.enabled.has(id) || this.#required(id).runtime.enabled) await this.initialize(id, generation);
     }
+  }
+  async resume(id: string, generation: number): Promise<void> {
+    if (this.#required(id).runtime.enabled || !this.ports.enabled.has(id)) return;
+    const lease = this.ports.coordinator.acquire();
+    if (!lease) return;
+    try { await this.initialize(id, generation); }
+    finally { lease.release(); if (this.ports.initializationCurrent(generation)) this.ports.changed(); }
   }
   async initialize(id: string, generation: number): Promise<void> {
     const entry = this.#required(id);
@@ -78,7 +89,10 @@ export class BackgroundActions implements BackgroundCommands {
       await entry.runtime.enable();
       if (!this.ports.initializationCurrent(generation)) return;
       if (entry.runtime.stoppedForExternalThemeChange) this.ports.enabled.delete(id);
-      else if (entry.runtime.enabled) this.#select(id);
+      else if (entry.runtime.enabled) {
+        this.#select(id);
+        this.ports.observed?.(id,'render','passed');
+      }
       this.ports.committed();
     } catch (error) { this.ports.failed('initialize ' + id, error); }
     finally { if (this.ports.initializationCurrent(generation)) this.ports.changed(); }
@@ -121,6 +135,7 @@ export class BackgroundActions implements BackgroundCommands {
           if (other.id === id || !other.runtime.enabled) continue;
           previous.push(other);
           await other.runtime.disable(entry.preserveThemeOnExclusion !== false);
+          if (!other.runtime.enabled) p.observed?.(other.id,'release','passed');
           if (!current()) return;
         }
         if (entry.activationOrder !== 'before-exclusion') {
@@ -134,6 +149,7 @@ export class BackgroundActions implements BackgroundCommands {
         this.#select(id);
       }
       p.committed(); committed = true;
+      p.observed?.(id,entry.runtime.enabled?'render':'release','passed');
       p.announce(`${entry.label} ${entry.runtime.enabled ? 'enabled' : 'disabled'}`);
     } catch (error) { p.failed('toggle ' + id, error); }
     finally {
@@ -146,8 +162,14 @@ export class BackgroundActions implements BackgroundCommands {
         if (entry.runtime.enabled && this.#runtimeOwners.get(id) === owner) await entry.runtime.disable(previous.length > 0).catch(error => p.failed('rollback stop ' + id, error));
         for (const prior of previous) {
           if (!current()) break;
-          try { p.transferTheme(prior.id); await prior.runtime.enable(); }
-          catch (error) { p.failed('rollback restore ' + prior.id, error); }
+          try {
+            p.transferTheme(prior.id);
+            await prior.runtime.enable();
+            if (current()) p.observed?.(prior.id,'rollback',prior.runtime.enabled?'passed':'failed');
+          } catch (error) {
+            if (current()) p.observed?.(prior.id,'rollback','failed');
+            p.failed('rollback restore ' + prior.id,error);
+          }
         }
         if (current()) {
           for (const prior of p.entries) {

@@ -3,6 +3,8 @@ mod credential_worker;
 mod operations;
 mod model_catalog;
 pub(crate) mod host;
+pub(crate) use primary::apply_primary_restart;
+pub(crate) use primary::promotion_receipt;
 mod api;
 mod routing;
 mod environment;
@@ -31,10 +33,12 @@ mod relay;
 mod relay_diagnostics;
 
 pub(crate) fn check_relay_header_contract() -> bool { relay::check_relay_header_contract() }
+pub(crate) fn check_relay_payload_contract() -> bool { relay::check_relay_payload_contract() }
 mod context_handoff;
 mod context_recovery;
 mod official_context;
 mod native_route;
+pub(crate) mod native_unload_config;
 pub(crate) mod startup;
 pub(crate) mod startup_backend;
 mod draft;
@@ -243,6 +247,12 @@ impl AccountService {
                 "ACCOUNT_OWNER_CHANGED",
                 "The native host account changed. Refresh the connection list before continuing.",
             ));
+        }
+        if action == "verify" && params["connectionId"] == "host" {
+            if !current() {
+                return Err(AccountError::new("ACCOUNT_QUERY_STALE", "The primary sign-in check belongs to an inactive document."));
+            }
+            return Ok(json!({"signedIn":true}));
         }
         if matches!(action.as_str(),"primary.start"|"primary.promote"|"primary.cancel"|"primary.status") {return primary::request(self,endpoint,&owner,&params,&current).await;}
         let client_id=params.get("preparationId").map(|v|v.as_str().filter(|s|s.len()==32&&s.bytes().all(|c|c.is_ascii_hexdigit())).ok_or_else(||AccountError::protocol("Invalid account preparation identity."))).transpose()?;

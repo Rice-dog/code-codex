@@ -8,6 +8,7 @@ export function accountActionMessage(error: unknown, action:'account'|'switch'='
  if (!text) return '';
  switch(accountErrorCode(error)) {
   case 'ACCOUNT_PRIMARY_CAPABILITY': return t('accounts.error.restart');
+  case 'ACCOUNT_PRIMARY_STORE_MISMATCH': return 'Primary switching is unavailable for accounts using different credential stores.';
   case 'ACCOUNT_TURN_ACTIVE':
   case 'ACCOUNT_MODEL_BUSY': return t(action==='switch'?'accounts.busy':'accounts.error.active');
   case 'ACCOUNT_PRIMARY_PREPARING': return t('accounts.error.preparing');

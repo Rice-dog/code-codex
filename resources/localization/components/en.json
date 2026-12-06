@@ -8,6 +8,7 @@
   "context.refresh": "Refresh",
   "context.rename": "Rename",
   "context.reveal": "Reveal in File Explorer",
+  "plugin.download.queued": "Waiting to download",
   "text.008dacb6d1e8": "Full",
   "text.009374b137b9": "Language preference is unavailable. Using the system display language.",
   "text.009a1667f4ad": "No Codex renderer target was found",

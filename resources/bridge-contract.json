@@ -13,6 +13,22 @@
       "effect": "read"
     },
     {
+      "name": "explorer.feedback.open",
+      "effect": "external-ui"
+    },
+    {
+      "name": "explorer.feedback.status",
+      "effect": "external-ui"
+    },
+    {
+      "name": "explorer.feedback.logs",
+      "effect": "read"
+    },
+    {
+      "name": "explorer.feedback.cancel",
+      "effect": "session-state"
+    },
+    {
       "name": "explorer.startup.examples.status",
       "effect": "read"
     },
@@ -185,6 +201,10 @@
       "effect": "session-state"
     },
     {
+      "name": "explorer.plugins.preview",
+      "effect": "read"
+    },
+    {
       "name": "explorer.plugins.load",
       "effect": "read"
     },
@@ -215,6 +235,14 @@
     {
       "name": "explorer.installation.restart",
       "effect": "external-ui"
+    },
+    {
+      "name": "explorer.installation.restart.confirm",
+      "effect": "external-ui"
+    },
+    {
+      "name": "explorer.welcome.consume",
+      "effect": "session-state"
     },
     {
       "name": "explorer.host.updates.status",

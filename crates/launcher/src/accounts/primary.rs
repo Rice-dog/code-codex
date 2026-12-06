@@ -5,6 +5,10 @@ use serde::{Deserialize,Serialize};
 use serde_json::{Value,json};
 use std::{path::{Path,PathBuf},time::{Duration,SystemTime,UNIX_EPOCH},sync::Mutex};
 
+#[path = "primary_restart.rs"]
+mod restart;
+pub(crate) use restart::apply_primary_restart;
+
 static STATE_IO:Mutex<()>=Mutex::new(());
 static ACTIVE_PROMOTION:tokio::sync::Mutex<()>=tokio::sync::Mutex::const_new(());
 pub(super) fn promotion_in_progress()->bool { ACTIVE_PROMOTION.try_lock().is_err() }
@@ -16,24 +20,40 @@ struct Pending {source_owner:String,target_email:String,login_id:String,state:St
  #[serde(default)] operation_id:String,#[serde(default)] stage:String,
  #[serde(default)] started_at_ms:u64,#[serde(default)] updated_at_ms:u64,
  #[serde(default)] error_code:Option<String>,#[serde(default)] former_primary_preserved:bool,
- #[serde(default)] authorization_requested:bool}
+ #[serde(default)] authorization_requested:bool,
+ #[serde(default)] renderer_port:Option<u16>,
+ #[serde(default, skip_serializing_if = "Option::is_none")] restart: Option<restart::Handoff>}
 impl Pending {
- fn new(owner:&host::Owner,target:String)->Self{let at=now();Self{source_owner:owner.id.clone(),target_email:target,login_id:String::new(),state:"pending".into(),operation_id:super::nonce(),stage:"idle-check".into(),started_at_ms:at,updated_at_ms:at,error_code:None,former_primary_preserved:false,authorization_requested:false}}
+ fn new(owner:&host::Owner,target:String)->Self{let at=now();Self{source_owner:owner.id.clone(),target_email:target,login_id:String::new(),state:"pending".into(),operation_id:super::nonce(),stage:"idle-check".into(),started_at_ms:at,updated_at_ms:at,error_code:None,former_primary_preserved:false,authorization_requested:false,renderer_port:None,restart:None}}
 }
 struct StartingFence {root:PathBuf,operation_id:String}
 impl Drop for StartingFence {
- fn drop(&mut self){let _lock=STATE_IO.lock().unwrap_or_else(std::sync::PoisonError::into_inner);if let Ok(Some(mut value))=read(&self.root){if value.operation_id==self.operation_id&&value.state=="pending"&&value.stage!="authorization-wait"{if value.login_id.is_empty(){value.state="interrupted".into();}value.error_code=Some("ACCOUNT_PRIMARY_INTERRUPTED".into());value.updated_at_ms=now();let _=write(&self.root,&value);event(&value,"interrupted");}}}
+ fn drop(&mut self){let _lock=STATE_IO.lock().unwrap_or_else(std::sync::PoisonError::into_inner);if let Ok(Some(mut value))=read(&self.root){if value.operation_id==self.operation_id&&value.state=="pending"&&!matches!(value.stage.as_str(),"authorization-wait"|"restart-queued"){if value.login_id.is_empty(){value.state="interrupted".into();}value.error_code=Some("ACCOUNT_PRIMARY_INTERRUPTED".into());value.updated_at_ms=now();let _=write(&self.root,&value);event(&value,"interrupted");}}}
 }
 fn path(root:&Path)->Result<PathBuf>{Ok(root.parent().ok_or_else(||AccountError::protocol("Account parent unavailable."))?.join("primary-switch.json"))}
 fn read(root:&Path)->Result<Option<Pending>>{
- let p=path(root)?;if !p.exists(){return Ok(None)}
+ read_receipt(&path(root)?)
+}
+fn read_receipt(p:&Path)->Result<Option<Pending>>{
+ if !p.exists(){return Ok(None)}
  let v=crate::renderer_storage::read_json(&p,16384).map_err(|_|AccountError::new("ACCOUNT_PRIMARY_STORAGE","Primary switch state could not be read."))?;
  let value:Pending=serde_json::from_value(v).map_err(|_|AccountError::new("ACCOUNT_PRIMARY_STORAGE","Primary switch state has an invalid schema."))?;
  if value.source_owner.len()!=64||!value.source_owner.bytes().all(|b|b.is_ascii_hexdigit())||value.target_email.len()>320||value.login_id.len()>256||value.operation_id.len()>32||!value.operation_id.bytes().all(|b|b.is_ascii_hexdigit())||value.stage.len()>64||!value.stage.bytes().all(|b|b.is_ascii_lowercase()||b==b'-')||value.error_code.as_ref().is_some_and(|s|s.len()>100||!s.bytes().all(|b|b.is_ascii_uppercase()||b==b'_'))||!matches!(value.state.as_str(),"pending"|"completed"|"cancelled"|"mismatch"|"failed"|"interrupted"){return Err(AccountError::protocol("Primary switch state failed validation."))}
  Ok(Some(value))
 }
 fn write(root:&Path,p:&Pending)->Result<()>{crate::renderer_storage::atomic(&path(root)?,&json!(p)).map_err(|_|AccountError::new("ACCOUNT_PRIMARY_STORAGE","Primary switch state could not be saved."))}
-fn event(p:&Pending,outcome:&str){crate::runtime_log::record("accounts","account.primary",outcome,json!({"operationId":p.operation_id,"stage":p.stage,"state":p.state,"elapsedMs":if p.started_at_ms==0{0}else{p.updated_at_ms.saturating_sub(p.started_at_ms)},"errorCode":p.error_code,"formerPrimaryPreserved":p.former_primary_preserved,"loginDispatched":p.authorization_requested,"authorizationRequested":p.authorization_requested,"taskSent":false,"credentialsExposed":false}));}
+fn event(p:&Pending,outcome:&str){crate::runtime_log::record("accounts","account.primary",outcome,json!({"operationId":p.operation_id,"rendererPort":p.renderer_port,"stage":p.stage,"state":p.state,"elapsedMs":if p.started_at_ms==0{0}else{p.updated_at_ms.saturating_sub(p.started_at_ms)},"errorCode":p.error_code,"formerPrimaryPreserved":p.former_primary_preserved,"loginDispatched":p.authorization_requested,"authorizationRequested":p.authorization_requested,"taskSent":false,"credentialsExposed":false}));}
+
+pub(crate) fn promotion_receipt() -> Result<Option<Value>> {
+ let data = workspace_service::application_paths::data_root()
+  .map_err(|_| AccountError::new("ACCOUNT_PRIMARY_STORAGE", "Could not resolve the primary-account receipt."))?;
+ Ok(read_receipt(&data.join("accounts/primary-switch.json"))?.map(|p| json!({
+  "operationId": p.operation_id, "rendererPort": p.renderer_port, "startedAtMs": p.started_at_ms,
+  "stage": p.stage, "state": p.state, "errorCode": p.error_code,
+  "formerPrimaryPreserved": p.former_primary_preserved, "authorizationRequested": p.authorization_requested,
+  "elapsedMs": p.updated_at_ms.saturating_sub(p.started_at_ms)
+ })))
+}
 fn update(root:&Path,p:&mut Pending,stage:Option<&str>)->Result<()>{
  let _lock=STATE_IO.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
  if !read(root)?.is_some_and(|v|v.operation_id==p.operation_id&&matches!(v.state.as_str(),"pending"|"interrupted")){return Err(AccountError::new("ACCOUNT_PRIMARY_STALE","The primary-account operation was replaced or ended. No authorization was replayed."))}
@@ -42,7 +62,15 @@ fn update(root:&Path,p:&mut Pending,stage:Option<&str>)->Result<()>{
 fn recovery(p:&Pending)->&'static str{if p.authorization_requested{"Verify the current official login before retrying. Authorization may have started; it was not replayed."}else{"Authorization was not requested. Reopen the panel after the connection recovers and retry when all tasks are idle."}}
 pub(super) fn status(root:&Path,owner:&host::Owner)->Result<Value>{
  let Some(mut p)=read(root)?else{return Ok(Value::Null)};
- if !promotion_in_progress()&&matches!(p.state.as_str(),"pending"|"interrupted")&&p.source_owner!=owner.id {
+ if !promotion_in_progress() && p.state == "pending" && p.stage == "restart-queued"
+     && !p.restart.as_ref().is_some_and(|handoff| handoff.is_fresh(now())) {
+  p.state="failed".into();
+  p.error_code=Some("ACCOUNT_PRIMARY_STALE".into());
+  p.restart=None;
+  update(root,&mut p,Some("restart-expired"))?;
+ }
+ let can_confirm = p.stage != "restart-queued" && (p.source_owner != owner.id || p.stage == "restart-applied");
+ if !promotion_in_progress()&&matches!(p.state.as_str(),"pending"|"interrupted")&&can_confirm {
   p.state=if p.target_email.eq_ignore_ascii_case(&owner.label){"completed"}else{"mismatch"}.into();p.updated_at_ms=now();p.stage="identity-confirm".into();p.error_code=if p.state=="mismatch"{Some("ACCOUNT_PRIMARY_IDENTITY_MISMATCH".into())}else{None};
   let _lock=STATE_IO.lock().unwrap_or_else(std::sync::PoisonError::into_inner);if read(root)?.is_some_and(|v|v.operation_id==p.operation_id){write(root,&p)?;event(&p,&p.state);}
  }
@@ -52,7 +80,7 @@ pub(super) fn local_progress(root: &Path, source_owner: &str) -> Result<Value> {
  Ok(read(root)?.filter(|p| p.source_owner == source_owner).as_ref().map(progress_value).unwrap_or(Value::Null))
 }
 fn progress_value(p: &Pending) -> Value {
- json!({"state":p.state,"targetEmail":p.target_email,"authorizationRequired":p.state=="pending","operationId":p.operation_id,"stage":p.stage,"elapsedMs":if p.started_at_ms==0{0}else{(if p.state=="pending"{now()}else{p.updated_at_ms}).saturating_sub(p.started_at_ms)},"errorCode":p.error_code,"formerPrimaryPreserved":p.former_primary_preserved,"authorizationRequested":p.authorization_requested,"recovery":if p.error_code.is_some(){Some(recovery(p))}else{None}})
+ json!({"state":p.state,"targetEmail":p.target_email,"authorizationRequired":p.state=="pending"&&p.restart.is_none(),"operationId":p.operation_id,"stage":p.stage,"elapsedMs":if p.started_at_ms==0{0}else{(if p.state=="pending"{now()}else{p.updated_at_ms}).saturating_sub(p.started_at_ms)},"errorCode":p.error_code,"formerPrimaryPreserved":p.former_primary_preserved,"authorizationRequested":p.authorization_requested,"recovery":if p.error_code.is_some(){Some(recovery(p))}else{None}})
 }
 fn recover_observation(root:&Path,p:&mut Pending,value:&Value)->Result<bool>{
  if !p.login_id.is_empty()||value["operationId"]!=p.operation_id||!value["loginId"].as_str().is_some_and(|s|!s.is_empty()&&s.len()<=256){return Ok(false)}
@@ -113,6 +141,11 @@ pub(super) async fn request(service:&AccountService,endpoint:CdpEndpoint,owner:&
  if p["action"]=="primary.cancel" {
   refresh_status(endpoint,&root,owner).await?;
   let Some(mut saved)=read(&root)?else{return Ok(json!({"cancelled":true}))};
+  if saved.source_owner==owner.id && saved.state=="pending"&&saved.stage=="restart-queued" {
+   saved.state="cancelled".into();saved.restart=None;
+   update(&root,&mut saved,Some("restart-cancelled"))?;
+   return Ok(json!({"cancelled":true,"localSetupEnded":true}));
+  }
   if matches!(saved.state.as_str(),"pending"|"interrupted") {
    if saved.login_id.is_empty(){
     if saved.state=="pending" {return Err(AccountError::new("ACCOUNT_PRIMARY_PREPARING","Primary-account preparation is still running. Wait for a result before cancelling authorization."))}
@@ -128,13 +161,26 @@ pub(super) async fn request(service:&AccountService,endpoint:CdpEndpoint,owner:&
  let id=super::text(p,"connectionId")?.to_owned();
  let target={let all=tokio::time::timeout(Duration::from_secs(15),service.state.lock()).await.map_err(|_|AccountError::new("ACCOUNT_REQUEST_BUSY","Primary switch could not read the account registry. stage=target-selection; authorizationRequested=false."))?;all.get(&owner.id).and_then(|s|s.registry.connections.iter().find(|c|c.id==id&&c.api.is_none())).and_then(|c|c.email.clone()).ok_or_else(||AccountError::new("ACCOUNT_CONNECTION","The selected authorized account is unavailable. stage=target-selection; authorizationRequested=false."))?};
  let mut saved=Pending::new(owner,target);
+ saved.renderer_port=Some(endpoint.port());
  {let _lock=STATE_IO.lock().unwrap_or_else(std::sync::PoisonError::into_inner);if read(&root)?.is_some_and(|v|v.state=="pending"){return Err(AccountError::new("ACCOUNT_PRIMARY_PENDING","A primary-account operation is already pending. No authorization was replayed."))}write(&root,&saved)?;event(&saved,"started");}
  let _starting_fence=StartingFence{root:root.clone(),operation_id:saved.operation_id.clone()};
  let outcome:Result<Value>=async {
  // A verified idle native route lock also prevents a concurrent account prepare.
  require_plugin_idle(service).await?;
- let transport=super::startup::primary_capability(endpoint).await?;
- official(endpoint,json!({"mode":"check"})).await?;
+ let transport=match super::startup::primary_capability(endpoint).await {
+  Ok(transport)=>Some(transport),
+  Err(error) if error.code=="ACCOUNT_PRIMARY_CAPABILITY" => {
+    restart::require_native_package()?;
+    None
+  },
+  Err(error)=>return Err(error),
+ };
+ let native_check=official(endpoint,json!({"mode":"check"})).await?;
+ let route=if transport.is_some(){"broker"}else if native_check["nativeReconnect"]==true{"native-reconnect"}else{"restart-queue"};
+ crate::runtime_log::record("accounts","account.primary.route","selected",json!({
+  "operationId":saved.operation_id,"rendererPort":endpoint.port(),"route":route,
+  "checkedThreads":native_check["checkedThreads"],"nativeReconnect":native_check["nativeReconnect"]
+ }));
  update(&root,&mut saved,Some("route-restore"))?;
  let _route_lock=super::native_route::restore(service,endpoint,owner).await?;
  if !current()||host::observe(endpoint).await?.id!=owner.id{return Err(AccountError::new("ACCOUNT_OWNER_CHANGED","The primary identity changed before authorization started."))}
@@ -149,7 +195,7 @@ pub(super) async fn request(service:&AccountService,endpoint:CdpEndpoint,owner:&
  let backup_id=super::nonce();let backup_home=root.join(&backup_id);
  update(&root,&mut saved,Some("primary-backup"))?;
  credentials::snapshot_managed(&credentials::official_home()?,&backup_home)?;
- let stage=transport["backendSource"].as_str().map(Path::new).and_then(crate::discovery::reuse_app_server_stage);
+ let stage=transport.as_ref().and_then(|v|v["backendSource"].as_str()).map(Path::new).and_then(crate::discovery::reuse_app_server_stage);
  let backup_result=match stage {
   Some(launch)=>Worker::spawn_prepared(&backup_home,launch).await,
   None=>Worker::spawn(&backup_home).await,
@@ -159,7 +205,7 @@ pub(super) async fn request(service:&AccountService,endpoint:CdpEndpoint,owner:&
  update(&root,&mut saved,Some("backup-verify"))?;
  let verified=credentials::managed(&backup,&owner.label).await;backup.stop_checked().await?;
  if verified.is_err(){let _=credentials::delete(&backup_home);return Err(AccountError::new("ACCOUNT_PRIMARY_BACKUP","The former primary authorization could not be verified. The current login was not changed."))}
- let former=Connection{id:backup_id,label:owner.label.clone(),email:Some(owner.label.clone()),plan:owner.plan.clone(),api:None};
+ let former=Connection{id:backup_id.clone(),label:owner.label.clone(),email:Some(owner.label.clone()),plan:owner.plan.clone(),api:None};
  let remembered={let all=service.state.lock().await;let state=all.get(&owner.id).filter(|s|s.generation==generation&&s.registry.connections.iter().any(|c|c.id==id&&c.email==selected.email)).ok_or_else(||AccountError::new("ACCOUNT_PRIMARY_STALE","The primary-account target changed during verification. No authorization was requested."))?;let mut values=state.registry.connections.clone();values.push(former);values};
  retention::remember(&root,&remembered)?;
  saved.former_primary_preserved=true;
@@ -173,6 +219,35 @@ pub(super) async fn request(service:&AccountService,endpoint:CdpEndpoint,owner:&
  let source=retention::home(&root,&id)?;
  let worker={let mut all=service.state.lock().await;all.get_mut(&owner.id).and_then(|state|state.workers.remove(&id))};
  if let Some(worker)=worker{worker.stop_checked().await?;}
+ let Some(transport)=transport else {
+   if native_check["nativeReconnect"]==true {
+    saved.stage="native-profile-prepare".into();
+    restart::prepare_reconnect(&root,&mut saved,&source,&backup_home,current).await?;
+    // The official desktop can rebuild its renderer during account change.
+    // Its next native account observation reconciles this same operation.
+    let receipt=official_value(endpoint,json!({"mode":"reconnect","email":saved.target_email})).await;
+    if let Ok(value)=&receipt {
+     if value["completed"]==true {
+      saved.state="completed".into();update(&root,&mut saved,Some("identity-confirm"))?;
+      return Ok(json!({"completed":true,"pending":false,"targetEmail":selected.email,"authorizationRequired":false}));
+     }
+     if value["completed"]==false {saved.stage="identity-confirm".into();
+      return Err(AccountError::new("ACCOUNT_PRIMARY_IDENTITY_MISMATCH","The restarted native connection did not confirm the selected account."));
+     }
+    }
+    crate::runtime_log::record("accounts","account.primary.reconnect","receipt-unconfirmed",json!({
+     "operationId":saved.operation_id,"rendererPort":endpoint.port(),
+     "hostStage":receipt.as_ref().ok().and_then(|v|v["failure"]["stage"].as_str()).filter(|v|matches!(*v,"primary-manager"|"manager-ready"|"native-reconnect"|"reconnect-manager-ready"|"identity-confirm")),
+     "errorCode":receipt.as_ref().err().map(|e|e.code.as_str()).or_else(||receipt.as_ref().ok().and_then(|v|v["failure"]["code"].as_str()).filter(|v|v.starts_with("ACCOUNT_")&&v.bytes().all(|b|b.is_ascii_uppercase()||b==b'_'))),
+     "rpcCode":receipt.as_ref().ok().and_then(|v|v["failure"]["rpcCode"].as_i64())
+    }));
+    saved.state="interrupted".into();saved.error_code=Some("ACCOUNT_PRIMARY_OUTCOME_UNKNOWN".into());update(&root,&mut saved,None)?;
+    return Ok(json!({"completed":false,"pending":true,"authorizationRequired":false}));
+   }
+   saved.stage="restart-profile-prepare".into();
+   restart::queue(&root,&mut saved,&id,&source,&backup_id,&backup_home,current).await?;
+  return Ok(json!({"completed":false,"pending":true,"restartRequired":true,"authorizationRequired":false}));
+ };
  saved.authorization_requested=true;update(&root,&mut saved,Some("internal-switch"))?;
  let receipt=super::startup::primary_switch(&transport,&source,&backup_home,&saved.target_email,&saved.operation_id,runtime_lease.as_ref()).await?;
  if receipt["restored"]==true {saved.authorization_requested=receipt["loginDispatched"]==true;saved.state="failed".into();return Err(AccountError::new("ACCOUNT_PRIMARY_RESTORED","Internal switching failed before a confirmed identity change. The original managed authorization was restored; no login was replayed."))}

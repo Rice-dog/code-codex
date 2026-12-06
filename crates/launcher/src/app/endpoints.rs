@@ -24,7 +24,7 @@ impl cdp_client::EndpointVerifier for ProcessEndpointVerifier {
             ListenerIdentity::AttachedProcess(process) => {
                 let process = process.clone();
                 let port = endpoint.port();
-                tokio::task::spawn_blocking(move || process.verify_listener(port))
+                tokio::task::spawn_blocking(move || process.verify_live_listener(port).map(drop))
             }
             ListenerIdentity::LaunchedProcess {
                 pid,

@@ -78,6 +78,9 @@ export class StartupSettingsController {
     const layer=document.createElement('div');
     layer.className='startupTransition-background-live';
     layer.style.cssText='position:absolute;inset:0;overflow:hidden;background:#080b0e';
+    const waitForLunarOpening = backgroundId === 'lunar-earthrise';
+    // Keep the scene measurable while its fixed-position opening prepares.
+    if (waitForLunarOpening) layer.style.visibility = 'hidden';
     this.host.required<HTMLElement>('.legacy-startup-workspace .startupTransition-preview-stage').append(layer);
     let active=true;
     let renderer: ReturnType<typeof mountStartupBackground>|undefined;
@@ -107,7 +110,9 @@ export class StartupSettingsController {
         this.startupBackgroundPreviewId=backgroundId;
         runtimeEvent('startup-animation','background preview','preparing',{ backgroundId });
         void Promise.resolve(renderer.ready).then(() => {
-          if(active&&this.startupBackgroundPreview===preview) runtimeEvent('startup-animation','background preview','started',{ backgroundId });
+          if (!active || this.startupBackgroundPreview !== preview) return;
+          if (waitForLunarOpening) layer.style.visibility = '';
+          runtimeEvent('startup-animation','background preview','started',{ backgroundId });
         },fail);
       } catch(error) {
         recordCaughtRuntimeError("#ensureStartupBackgroundPreview",error);

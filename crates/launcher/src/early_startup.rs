@@ -29,6 +29,26 @@ pub(crate) fn presentation_check(port: u16) -> (&'static str, &'static str) {
     classify_presentation(observed.filter(|(observed_port, _, _)| *observed_port == port))
 }
 
+pub(crate) fn presentation_for_process(port:u16,process:Option<&process_guard::AttachedProcess>) -> (&'static str,&'static str) {
+    if let Some(process)=process {
+        if let Ok(dir)=crate::host_updates::directory() {
+            if let Ok(receipt)=crate::host_updates::read_json(&dir.join("startup-presentation.json")) {
+                if receipt["pid"]==process.pid()&&receipt["createdMs"]==process.created_ms(){
+                    let code=receipt["hold"].as_u64().unwrap_or(0).min(2) as u8;
+                    let reason=match receipt["reason"].as_str(){
+                        Some("composited-animation-frame")=>"composited-animation-frame",
+                        Some("deadline")=>"deadline",
+                        Some("compositor-unavailable")=>"compositor-unavailable",
+                        _=>"worker-ended",
+                    };
+                    return classify_presentation(Some((port,code,reason)));
+                }
+            }
+        }
+    }
+    presentation_check(port)
+}
+
 fn classify_presentation(observed: Option<(u16, u8, &'static str)>) -> (&'static str, &'static str) {
     match observed {
         Some((_, 1, "composited-animation-frame")) =>
@@ -54,12 +74,22 @@ pub(crate) fn presentation_contract_ok() -> bool {
 fn release_presentation(gate:&mut PresentationGate, port:u16, reason:&'static str) {
     let Some(held)=gate.take() else { return; };
     #[cfg(windows)]
-    let code=held.held();
+    let (code,pid)=(held.held(),held.pid());
     #[cfg(not(windows))]
     let code=0;
     drop(held);
     *PRESENTATION.lock().unwrap_or_else(std::sync::PoisonError::into_inner)=Some((port,code,reason));
     event("native first window","released",json!({"stage":reason,"heldBeforeVisible":code==1,"heldAfterVisible":code==2}));
+    #[cfg(windows)]
+    tokio::task::spawn_blocking(move||{
+        let identity=crate::process_diagnostics::native_process(pid);
+        if let Some(created)=identity["creationUnixMs"].as_u64(){
+            if let Ok(dir)=crate::host_updates::directory(){
+                let _=crate::host_updates::atomic(&dir.join("startup-presentation.json"),
+                    &json!({"pid":pid,"createdMs":created,"hold":code,"reason":reason}));
+            }
+        }
+    });
 }
 
 pub(super) const SOURCE: &str = include_str!("../../../packages/explorer-ui/dist/startup-early.js");

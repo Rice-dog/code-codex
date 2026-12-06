@@ -85,6 +85,7 @@ pub(super) struct UpdateInstallResult {
     pub(super) latest_version: String,
     pub(super) launched: bool,
     pub(super) window_ready: bool,
+    pub(super) tracking: bool,
 }
 
 impl UpdateChecker {
@@ -457,11 +458,52 @@ pub(super) use crate::update_contract::{validate_release_url, select_update_asse
 #[cfg(windows)]
 pub(super) fn launch_downloaded_update(
     update: DownloadedUpdate,
+    progress: UpdateProgress,
 ) -> Result<UpdateInstallResult, BridgeError> {
     if UPDATE_INSTALLER_ACTIVE.swap(true, Ordering::AcqRel) {
         return Err(update_busy_error());
     }
-    let ready_path = update.directory.path().join("window-ready");
+    use notify::Watcher as _;
+    let directory = update.directory.path();
+    let ready_path = directory.join("window-ready");
+    let installed_path = directory.join("files-installed");
+    let activation_path = directory.join("activation-result");
+    let reported = std::sync::Arc::new(std::sync::Mutex::new(false));
+    let mut observer = notify::recommended_watcher({
+        let installed = installed_path.clone();
+        let activation = activation_path.clone();
+        let progress = progress.clone();
+        let reported = reported.clone();
+        move |event: notify::Result<notify::Event>| {
+            let Ok(event) = event else { return };
+            if event.paths.contains(&activation) {
+                let Ok(result) = std::fs::read_to_string(&activation) else { return };
+                let phase = match result.as_str() {
+                    "ready" => "activation ready",
+                    "unconfirmed" => "activation unconfirmed",
+                    _ => return,
+                };
+                if let Ok(mut reported) = reported.lock() {
+                    if !*reported {
+                        *reported = true;
+                        progress.publish(phase, json!({}));
+                    }
+                }
+            } else if event.paths.contains(&installed) && installed.is_file() {
+                if let Ok(reported) = reported.lock() {
+                    if !*reported {
+                        progress.publish("files installed", json!({}));
+                    }
+                }
+            }
+        }
+    }).ok();
+    let tracking = observer.as_mut().is_some_and(|watcher| {
+        watcher.watch(directory, notify::RecursiveMode::NonRecursive).is_ok()
+    });
+    if !tracking {
+        observer = None;
+    }
     let mut operation = crate::runtime_log::Operation::start(
         "update",
         "installer window handoff",
@@ -469,6 +511,7 @@ pub(super) fn launch_downloaded_update(
     );
     let mut child = Command::new(&update.installer_path)
         .env("CLE_UPDATE_WINDOW_READY", &ready_path)
+        .env("CLE_UPDATE_TRACK_INSTALL", if tracking { "1" } else { "0" })
         .spawn()
         .map_err(|error| {
             UPDATE_INSTALLER_ACTIVE.store(false, Ordering::Release);
@@ -485,7 +528,18 @@ pub(super) fn launch_downloaded_update(
     let retained_directory = update.directory.keep();
     let installer_path = update.installer_path;
     thread::spawn(move || {
-        let _ = child.wait();
+        let exit_status = child.wait();
+        drop(observer);
+        if tracking && let Ok(reported) = reported.lock() && !*reported {
+            let phase = if installed_path.is_file() || exit_status.is_ok_and(|status| status.success()) {
+                "activation unconfirmed"
+            } else {
+                "installation failed"
+            };
+            progress.publish(phase, json!({}));
+        }
+        let _ = std::fs::remove_file(installed_path);
+        let _ = std::fs::remove_file(activation_path);
         UPDATE_INSTALLER_ACTIVE.store(false, Ordering::Release);
         let _ = std::fs::remove_file(installer_path);
         let _ = std::fs::remove_file(ready_path);
@@ -498,6 +552,7 @@ pub(super) fn launch_downloaded_update(
         latest_version: update.latest_version,
         launched: true,
         window_ready,
+        tracking,
     })
 }
 
@@ -545,6 +600,7 @@ pub(super) fn await_installer_window(
 #[cfg(not(windows))]
 pub(super) fn launch_downloaded_update(
     _update: DownloadedUpdate,
+    _progress: UpdateProgress,
 ) -> Result<UpdateInstallResult, BridgeError> {
     Err(BridgeError::new(
         "UPDATE_INSTALL_UNSUPPORTED",

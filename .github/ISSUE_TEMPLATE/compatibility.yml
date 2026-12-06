@@ -32,4 +32,4 @@ body:
     id: diagnostics
     attributes:
       label: Redacted diagnostics
-      description: Paste only the version/error-code output from `code-codex diagnose`.
+      placeholder: 请将反馈面板中复制的脱敏运行日志粘贴到这里。 / Paste the redacted runtime log you copied from the feedback panel.

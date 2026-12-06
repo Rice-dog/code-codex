@@ -1,4 +1,5 @@
 import { backgroundPreviewSurfaceStyles } from './background-surfaces';
+import { NATIVE_PREVIEW_TAB_HEIGHT } from '../../host/native-preview-titlebar';
 // Domain extracted from the original explorer composition; behavior and storage contracts retained.
 
 
@@ -174,8 +175,8 @@ export const mainPreviewStyles = String.raw`
 
   .tab-strip::-webkit-scrollbar { display: none; }
 
-  :host([data-clipped-layout="true"]) .surface {
-    --cle-preview-header-height: 42px;
+  :host(:is([data-clipped-layout="true"], [data-native-header-separated])) .surface {
+    --cle-preview-header-height: ${NATIVE_PREVIEW_TAB_HEIGHT}px;
     grid-template-rows: var(--cle-preview-header-height) minmax(0, 1fr);
   }
 
@@ -184,6 +185,16 @@ export const mainPreviewStyles = String.raw`
     align-self: start;
     width: calc(100% - 124px);
     background: var(--cle-main-bg);
+  }
+
+  :host([data-native-header-separated]) .surface {
+    padding-top: var(--cle-native-preview-inset, 0px);
+  }
+
+  :host([data-native-header-separated]) .tab-strip {
+    width: 100%;
+    height: var(--cle-preview-header-height);
+    align-self: start;
   }
 
   .tab-slot {

@@ -21,6 +21,26 @@ function Publish-CodeCodexProgress([int]$Percent, [string]$Stage, [string]$Detai
     catch {} # A display failure must not interrupt installation.
 }
 
+function Publish-CodeCodexUpdateMarker([string]$Name, [string]$Value) {
+    if ($env:CLE_UPDATE_TRACK_INSTALL -ne '1' -or !$env:CLE_UPDATE_WINDOW_READY) { return }
+    try {
+        $directory = [IO.Path]::GetDirectoryName($env:CLE_UPDATE_WINDOW_READY)
+        if ([IO.Path]::GetFileName($env:CLE_UPDATE_WINDOW_READY) -ne 'window-ready' -or ![IO.Path]::IsPathRooted($directory)) { return }
+        $staged = Join-Path $directory ($Name + '.tmp')
+        [IO.File]::WriteAllText($staged, $Value, [Text.UTF8Encoding]::new($false))
+        [IO.File]::Move($staged, (Join-Path $directory $Name))
+    } catch { Trace-Install 'Update status receipt' 'write failed' }
+}
+
+function Publish-CodeCodexAutomaticSetupCompletion {
+    if (!$env:CLE_UPDATE_WINDOW_READY -or !$env:CLE_PROGRESS_STATE_PATH) { return }
+    try {
+        $message = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('Code-Codex was installed successfully.'))
+        $command = "{0}|finish|100|{1}" -f [DateTime]::UtcNow.Ticks, $message
+        [IO.File]::WriteAllText($env:CLE_PROGRESS_STATE_PATH, $command, [Text.UTF8Encoding]::new($false))
+    } catch { Trace-Install 'Setup completion page' 'write failed' }
+}
+
 function Invoke-InstallFileOperation([string]$Operation, [string]$Target, [scriptblock]$Action) {
     $script:InstallOperation = $Operation
     $script:InstallTarget = $Target

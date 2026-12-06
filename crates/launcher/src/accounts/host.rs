@@ -94,15 +94,26 @@ pub async fn verify_profile(endpoint:CdpEndpoint)->Result<()> {
  crate::runtime_log::record("accounts","account.compatibility","confirmed",json!({"stage":"capability-probe","observedVersion":manifest["version"],"policy":"capabilities","versionRestricted":false,"accountStateLoaded":false,"taskSent":false}));
  Ok(())
 }
+pub(crate) fn discover_installation() -> Result<crate::discovery::CodexInstallation> {
+ crate::discovery::discover_codex(None,None,crate::discovery::ChannelPreference::Stable)
+  .map_err(|_|AccountError::new("ACCOUNT_HOST","The official Codex host could not be located."))
+}
+
 pub(crate) fn discover_modules()->Result<Value>{
- let install=crate::discovery::discover_codex(None,None,crate::discovery::ChannelPreference::Stable).map_err(|_|AccountError::new("ACCOUNT_HOST","The official Codex host could not be located."))?;
- let mut file=std::fs::File::open(install.executable.parent().ok_or_else(||AccountError::protocol("Invalid host installation."))?.join("resources/app.asar")).map_err(|_|AccountError::protocol("The host bundle cannot be inspected."))?;
- let mut bytes=[0u8;16];file.read_exact(&mut bytes).map_err(|_|AccountError::protocol("Invalid host bundle header."))?;
- let header_size=u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as u64;
- let json_size=u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
- if json_size>16*1024*1024{return Err(AccountError::protocol("Host bundle metadata exceeds its bound."));}
- let mut header=vec![0u8;json_size];file.read_exact(&mut header).map_err(|_|AccountError::protocol("Host bundle metadata is incomplete."))?;
- let header:Value=serde_json::from_slice(&header).map_err(|_|AccountError::protocol("Host bundle metadata is invalid."))?;
+ renderer_modules(&discover_installation()?)
+}
+
+pub(crate) fn renderer_modules(install: &crate::discovery::CodexInstallation)->Result<Value>{
+ let path=crate::bootstrap::webview_archive(&install.executable).map_err(|_|AccountError::new("ACCOUNT_HOST_UNSUPPORTED","The official renderer archive is unavailable. stage=renderer-archive; accountStateLoaded=false; no task was sent."))?;
+ let unsupported=|stage|AccountError::new("ACCOUNT_HOST_UNSUPPORTED",format!("Official runtime inventory failed. stage={stage}; accountStateLoaded=false; no task was sent."));
+ let (mut file,header,header_size,file_size)=crate::bootstrap::renderer_archive(&path).map_err(unsupported)?;
+ renderer_modules_from_archive(&install.version,path.file_name().and_then(|n|n.to_str()).unwrap_or_default(),&mut file,&header,header_size,file_size,|_|None)
+}
+pub(crate) fn renderer_modules_from_archive(
+ version:&str,archive:&str,file:&mut std::fs::File,header:&Value,header_size:u64,file_size:u64,
+ fingerprint:impl Fn(&str)->Option<String>,
+)->Result<Value>{
+ let unsupported=|stage|AccountError::new("ACCOUNT_HOST_UNSUPPORTED",format!("Official runtime inventory failed. stage={stage}; accountStateLoaded=false; no task was sent."));
  let entries=header["files"]["webview"]["files"]["assets"]["files"].as_object().ok_or_else(||AccountError::protocol("Official host assets are unavailable."))?;
  let appearance:Vec<_>=entries.keys().filter(|n|n.starts_with("run-app-action-in-primary-window-")&&n.ends_with(".js")&&n.bytes().all(|b|b.is_ascii_alphanumeric()||b"-_.".contains(&b))).take(5).map(|n|format!("./assets/{n}")).collect();
  let actions:Vec<_>=entries.keys().filter(|n|n.starts_with("register-app-actions-")&&n.ends_with(".js")&&n.bytes().all(|b|b.is_ascii_alphanumeric()||b"-_.".contains(&b))).take(5).map(|n|format!("./assets/{n}")).collect();
@@ -114,11 +125,19 @@ pub(crate) fn discover_modules()->Result<Value>{
   let offset=entry["offset"].as_str().and_then(|v|v.parse::<u64>().ok()).ok_or_else(||AccountError::protocol("Invalid official module offset."))?;
   let size=entry["size"].as_u64().filter(|n|*n<=40*1024*1024).ok_or_else(||AccountError::protocol("Invalid official module length."))?;
   let position=8u64.checked_add(header_size).and_then(|n|n.checked_add(offset)).ok_or_else(||AccountError::protocol("Official module offset overflow."))?;
-  file.seek(SeekFrom::Start(position)).map_err(|_|AccountError::protocol("Invalid official module offset."))?;
-  let mut data=vec![0u8;size as usize];file.read_exact(&mut data).map_err(|_|AccountError::protocol("Incomplete official module."))?;
-  fingerprints.insert(name.clone(),json!(format!("{:x}",Sha256::digest(&data))));role.push(format!("./assets/{name}"));
+  if position.checked_add(size).is_none_or(|end|end>file_size)||entry["unpacked"]==true||!entry["link"].is_null(){return Err(AccountError::protocol("Invalid official module bounds."));}
+  let digest=if let Some(digest)=fingerprint(name){digest}else{
+   file.seek(SeekFrom::Start(position)).map_err(|_|AccountError::protocol("Invalid official module offset."))?;
+   let mut data=vec![0u8;size as usize];file.read_exact(&mut data).map_err(|_|AccountError::protocol("Incomplete official module."))?;
+   format!("{:x}",Sha256::digest(&data))
+  };
+  fingerprints.insert(name.clone(),json!(digest));role.push(format!("./assets/{name}"));
  }
- Ok(json!({"version":install.version,"initial":initial,"shared":shared,"appearance":appearance,"actions":actions,"fingerprints":fingerprints,"runtimes":crate::bootstrap::read_numbered_host_runtimes(&install.executable.parent().unwrap().join("resources/app.asar")).map_err(|stage|AccountError::new("ACCOUNT_HOST_UNSUPPORTED",format!("Official runtime inventory failed. stage={stage}; accountStateLoaded=false; no task was sent.")))?}))
+ let runtimes=crate::bootstrap::read_numbered_runtime_entries(file,header,header_size,file_size).map_err(unsupported)?;
+ if runtimes.is_empty() && (initial.is_empty() || shared.is_empty()) {
+  return Err(AccountError::new("ACCOUNT_HOST_UNSUPPORTED","No supported official account renderer entry was found. stage=module-inventory; accountStateLoaded=false; no task was sent."));
+ }
+ Ok(json!({"version":version,"archive":archive,"initial":initial,"shared":shared,"appearance":appearance,"actions":actions,"fingerprints":fingerprints,"runtimes":runtimes}))
 }
 
 pub async fn observe(endpoint: CdpEndpoint) -> Result<Owner> {

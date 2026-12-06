@@ -18,7 +18,9 @@ export function inspectNavigationDestination(doc:Document,id:string):ProbeResult
   if(rails.length!==1)return manual('A unique visible native navigation rail is required.');
   const selector=id==='explore'?'button[data-slot="popover-trigger"][aria-haspopup="dialog"]':
     `:is(button,a)[data-sidebar-destination="builtin:${id}"]`;
-  const entries=[...rails[0]!.querySelectorAll(selector)].filter(visible);
+  const visibleEntries=[...rails[0]!.querySelectorAll(selector)].filter(visible);
+  const namedExplore=id==='explore'?visibleEntries.filter(entry=>/^(explore|探索)$/i.test((entry.getAttribute('aria-label')||entry.textContent||'').trim())):[];
+  const entries=namedExplore.length?namedExplore:visibleEntries;
   if(!entries.length)return manual(`Native navigation destination ${id} is not available for this host or account.`);
   const accessible=entries.length===1&&!!(entries[0]!.getAttribute('aria-label')?.trim()||entries[0]!.textContent?.trim());
   return {status:accessible?'passed':'issue',detail:`Native navigation destination ${id}: ${entries.length} visible entries. Navigation was not triggered.`};
@@ -64,7 +66,7 @@ export function inspectSecondaryPaintCoverage(doc: Document): ProbeResult {
 
 const toolbarButtons={
   share:'button:is([aria-label="Share"],[aria-label="分享"],[data-testid="share-button"])',
-  summary:'button[aria-pressed]:is([aria-label="Toggle pinned summary"],[aria-label="切换固定摘要"])',
+  summary:'button[aria-pressed]:is([aria-label="Summary"],[aria-label="摘要"],[aria-label="Toggle pinned summary"],[aria-label="切换固定摘要"])',
   tabs:'button[data-app-shell-workspace-layout-toggle="main"]',
 } as const;
 type ToolbarAction=keyof typeof toolbarButtons;

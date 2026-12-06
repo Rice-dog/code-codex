@@ -21,7 +21,13 @@ const bundle = await build({
     window.controlClicks = 0;
     footer.addEventListener('click', () => controlClicks++);
     document.querySelector('#code-codex-application-menu-trigger').addEventListener('click', () => controlClicks++);
-    window.startTour = () => openQuickTour({explorerRoot: () => footer, revealExplorer: () => document.querySelector('#tree').hidden = false});
+    const feedbackMenu = document.querySelector('#code-codex-application-menu-popup');
+    feedbackMenu.addEventListener('click', () => controlClicks++);
+    window.startTour = () => openQuickTour({
+      explorerRoot: () => footer,
+      revealExplorer: () => document.querySelector('#tree').hidden = false,
+      revealFeedback: () => { feedbackMenu.hidden = false; return () => { feedbackMenu.hidden = true; }; },
+    });
     window.stopTour = disposeQuickTour;
     window.reconcile = pending => reconcileFirstRunWelcome(pending ? __CODE_CODEX_WELCOME_ART__ : undefined, startTour);
     window.openWelcome = () => openWelcomeFromMenu(__CODE_CODEX_WELCOME_ART__, startTour);
@@ -37,7 +43,7 @@ const bundle = await build({
   define: { __CODE_CODEX_WELCOME_ART__: JSON.stringify('data:image/webp;base64,'+image) },
   bundle: true, write: false,
 });
-const html = '<!doctype html><meta charset="utf-8"><style>#tree{position:fixed;left:12px;bottom:12px}</style><body><button data-app-shell-sidebar-trigger>Sidebar</button><div data-code-codex-application-menu><button id="code-codex-application-menu-trigger">Code-Codex</button></div><aside class="app-shell-left-panel">Files</aside><main class="main-surface"></main><div id="tree"></div><script src="/fixture.js"></script>';
+const html = '<!doctype html><meta charset="utf-8"><style>#tree{position:fixed;left:12px;bottom:12px}</style><body><button data-app-shell-sidebar-trigger>Sidebar</button><div data-code-codex-application-menu><button id="code-codex-application-menu-trigger">Code-Codex</button></div><div id="code-codex-application-menu-popup" hidden><button data-code-codex-menu-item="problem-feedback">Report an issue</button></div><aside class="app-shell-left-panel">Files</aside><main class="main-surface"></main><div id="tree"></div><script src="/fixture.js"></script>';
 const server = createServer((req, res) => {
   const js = req.url === '/fixture.js';
   res.setHeader('Content-Type', js ? 'text/javascript' : 'text/html;charset=utf-8');
@@ -97,7 +103,11 @@ try {
   await evaluate(`${tour}.shadowRoot.querySelector('[data-next]').click()`);
   assert.deepEqual(await inspect(),{title:'Code-Codex 菜单',highlight:true,fit:true});
   await evaluate(`${tour}.shadowRoot.querySelector('[data-next]').click()`);
+  assert.deepEqual(await inspect(),{title:'问题反馈',highlight:true,fit:true});
+  assert.equal(await evaluate(`${tour}.shadowRoot.querySelector('[data-skip]').hidden`),true);
+  await evaluate(`${tour}.shadowRoot.querySelector('[data-next]').click()`);
   assert.equal(await evaluate(`!!${tour}`),false);
+  assert.equal(await evaluate(`document.querySelector('#code-codex-application-menu-popup').hidden`),true);
   await evaluate(`document.querySelector('#tree').hidden=true;locale('en',4);startTour();${settle}`);
   assert.deepEqual(await inspect(),{title:'Plugin Market',highlight:false,fit:true});
   await evaluate(`${tour}.shadowRoot.querySelector('[data-reveal]').click();${settle}`);
@@ -123,7 +133,7 @@ try {
   assert.deepEqual(await inspect(),{title:'Plugin Market',highlight:true,fit:true});
   await evaluate('stopTour()');
   assert.equal(await evaluate('claims'),originalClaims,'Manual welcome never claims the native first-install marker');
-  console.log('First-run welcome and quick tour: admission, both actions, localization, three real anchors, narrow layout, folded tree, Escape, Skip, Done, replay and cleanup passed.');
+  console.log('First-run welcome and quick tour: admission, both actions, localization, four real anchors, narrow layout, folded tree, Escape, Skip, Done, replay and cleanup passed.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

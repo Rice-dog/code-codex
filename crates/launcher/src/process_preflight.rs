@@ -100,16 +100,40 @@ fn capture_entries(
     Ok(entries)
 }
 
-pub(crate) fn loopback_listener_matches(
-    port: u16,
-    expected: &Path,
-) -> Result<bool, ProcessGuardError> {
-    use windows_sys::Win32::Foundation::FILETIME;
+/// Read a single snapshot of the verified official window's immediate children.
+pub(crate) fn child_images(parent: &crate::process_guard::AttachedProcess) -> Result<Vec<(u32,std::path::PathBuf)>,ProcessGuardError> {
+    use windows_sys::Win32::{Foundation::FILETIME,System::Threading::GetProcessTimes};
+    parent.running()?;
+    let entries=capture_entries(Instant::now(),Duration::from_millis(1500))?;
+    let mut images=Vec::new();
+    let mut path=vec![0u16;32768];
+    for child in entries.iter().filter(|entry|entry.th32ParentProcessID==parent.pid()) {
+        let pid=child.th32ProcessID;
+        let raw=unsafe{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|PROCESS_SYNCHRONIZE,0,pid)};
+        if raw.is_null(){continue;}
+        let handle=unsafe{OwnedHandle::from_raw_handle(raw)};
+        let mut times=[FILETIME::default();4];
+        let times=times.as_mut_ptr();
+        if unsafe{GetProcessTimes(raw,times,times.add(1),times.add(2),times.add(3))}==0{continue;}
+        let creation=unsafe{*times};
+        let ticks=((creation.dwHighDateTime as u64)<<32)|creation.dwLowDateTime as u64;
+        if ticks.checked_sub(116444736000000000).is_none_or(|stamp|stamp/10000<parent.created_ms()){continue;}
+        let mut size=path.len() as u32;
+        if unsafe { QueryFullProcessImageNameW(raw,0,path.as_mut_ptr(),&mut size) }!=0
+            && unsafe { WaitForSingleObject(handle.as_raw_handle(),0) }==WAIT_TIMEOUT {
+            use std::os::windows::ffi::OsStringExt;
+            images.push((pid,std::path::PathBuf::from(std::ffi::OsString::from_wide(&path[..size as usize]))));
+        }
+    }
+    parent.running()?;
+    Ok(images)
+}
+
+pub(crate) fn loopback_listener_pids(port: u16) -> Result<Vec<u32>, ProcessGuardError> {
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID,
         TCP_TABLE_OWNER_PID_LISTENER,
     };
-    use windows_sys::Win32::System::Threading::GetProcessTimes;
 
     fn listeners<T: Copy>(
         family: u32,
@@ -145,6 +169,17 @@ pub(crate) fn loopback_listener_matches(
     owners.sort_unstable();
     owners.dedup();
     if owners.is_empty() { return Err(failure("listeners unavailable")); }
+    Ok(owners)
+}
+
+pub(crate) fn loopback_listener_matches(
+    port: u16,
+    expected: &Path,
+) -> Result<bool, ProcessGuardError> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::GetProcessTimes;
+
+    let owners = loopback_listener_pids(port)?;
     let expected = dunce::canonicalize(expected).map_err(|_| failure("official image"))?;
     let budget = Duration::from_millis(1500);
     let started = Instant::now();

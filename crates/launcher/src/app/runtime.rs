@@ -19,7 +19,7 @@ use crate::discovery::{
 use context_resolver::{AppServerClient, AppServerCommand};
 
 use crate::process_guard::{
-    AttachedProcess, CodexProcessGuard, PortReservation, ProcessGuardError, discover_listener_port,
+    CodexProcessGuard, PortReservation, ProcessGuardError, discover_activation_target,
     is_executable_running, launched_process_state, verify_listener_executable,
     verify_listener_owner,
 };
@@ -162,7 +162,7 @@ pub(super) async fn run(args: RunArgs) -> Result<(), AppError> {
     let startup_route_requested=crate::accounts::startup::enabled();
     let startup_route_qualified=startup_route_requested&&crate::accounts::startup::qualify(&installation);
     let mut startup_route_enabled=false;
-    let mut native_startup_route=false;
+    let mut native_account_restart = false;
     let request_main_inspector = if windows_10 || startup_route_qualified {
         let image = installation.executable.clone();
         let capability =
@@ -170,8 +170,10 @@ pub(super) async fn run(args: RunArgs) -> Result<(), AppError> {
         let request = capability
             .as_ref()
             .map_or(true, |c| c.should_request_inspector());
-        native_startup_route=startup_route_qualified&&installation.source==DiscoverySource::WindowsPackageManager&&capability.as_ref().is_ok_and(|c|c.state==win10_compat::InspectCapability::NativeChromium);
-        startup_route_enabled=startup_route_qualified&&(request||native_startup_route);
+        native_account_restart = startup_route_qualified
+            && installation.source == DiscoverySource::WindowsPackageManager
+            && capability.as_ref().is_ok_and(|c| c.state == win10_compat::InspectCapability::NativeChromium);
+        startup_route_enabled = startup_route_qualified && request && !native_account_restart;
         process_diagnostics::observe(
             "Windows10 compatibility",
             "official inspector capability",
@@ -206,11 +208,27 @@ pub(super) async fn run(args: RunArgs) -> Result<(), AppError> {
     let main_inspector_endpoint = main_inspector_port.map(CdpEndpoint::loopback);
     let startup_route=if startup_route_enabled {
         let listener=PortReservation::reserve()?;let route_port=listener.port()?;
-        let mut params=crate::accounts::startup::parameters(&installation,endpoint,route_port,native_startup_route).map_err(|e|AppError::MainInspector{operation:"startup account transport configuration",details:e.message})?;
-        if native_startup_route {params["manifest"]=json!(installation.executable.parent().unwrap().parent().unwrap().join("AppxManifest.xml"));}
+        let params=crate::accounts::startup::parameters(&installation,endpoint,route_port,false).map_err(|e|AppError::MainInspector{operation:"startup account transport configuration",details:e.message})?;
         listener.release();Some(params)
     }else{None};
-    runtime_log::record("accounts","account.startup.configuration","prepared",json!({"requested":startup_route_requested,"qualified":startup_route_qualified,"enabled":startup_route.is_some(),"networkRequested":false,"officialImageModified":false}));
+    runtime_log::record("accounts","account.startup.configuration","prepared",json!({
+        "officialVersion":installation.version,"rendererPort":port,
+        "launchStrategy":if startup_route.is_some(){"managed-cli"}else{"official-cli"},
+        "requested":startup_route_requested,"qualified":startup_route_qualified,"enabled":startup_route.is_some(),
+        "nativePrimaryRestart":native_account_restart,"networkRequested":false,"officialImageModified":false
+    }));
+    if native_account_restart {
+        crate::accounts::apply_primary_restart(&installation.executable).await;
+    }
+    if installation.source == DiscoverySource::WindowsPackageManager {
+        // The native package must keep its own CLI for Computer Use. Its
+        // default thread retention otherwise makes the first route migration
+        // wait about a minute after every restart.
+        match crate::accounts::native_unload_config::reconcile(native_account_restart) {
+            Ok(outcome) => runtime_log::record("accounts", "account.native-unload-config", "observed", json!({"outcome":outcome,"nativePackage":true,"taskSent":false})),
+            Err(error) => runtime_log::record("accounts", "account.native-unload-config", "failed", json!({"errorCode":error.code,"nativePackage":true,"taskSent":false})),
+        }
+    }
     record_startup_event("launch configuration", "debugging arguments prepared");
     let launch_arguments = build_launch_arguments(port, main_inspector_port, &args.codex_args);
     if windows_10 {
@@ -245,7 +263,7 @@ pub(super) async fn run(args: RunArgs) -> Result<(), AppError> {
             port,
             main_inspector_port,
             startup_enabled,
-            if native_startup_route {startup_route.clone()}else{None},
+            None,
         )
         .await;
         let (mut child, after, worker) = match result {
@@ -304,8 +322,7 @@ pub(super) async fn run(args: RunArgs) -> Result<(), AppError> {
     tracing::info!(event = "codex_launched", channel = %installation.channel);
 
     let result = async {
-        // Native Chromium uses the wrapper for primary-account control only.
-        // The renderer continues to send through the native default provider.
+        // The legacy inspector route is separate from native package startup.
         let mut startup_route_applied=false;
         if let Some(main_inspector_endpoint) = main_inspector_endpoint {
             record_startup_event("main inspector", if startup_route.is_some(){"preparing startup account transport"}else{"waiting for Windows 10 surface patch"});
@@ -608,12 +625,12 @@ pub(super) async fn activate(args: ActivateArgs) -> Result<(), AppError> {
         return Ok(());
     }
     let executable = installation.executable.clone();
-    let port = tokio::task::spawn_blocking(move || discover_listener_port(&executable))
+    let activation_target = tokio::task::spawn_blocking(move || discover_activation_target(&executable))
         .await
         .map_err(|error| {
             ProcessGuardError::OwnershipUnknown.context("activate ownership worker", error)
         })??;
-    let Some(port) = port else {
+    let Some((port, target, proof)) = activation_target else {
         let running = is_executable_running(&installation.executable).ok();
         runtime_log::record(
             "launcher",
@@ -628,21 +645,15 @@ pub(super) async fn activate(args: ActivateArgs) -> Result<(), AppError> {
         return Ok(());
     };
     let endpoint = CdpEndpoint::loopback(port);
-    let executable = installation.executable.clone();
-    let observed_process = Arc::new(
-        tokio::task::spawn_blocking(move || AttachedProcess::for_listener(port, &executable))
-            .await
-            .map_err(|e| {
-                ProcessGuardError::OwnershipUnknown.context("activate lifetime observer", e)
-            })??,
-    );
+    let observed_process = Arc::new(target);
     runtime_log::record(
         "launcher",
         "activation lifetime",
         "attached",
-        json!({"code":"CC-SESSION-OWNER-001","pid":observed_process.pid(),"retainedHandle":true,"terminationRights":false,"idlePolicy":"recover-until-process-exit"}),
+        json!({"code":"CC-SESSION-OWNER-001","pid":observed_process.pid(),"listenerProof":proof,"retainedHandle":true,"terminationRights":false,"idlePolicy":"recover-until-process-exit"}),
     );
     record_renderer_port(port);
+    record_listener_verified();
     record_startup_event("CDP version", "waiting for discovered listener");
     wait_for_endpoint(endpoint, Duration::from_secs(5)).await?;
     record_startup_event("CDP version", "endpoint responded");
@@ -670,14 +681,7 @@ pub(super) async fn activate(args: ActivateArgs) -> Result<(), AppError> {
     )
     .await?;
     record_startup_event("runtime preparation", "UI bundle and bridge prepared");
-    let executable = installation.executable.clone();
-    tokio::task::spawn_blocking(move || verify_listener_executable(port, &executable))
-        .await
-        .map_err(|error| {
-            ProcessGuardError::OwnershipUnknown.context("activate ownership worker", error)
-        })??;
-    record_listener_verified();
-    record_startup_event("listener ownership", "verified official executable");
+    // The supervisor rechecks the retained identity before connecting to CDP.
     tracing::info!(
         event = "live_activation_started",
         port,

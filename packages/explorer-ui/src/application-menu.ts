@@ -1,23 +1,30 @@
 import { getLocale, selectLanguage, subscribeLanguage, translate, t } from './i18n';
 import { icons } from './icons';
 import {nativeMenuCheckSvg} from './components/menu-check';
+import { ApplicationDialog } from './components/application-dialog';
 import type { LoginStartupActions } from './contracts/login-startup';
 import { LoginStartupController } from './features/startup/login-startup';
 import { APPLICATION_MENU_ITEMS } from './contracts/application-menu-items';
+import { quickTourSideSpace } from './quick-tour';
+
+interface CompatibilityPreference { enabled: boolean; skipPrompt: boolean }
 
 interface ApplicationMenuActions extends LoginStartupActions {
   isExplorerVisible(): boolean;
   toggleExplorer(): void;
   openPreviewMarket(): void;
   openQuickTour(): void;
-  checkForUpdates(): void;
+  openProblemFeedback(): void;
+  checkForUpdates(): Promise<boolean>;
   openRuntimeInformation(): void;
   openInstallationFolder(): void;
-  hostUpdateStatus?(): Promise<{latest?:{type?:string;counts?:{pluginDependency?:number;needsReview?:number}};scan?:{status?:string};analysis?:{status?:string;message?:string;manualRetryRequired?:boolean};validation?:{status?:string;counts?:{issues?:number;manualGroups?:number};checkCounts?:{passed?:number;issues?:number;manual?:number};evidenceCounts?:{passed?:number;issues?:number;manual?:number}}}> ;
-  retryHostUpdates?(): Promise<{scheduled:boolean}>;
+  setHostCompatibility?(preference: CompatibilityPreference): Promise<CompatibilityPreference>;
+  hostUpdateStatus?(): Promise<{preference?:CompatibilityPreference;latest?:{type?:string;counts?:{pluginDependency?:number;needsReview?:number}};scan?:{status?:string};analysis?:{status?:string;message?:string;manualRetryRequired?:boolean};validation?:{status?:string;problemCount?:number;counts?:{issues?:number;manualGroups?:number};checkCounts?:{passed?:number;issues?:number;manual?:number};evidenceCounts?:{passed?:number;issues?:number;manual?:number}}}> ;
+  retryHostUpdates?(): Promise<{scheduled:boolean;status?:string;latest?:Awaited<ReturnType<NonNullable<ApplicationMenuActions["hostUpdateStatus"]>>>}>;
   openHostUpdates?(): Promise<{opened:boolean}>;
-  restartCodeCodex(): Promise<{ scheduled: boolean }>;
-  openUninstaller(): Promise<{ opened: boolean }>;
+  restartCodeCodex(): Promise<{ scheduled: boolean; confirmation: string }>;
+  confirmRestartCodeCodex(confirmation: string): Promise<unknown>;
+  openUninstaller(): Promise<{ opened: boolean; windowReady?: boolean }>;
 }
 
 interface MenuMount {
@@ -31,6 +38,7 @@ interface MenuState {
   mount: MenuMount;
   host: HTMLElement;
   popup: HTMLElement;
+  showFeedbackInTour(): () => void;
   dispose(): void;
 }
 
@@ -99,10 +107,14 @@ ${MENU_POPUP_SELECTOR} > :is(button, a) {
   cursor: pointer;
   transition: none;
 }
-${MENU_POPUP_SELECTOR} > :is(button, a):hover,
+${MENU_POPUP_SELECTOR} > :is(button:not(:disabled), a):hover,
 ${MENU_POPUP_SELECTOR} > :is(button, a):focus-visible {
   background: var(--color-background-primary-ghost-hover, rgba(26, 28, 31, .053));
   outline: none;
+}
+${MENU_POPUP_SELECTOR} > button[aria-busy="true"] {
+  cursor: progress;
+  color: var(--color-text-secondary, inherit);
 }
 ${MENU_POPUP_SELECTOR} > [role="separator"] {
   height: .5px;
@@ -122,9 +134,9 @@ ${MENU_POPUP_SELECTOR} > [data-code-codex-login-startup] {
   gap: 16px;
 }
 [data-code-codex-menu-check] { display:inline-flex; align-items:center; flex:none; width:17px; height:17px; margin-inline-start:auto; }
-[data-code-codex-application-menu-popup] > button[role="menuitemradio"] { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+[data-code-codex-application-menu-popup] > button:is([role="menuitemradio"],[role="menuitemcheckbox"]) { display:flex; align-items:center; justify-content:space-between; gap:16px; }
 [data-code-codex-menu-check][hidden] { display: none; }
-[role="menuitemradio"][aria-checked="false"] > [data-code-codex-menu-check] { visibility: hidden; }
+[aria-checked="false"] > [data-code-codex-menu-check] { visibility: hidden; }
 ${MENU_POPUP_SELECTOR} > button:disabled { opacity: .6; cursor: default; }
 /* A fresh read blocks writes without flashing the normal menu foreground. */
 ${MENU_POPUP_SELECTOR} > button:disabled[data-code-codex-startup-read="true"] { opacity: 1; }
@@ -226,6 +238,29 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
   updateItem.textContent = "Check for Updates…";
   const hostUpdatesItem=document.createElement('button');hostUpdatesItem.type='button';hostUpdatesItem.tabIndex=-1;hostUpdatesItem.setAttribute('role','menuitem');hostUpdatesItem.dataset.codeCodexHostUpdates='true';
   const retryUpdatesItem=document.createElement('button');retryUpdatesItem.type='button';retryUpdatesItem.tabIndex=-1;retryUpdatesItem.setAttribute('role','menuitem');retryUpdatesItem.dataset.codeCodexHostUpdatesRetry='true';
+  const compatibilityToggle = document.createElement('button');
+  compatibilityToggle.type = 'button';
+  compatibilityToggle.tabIndex = -1;
+  compatibilityToggle.setAttribute('role', 'menuitemcheckbox');
+  const compatibilityLabel = document.createElement('span');
+  const compatibilityCheck = document.createElement('span');
+  compatibilityCheck.dataset.codeCodexMenuCheck = 'true';
+  compatibilityCheck.setAttribute('aria-hidden', 'true');
+  compatibilityCheck.innerHTML = nativeMenuCheckSvg;
+  compatibilityToggle.append(compatibilityLabel, compatibilityCheck);
+  const compatibilityDialog = new ApplicationDialog();
+  let preference: CompatibilityPreference | undefined;
+  let changingCompatibility = false;
+  let retryingCompatibility = false;
+  let openingHostReport = false;
+  const renderCompatibility = () => {
+    const enabled = preference?.enabled === true;
+    compatibilityLabel.textContent = t('menu.hostUpdatesEnable');
+    compatibilityToggle.setAttribute('aria-checked', String(enabled));
+    compatibilityToggle.disabled = changingCompatibility || !preference;
+    hostUpdatesItem.disabled = !enabled || openingHostReport;
+    retryUpdatesItem.disabled = !enabled || retryingCompatibility;
+  };
   const installationItem = document.createElement("button");
   installationItem.type = "button";
   installationItem.setAttribute("role", "menuitem");
@@ -280,7 +315,7 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
   languagePopup.style.width = '160px';
   const compatibility = createSubmenu('compatibility');
   compatibility.item.dataset.codeCodexCompatibilityTrigger = 'true';
-  compatibility.panel.append(hostUpdatesItem, retryUpdatesItem);
+  compatibility.panel.append(compatibilityToggle, hostUpdatesItem, retryUpdatesItem);
   const languageOptions=([['zh-CN','中文（简体）'],['en','English']] as const).map(([locale,label])=>{
     const button=document.createElement('button');button.type='button';button.tabIndex=-1;
     button.setAttribute('role','menuitemradio');button.dataset.locale=locale;
@@ -313,27 +348,43 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
   quickTourItem.tabIndex = -1;
   quickTourItem.setAttribute('role', 'menuitem');
   quickTourItem.dataset.codeCodexQuickTourAction = 'true';
-  popup.append(treeItem, marketItem, quickTourItem, runtimeItem, installationItem, compatibility.item, language.item, separator, updateItem, repositoryItem, uninstallSeparator, loginStartupItem, restartItem, uninstallItem);
+  const feedbackItem = document.createElement('button');
+  feedbackItem.type = 'button';
+  feedbackItem.tabIndex = -1;
+  feedbackItem.setAttribute('role', 'menuitem');
+  popup.append(treeItem, marketItem, quickTourItem, feedbackItem, runtimeItem, installationItem, compatibility.item, language.item, separator, updateItem, repositoryItem, uninstallSeparator, loginStartupItem, restartItem, uninstallItem);
 
   // Keep this sibling separate from Codex's React-owned Radix menubar. It
   // shares the visual row without joining Radix's private keyboard collection.
   mount.topBar.insertBefore(host, mount.menubar.nextSibling);
   document.body.append(popup, languagePopup, compatibility.panel);
 
-  const items: HTMLElement[] = [treeItem, marketItem, quickTourItem, runtimeItem, installationItem, compatibility.item, language.item, updateItem, repositoryItem, loginStartupItem, restartItem, uninstallItem];
+  const items: HTMLElement[] = [treeItem, marketItem, quickTourItem, feedbackItem, runtimeItem, installationItem, compatibility.item, language.item, updateItem, repositoryItem, loginStartupItem, restartItem, uninstallItem];
   for (const [name, group] of [
     ['main', items],
-    ['compatibility', [hostUpdatesItem, retryUpdatesItem]],
+    ['compatibility', [compatibilityToggle, hostUpdatesItem, retryUpdatesItem]],
     ['language', languageOptions],
   ] as const) {
     group.forEach((item, index) => { item.dataset.codeCodexMenuItem = APPLICATION_MENU_ITEMS[name][index]!; });
   }
   const submenus = [
     { ...language, options: languageOptions, key: 'menu.language' },
-    { ...compatibility, options: [hostUpdatesItem, retryUpdatesItem], key: 'menu.hostCompatibility' },
+    { ...compatibility, options: [compatibilityToggle, hostUpdatesItem, retryUpdatesItem], key: 'menu.hostCompatibility' },
   ] as const;
   type Submenu = typeof submenus[number];
   let activeSubmenu: Submenu | undefined;
+  let restartPhase: 'preparing' | 'scheduled' | undefined;
+  let checkingUpdate = false;
+  let openingUninstaller = false;
+  const renderActionProgress = () => {
+    restartItem.textContent = t(restartPhase === 'preparing' ? 'menu.restartPreparing' : restartPhase === 'scheduled' ? 'menu.restarting' : 'menu.restart');
+    updateItem.textContent = t(checkingUpdate ? 'menu.updateChecking' : 'menu.updates');
+    uninstallItem.textContent = t(openingUninstaller ? 'menu.uninstallOpening' : 'menu.uninstall');
+    for (const [item, busy] of [[restartItem, !!restartPhase], [updateItem, checkingUpdate], [uninstallItem, openingUninstaller]] as const) {
+      item.setAttribute('aria-busy', String(busy));
+      item.setAttribute('aria-disabled', String(busy));
+    }
+  };
   let hostStatus: Awaited<ReturnType<NonNullable<ApplicationMenuActions['hostUpdateStatus']>>> | undefined;
   const renderHostReport = () => {
     const counts = hostStatus?.latest?.counts;
@@ -342,7 +393,7 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
     const validation = hostStatus?.validation;
     let suffix = hasChanges ? String(priority) : '';
     if (validation && ['passed', 'manual_required', 'issues_found'].includes(validation.status ?? '')) {
-      const issues = Math.max(validation.counts?.issues ?? 0, (validation.checkCounts?.issues ?? 0)+(validation.evidenceCounts?.issues ?? 0));
+      const issues = validation.problemCount ?? (validation.checkCounts?.issues ?? 0)+(validation.evidenceCounts?.issues ?? 0);
       const manual = validation.counts?.manualGroups ?? 0;
       suffix = issues || manual ? t('menu.hostValidationSummary', { issues, manual }) : t('menu.hostValidationPassed');
     }
@@ -350,9 +401,12 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
   };
   const updateText=()=>{
     loginStartup.render();
+    renderCompatibility();
     treeItem.textContent=t(actions.isExplorerVisible()?'menu.hideTree':'menu.showTree');
     quickTourItem.textContent = t('welcome.quickTour');
-    for(const [item,key] of [[marketItem,'menu.market'],[runtimeItem,'menu.runtime'],[retryUpdatesItem,'menu.hostUpdatesRetry'],[installationItem,'menu.installation'],[restartItem,'menu.restart'],[updateItem,'menu.updates'],[repositoryItem,'menu.repository'],[uninstallItem,'menu.uninstall']] as const)item.textContent=t(key);
+    feedbackItem.textContent = t('menu.problemFeedback');
+    for(const [item,key] of [[marketItem,'menu.market'],[runtimeItem,'menu.runtime'],[retryUpdatesItem,'menu.hostUpdatesRetry'],[installationItem,'menu.installation'],[repositoryItem,'menu.repository']] as const)item.textContent=t(key);
+    renderActionProgress();
     for (const { label, panel, key } of submenus) {
       label.textContent = t(key);
       panel.setAttribute('aria-label', t(key));
@@ -397,8 +451,18 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
     if (popup.hidden) return;
     const rect = trigger.getBoundingClientRect();
     const left = Math.max(8, Math.min(Math.round(rect.left), window.innerWidth - popup.offsetWidth - 8));
+    // With no room for a card alongside, leave room below the preview.
+    if (popup.inert) {
+      const sideRoom = Math.max(left, window.innerWidth - left - popup.offsetWidth);
+      popup.style.maxHeight = sideRoom < quickTourSideSpace ? '45vh' : '';
+    }
     popup.style.left = `${left}px`;
     popup.style.top = `${Math.max(8, Math.min(Math.round(rect.bottom), window.innerHeight - popup.offsetHeight - 8))}px`;
+    if (popup.inert) {
+      const rowEnd = feedbackItem.offsetTop + feedbackItem.offsetHeight + 4;
+      popup.scrollTop = Math.max(0, rowEnd - popup.clientHeight);
+      return;
+    }
     positionSubmenus();
   };
   let hostStatusEpoch=0;
@@ -406,12 +470,18 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
     hostStatusEpoch++;
     closeSub();
     if (popup.hidden) return;
+    if (popup.inert) {
+      popup.inert = false;
+      popup.style.maxHeight = '';
+      popup.scrollTop = 0;
+    }
     popup.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
     trigger.dataset.state = 'closed';
     if (returnFocus && trigger.isConnected) trigger.focus();
   };
   const open = (focusFirst = false) => {
+    if (popup.inert) close();
     const statusEpoch=++hostStatusEpoch;
     dismissNativeMenu();
     void loginStartup.refresh();
@@ -425,6 +495,8 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
     void actions.hostUpdateStatus?.().then(value=>{
       if(signal.aborted||popup.hidden||statusEpoch!==hostStatusEpoch)return;
       hostStatus = value;
+      preference = value.preference ?? {enabled: false, skipPrompt: false};
+      renderCompatibility();
       renderHostReport();
       positionSubmenus();
       const validation = value.validation;
@@ -556,39 +628,153 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
   treeItem.addEventListener("click", () => { close(); actions.toggleExplorer(); }, { signal });
   marketItem.addEventListener("click", () => { close(); actions.openPreviewMarket(); }, { signal });
   quickTourItem.addEventListener('click', () => { close(true); actions.openQuickTour(); }, { signal });
+  feedbackItem.addEventListener('click', () => {
+    if (popup.inert) return;
+    close(true);
+    actions.openProblemFeedback();
+  }, { signal });
   runtimeItem.addEventListener("click", () => { close(); actions.openRuntimeInformation(); }, { signal });
   installationItem.addEventListener("click", () => { close(); actions.openInstallationFolder(); }, { signal });
-  retryUpdatesItem.addEventListener('click',()=>{if(retryUpdatesItem.disabled)return;close();retryUpdatesItem.disabled=true;void actions.retryHostUpdates?.().catch(error=>window.alert(`Starting the official update scan failed.\n${String(error)}`)).finally(()=>{retryUpdatesItem.disabled=false;});},{signal});
-  hostUpdatesItem.addEventListener('click',()=>{if(hostUpdatesItem.disabled)return;close();hostUpdatesItem.disabled=true;void actions.openHostUpdates?.().catch(error=>window.alert(`Opening the official update report failed.\n${String(error)}`)).finally(()=>{hostUpdatesItem.disabled=false;});},{signal});
+  compatibilityToggle.addEventListener('click', async () => {
+    if (!preference || changingCompatibility || !actions.setHostCompatibility) return;
+    const enabled = !preference.enabled;
+    let skipPrompt = preference.skipPrompt;
+    changingCompatibility = true;
+    renderCompatibility();
+    try {
+      if (enabled && !skipPrompt) {
+        close(true);
+        const result = await compatibilityDialog.confirmWithCheckbox(
+          'menu.hostUpdatesEnable', 'menu.hostUpdatesEnableDescription',
+          'menu.hostUpdatesEnableConfirm', 'menu.hostUpdatesSkipPrompt');
+        if (!result.accepted || signal.aborted) return;
+        skipPrompt = result.checked;
+      }
+      preference = await actions.setHostCompatibility({ enabled, skipPrompt });
+      if (popup.hidden) {
+        open();
+        openSub(submenus[1]);
+      }
+    } catch (error) {
+      if (!signal.aborted) window.alert(`Saving the compatibility preference failed. ${String(error)}`);
+    } finally {
+      changingCompatibility = false;
+      renderCompatibility();
+    }
+  }, { signal });
+  retryUpdatesItem.addEventListener('click',()=>{
+    if(retryUpdatesItem.disabled||!actions.retryHostUpdates)return;
+    retryingCompatibility = true;
+    renderCompatibility();
+    retryUpdatesItem.setAttribute('aria-busy','true');
+    void actions.retryHostUpdates().then(result=>{
+      if(signal.aborted||popup.hidden)return;
+      if(result.latest){hostStatus=result.latest;renderHostReport();}
+      const status=result.status;
+      retryUpdatesItem.title=status?`Compatibility recheck: ${status}.`:'';
+    }).catch(error=>{
+      if(!signal.aborted&&!popup.hidden)retryUpdatesItem.title=`Compatibility recheck failed. ${String(error)}`;
+    }).finally(()=>{
+      retryingCompatibility = false;
+      renderCompatibility();
+      retryUpdatesItem.removeAttribute('aria-busy');
+    });
+  },{signal});
+  hostUpdatesItem.addEventListener('click', () => {
+    if (hostUpdatesItem.disabled || popup.hidden || !actions.openHostUpdates) return;
+    openingHostReport = true;
+    renderCompatibility();
+    close();
+    void actions.openHostUpdates().catch(error => window.alert(`Opening the official update report failed.\n${String(error)}`))
+      .finally(() => { openingHostReport = false; renderCompatibility(); });
+  }, { signal });
   restartItem.addEventListener('click', () => {
-    if(restartItem.disabled)return;
-    close(); restartItem.disabled=true;
-    void actions.restartCodeCodex().then(result=>{if(result?.scheduled!==true)throw Error('Restart was not scheduled.');}).catch(error=>{
+    if(restartPhase)return;
+    restartPhase='preparing';
+    renderActionProgress();
+    void actions.restartCodeCodex().then(result=>{
+      if(signal.aborted || restartPhase !== 'preparing')return;
+      if(result?.scheduled!==true || typeof result.confirmation !== 'string' || !result.confirmation) {
+        throw Error('Restart was not scheduled.');
+      }
+      restartPhase='scheduled';
+      renderActionProgress();
+      // Closing may remove the renderer before this reply arrives. The worker
+      // reports a failed or missing confirmation through the existing event.
+      void actions.confirmRestartCodeCodex(result.confirmation).catch(() => undefined);
+    }).catch(error=>{
+      if(signal.aborted)return;
+      restartPhase=undefined;
+      renderActionProgress();
       window.alert(`Restarting Code-Codex failed.\n${String(error)}`);
-    }).finally(()=>{restartItem.disabled=false;});
+    });
+  }, {signal});
+  window.addEventListener('explorer.installation.restart.failed', () => {
+    if (!restartPhase) return;
+    restartPhase = undefined;
+    renderActionProgress();
+    window.alert('Restarting Code-Codex failed. See Runtime Information for details.');
   }, {signal});
   loginStartupItem.addEventListener('click', () => { close(); void loginStartup.toggle(); }, { signal });
-  updateItem.addEventListener("click", () => { close(); actions.checkForUpdates(); }, { signal });
+  updateItem.addEventListener('click', () => {
+    if(checkingUpdate)return;
+    checkingUpdate=true;
+    renderActionProgress();
+    void actions.checkForUpdates().then(dialogOpened=>{
+      if(!signal.aborted&&dialogOpened)close();
+    }).catch(error=>{
+      if(!signal.aborted)window.alert(`Checking for Code-Codex updates failed.\n${String(error)}`);
+    }).finally(()=>{
+      if(signal.aborted)return;
+      checkingUpdate=false;
+      renderActionProgress();
+    });
+  }, {signal});
   repositoryItem.addEventListener("click", () => close(), { signal });
   uninstallItem.addEventListener('click', () => {
-    if (uninstallItem.disabled) return;
-    close(); uninstallItem.disabled = true;
-    void actions.openUninstaller().catch(error => {
-      window.alert(`Opening the Code-Codex uninstaller failed.\n${String(error)}`);
-    }).finally(() => { uninstallItem.disabled = false; });
+    if (openingUninstaller) return;
+    openingUninstaller = true;
+    renderActionProgress();
+    void actions.openUninstaller().then(result => {
+      if (signal.aborted) return;
+      if (result?.opened !== true || result?.windowReady !== true) throw Error('The uninstall wizard did not confirm readiness.');
+      close();
+    }).catch(error => {
+      if (!signal.aborted) window.alert(`Opening the Code-Codex uninstaller failed.\n${String(error)}`);
+    }).finally(() => {
+      if (signal.aborted) return;
+      openingUninstaller = false;
+      renderActionProgress();
+    });
   }, { signal });
   document.addEventListener("pointerdown", (event) => {
+    // The tour owns the preview until it dismisses its card.
+    if (popup.inert) return;
     const target = event.target;
     if (target instanceof Node && !host.contains(target) && !popup.contains(target) && !activeSubmenu?.panel.contains(target)) close();
   }, { capture: true, signal });
   window.addEventListener("resize", position, { signal });
   window.addEventListener("scroll", position, { capture: true, signal });
-  window.addEventListener('blur', () => close(), { signal });
+  window.addEventListener('blur', () => {
+    if (!popup.inert && !restartPhase && !openingUninstaller) close();
+  }, { signal });
 
   return {
     owner, mount, host, popup,
+    showFeedbackInTour: () => {
+      // Show the actual menu row without enabling actions, focus transfer or requests.
+      close();
+      updateText();
+      popup.inert = true;
+      popup.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      trigger.dataset.state = 'open';
+      position();
+      return () => { if (popup.inert) close(); };
+    },
     dispose: () => {
       controller.abort();
+      compatibilityDialog.dispose();
       nativeStateObserver.disconnect();
       loginStartup.dispose();
       unsubscribe();
@@ -597,6 +783,11 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
       popup.remove();
     },
   };
+}
+
+export function showFeedbackMenuInTour(): (() => void) | undefined {
+  const state = stateStore()[MENU_STATE] as MenuState | undefined;
+  return state?.owner === owner ? state.showFeedbackInTour() : undefined;
 }
 
 export function reconcileApplicationMenu(actions: ApplicationMenuActions): void {

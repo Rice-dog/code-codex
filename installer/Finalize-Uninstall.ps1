@@ -62,7 +62,7 @@ $script:RemovalUiText = @'
   "the message was not sent.": "消息未发送。",
   "wait for account or message preparation to finish, then try again.": "请等账号或消息准备完成后再试。",
   "the quota check took too long. try again shortly.": "额度查询超时，请稍后重试。",
-  "restart code-codex, then try switching again.": "请重启 Code-Codex 后再切换。",
+  "this codex session cannot switch the primary account directly.": "当前 Codex 会话无法直接切换主账号。",
   "sign in again, then try again.": "请重新登录后再试。",
   "could not switch accounts. try again shortly.": "暂时无法切换账号，请稍后重试。",
   "wait for the current operation to finish, then try again.": "请等当前操作完成后再试。",
@@ -81,12 +81,13 @@ $script:RemovalUiText = @'
   "cancel primary-account authorization": "取消主账号授权",
   "primary-account authorization cancelled.": "已取消主账号授权。",
   "primary account changed to {email}.": "主账号已切换为 {email}。",
-  "switch to the selected signed-in account inside codex. the current primary will be preserved as a child account. finish all tasks first. no browser login is opened.": "在 Codex 内切换到所选已登录账号，原主账号保留为子账号。请先结束所有任务，无需跳转网页。",
+  "the current primary account will remain in your connected accounts. finish any running tasks first.": "切换后，原主账号将保留在已连接账号中。请先结束正在运行的任务。",
   "{seconds}s": "{seconds} 秒",
   "confirming the official account identity…": "正在确认官方账号身份…",
   "checking that all conversations are idle…": "正在检查所有对话是否空闲…",
   "switching the primary account inside codex…": "正在 Codex 内切换主账号…",
-  "preparing the primary-account change…": "正在准备切换主账号…",
+  "preparing the primary account change…": "正在准备切换主账号…",
+  "the account change is ready and will apply the next time codex starts.": "主账号切换已准备就绪，将在 Codex 下次启动时应用。",
   "restoring the official execution connection…": "正在恢复官方执行连接…",
   "verifying the selected account…": "正在核验所选账号…",
   "change primary account": "切换主账号",
@@ -175,6 +176,23 @@ $script:RemovalUiText = @'
   "rename": "重命名",
   "cancel": "取消",
   "ok": "确定",
+  "on first use, select the code below to copy it, then paste it into github and authorize. code-codex reuses a valid authorization for later reports.": "首次授权时，点击下方授权码复制，到 GitHub 粘贴并确认授权。后续反馈会复用有效授权。",
+  "authorize your device": "完成设备授权",
+  "close": "关闭",
+  "copied": "已复制",
+  "copy authorization code": "复制授权码",
+  "copy redacted runtime log": "复制脱敏运行信息",
+  "code-codex opens the github issue form and fills in the title and version information automatically. select start feedback and follow the steps below to submit.": "Code-Codex 会自动打开 GitHub Issue 表单并填好标题和版本信息。点击「开始反馈」，按下方步骤完成提交。",
+  "submitted · issue #{issue}": "提交成功 · Issue #{issue}",
+  "thanks for your feedback!": "感谢你的反馈！",
+  "submission result": "查看提交结果",
+  "opening github. sign in in your browser if prompted.": "正在打开 GitHub。若尚未登录，请在浏览器中登录。",
+  "open github": "打开 GitHub",
+  "start feedback": "开始反馈",
+  "this authorization is used only to recognize your github account and confirm your submission.": "此授权仅用于识别你的 GitHub 账号和确认反馈已提交。",
+  "code-codex feedback authorization": "Code-Codex Feedback 授权用途",
+  "the title and versions are already filled in. describe the issue, paste the full redacted log into redacted diagnostics at the bottom, then submit on github.": "标题和版本信息已自动填好。简述问题，将完整脱敏日志粘贴到表单底部的「Redacted diagnostics」，然后在 GitHub 提交。",
+  "submit the issue": "提交 Issue",
   "{count} changed {filelabel}": "{count} 个更改的{fileLabel}",
   "welcome to": "欢迎使用",
   "enter the host ipv4 address": "输入房主的 IPv4 地址",
@@ -213,19 +231,28 @@ $script:RemovalUiText = @'
   "hide file tree": "隐藏文件树",
   "plugin compatibility analysis": "插件兼容分析",
   "view compatibility report": "查看兼容报告",
+  "enable compatibility checks": "开启兼容检测",
+  "this feature is intended for maintainers to verify plugin compatibility after codex updates. most users should leave it off.": "此功能供作者在 Codex 更新后验证插件兼容性，普通用户建议保持关闭。",
   "recheck compatibility": "重新检测兼容性",
+  "do not show again": "不再显示",
   "checks passed": "检查已通过",
   "{issues} issues · {manual} groups to test": "问题 {issues} · 待测 {manual} 组",
   "open installation folder": "打开安装目录",
   "language": "语言",
   "preview market": "插件市场",
+  "report an issue": "问题反馈",
   "open github repository": "打开 GitHub 仓库",
   "restart code-codex": "重启 Code-Codex",
+  "restarting code-codex…": "正在重启 Code-Codex…",
+  "preparing restart…": "正在准备重启…",
   "runtime information": "运行信息",
   "show file tree": "显示文件树",
   "uninstall code-codex…": "卸载 Code-Codex…",
+  "opening uninstall wizard…": "正在打开卸载向导…",
+  "checking for a download…": "正在检查可下载版本…",
   "check for updates…": "检查更新…",
   "beta": "测试",
+  "waiting to download": "排队等待下载",
   "ascii tiles background": "字符玻璃砖",
   "audio preview": "音频预览",
   "aurora ionosphere background": "极光电离层",
@@ -242,6 +269,7 @@ $script:RemovalUiText = @'
   "image preview": "图片预览",
   "lan remote": "局域网远控",
   "liquid ascii background": "流体字符",
+  "lunar earthrise background": "月海地出",
   "markdown preview": "Markdown 预览",
   "milky way background": "流动星河",
   "3d model preview": "3D 模型预览",
@@ -279,6 +307,7 @@ $script:RemovalUiText = @'
   "{meshes} {meshlabel} · {resources} local {resourcelabel}{animations}": "{meshes} 个{meshLabel} · {resources} 个本地{resourceLabel}{animations}",
   "{kernel} · {language} · nbformat 4.{minor} · {cells} {celllabel}": "{kernel} · {language} · nbformat 4.{minor} · {cells} 个{cellLabel}",
   "done": "完成",
+  "to report a problem, select report an issue from the code-codex menu at the top.": "遇到问题时，从顶部 Code-Codex 菜单选择「问题反馈」。",
   "use plugin market at the bottom left of the file tree to browse, enable, and configure plugins. pin your favorites to the footer.": "在文件树左下角的插件市场浏览、启用和设置插件。常用插件可以固定到底栏。",
   "plugin market": "插件市场",
   "use code-codex in the top menu bar to open the file tree, change the language, or view plugin compatibility.": "从顶部 Code-Codex 菜单打开文件树、切换语言，或查看插件兼容分析。",
@@ -759,7 +788,6 @@ $script:RemovalUiText = @'
   "trail length": "拖光长度",
   "failure events": "失败事件",
   "update code-codex and include the diagnostic report if this codex desktop version is current.": "请更新 Code-Codex；如果 Codex Desktop 已为当前版本，请附上诊断报告。",
-  "close": "关闭",
   "waiting for uninstaller": "正在等待卸载程序",
   "invert": "反转",
   "reload file": "重新加载文件",
@@ -1254,6 +1282,15 @@ $script:RemovalUiText = @'
   "uninstalling": "正在卸载",
   "delete settings, downloaded plugins and local media": "删除设置、已下载插件和本地媒体",
   "uninstall": "卸载",
+  "code-codex v{version} is installed and running.": "更新完成，Code-Codex v{version} 已生效。",
+  "downloading the update…": "正在下载更新…",
+  "downloading the update {percent}%…": "正在下载更新 {percent}%…",
+  "installing the update…": "正在安装更新…",
+  "checking the update package…": "正在检查更新包…",
+  "downloading and verifying code-codex v{version}…": "正在下载并校验 Code-Codex v{version}…",
+  "installation complete. reloading code-codex…": "安装完成，正在热加载 Code-Codex…",
+  "download complete. verifying the update package…": "下载完成，正在校验更新包…",
+  "package verified. starting setup and waiting for its window…": "校验通过，正在打开安装窗口…",
   "close welcome": "关闭欢迎弹窗",
   "browse project files, enable plugins as you need them, and check for code-codex updates without leaving codex.": "在 Codex 里浏览项目文件、按需启用插件，还能随时检查 Code-Codex 更新。",
   "quick tour": "快速介绍",
@@ -2480,6 +2517,18 @@ try {
     Set-UninstallProgress $progressDialog 56 "Waiting for uninstaller" "Allowing the previous removal step to close."
     Wait-ForProcessExit $ParentPid "The uninstall script" $progressDialog
     Wait-ForProcessExit $LauncherPid "The installed uninstaller" $progressDialog
+
+    # The official profile is not part of the installation root. Ask the
+    # installed core to remove only its exact managed setting before removal.
+    $installedCore = Get-ExistingItem (Join-Path $InstallFullPath 'CodeCodex.exe')
+    if ($installedCore -and -not $installedCore.PSIsContainer -and -not (Test-ReparsePoint $installedCore)) {
+        try {
+            & $installedCore.FullName restore-native-unload-config | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "The managed native account setting was not restored (exit $LASTEXITCODE)." }
+        } catch {
+            [Console]::Error.WriteLine('Code-Codex native account setting cleanup: '+$_.Exception.Message)
+        }
+    }
 
     if (-not [string]::IsNullOrWhiteSpace($MsiProductCode)) {
         Set-UninstallProgress $progressDialog 60 "Starting Windows Installer" "Checking the registered Code-Codex package."

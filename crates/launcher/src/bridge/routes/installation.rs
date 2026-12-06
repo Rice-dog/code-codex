@@ -1,4 +1,4 @@
-use super::{NativeBridge, internal_error, lock_unpoisoned};
+use super::NativeBridge;
 use cdp_client::BridgeError;
 use serde_json::{Value, json};
 use std::{fs, io, path::{Path, PathBuf}, process::Command};
@@ -60,8 +60,26 @@ impl NativeBridge {
         let root=installed_root().map_err(|e|BridgeError::new("RESTART_INSTALLATION",format!("Restart installation validation failed: {e}")))?;
         let endpoint=self.inner.accounts.native_endpoint().ok_or_else(||BridgeError::new("RESTART_DISCONNECTED","The native restart endpoint is unavailable."))?;
         self.ensure_epoch(epoch)?;
-        crate::menu_restart::schedule(endpoint.port(),root,||self.ensure_epoch(epoch).is_ok()).await.map_err(|e|BridgeError::new("RESTART_SCHEDULE",e))?;
-        Ok(json!({"scheduled":true}))
+        let sender = self.inner.notification_sender.read().await.clone();
+        let confirmation = crate::menu_restart::schedule(endpoint.port(), root, epoch, || self.ensure_epoch(epoch).is_ok(), move || {
+            if let Some(sender) = sender {
+                let _ = sender.send(cdp_client::BridgeNotification {
+                    lifecycle_epoch: epoch,
+                    payload: json!({"method":"explorer.installation.restart.failed","params":{}}),
+                });
+            }
+        }).await.map_err(|e|BridgeError::new("RESTART_SCHEDULE",e))?;
+        Ok(json!({"scheduled":true,"confirmation":confirmation}))
+    }
+
+    pub(super) fn installation_restart_confirm(&self, params: Value, epoch: u64) -> Result<Value, BridgeError> {
+        let confirmation = params.as_object().filter(|fields| fields.len() == 1)
+            .and_then(|fields| fields.get("confirmation")).and_then(Value::as_str)
+            .ok_or_else(BridgeError::invalid_request)?;
+        let _state = super::lock_unpoisoned(&self.inner.state);
+        self.ensure_epoch(epoch)?;
+        crate::menu_restart::confirm(epoch, confirmation).map_err(|e| BridgeError::new("RESTART_CONFIRMATION", e))?;
+        Ok(json!({"confirmed":true}))
     }
 
     pub(super) async fn installation_uninstall(&self, params: Value, epoch: u64) -> Result<Value, BridgeError> {
@@ -69,24 +87,34 @@ impl NativeBridge {
             return Err(BridgeError::invalid_request());
         }
         self.ensure_epoch(epoch)?;
-        let this = self.clone();
-        tokio::task::spawn_blocking(move || {
-            let _state = lock_unpoisoned(&this.inner.state);
-            this.ensure_epoch(epoch)?;
-            #[cfg(windows)]
-            {
-                let launch = || -> io::Result<()> {
-                    let root = installed_root()?;
-                    let mut command = uninstaller_command(&root)?;
-                    command.spawn()?;
-                    Ok(())
-                };
-                launch().map_err(|e| BridgeError::new("UNINSTALL_OPEN", format!("Opening the Code-Codex uninstall wizard failed: {e}")))?;
-                Ok(json!({"opened":true}))
+        #[cfg(windows)]
+        {
+            use tokio::io::AsyncReadExt;
+            let error = |detail: &str| BridgeError::new("UNINSTALL_OPEN",
+                format!("Opening the Code-Codex uninstall wizard failed: {detail}"));
+            let root = installed_root().map_err(|e| error(&e.to_string()))?;
+            let command = uninstaller_command(&root).map_err(|e| error(&e.to_string()))?;
+            let mut command = tokio::process::Command::from(command);
+            command.env("CLE_UNINSTALL_MENU_RECEIPT", "1").stdout(std::process::Stdio::piped());
+            let mut child = {
+                let _state = super::lock_unpoisoned(&self.inner.state);
+                self.ensure_epoch(epoch)?;
+                command.spawn().map_err(|e| error(&e.to_string()))?
+            };
+            let mut output = child.stdout.take().ok_or_else(|| error("Wizard receipt pipe is unavailable."))?;
+            // The staging entry may exit before its child shows the wizard.
+            // Its child inherits this pipe and reports the existing Shown result.
+            let receipt = tokio::time::timeout(std::time::Duration::from_secs(20), output.read_u8())
+                .await.map_err(|_| error("The wizard did not confirm window readiness within 20 seconds."))?
+                .map_err(|e| error(&e.to_string()))?;
+            if receipt != b'1' {
+                return Err(error("The wizard did not confirm window readiness."));
             }
-            #[cfg(not(windows))]
-            { Err(BridgeError::new("UNSUPPORTED", "The uninstall wizard is unavailable on this platform.")) }
-        }).await.map_err(|_| internal_error())?
+            self.ensure_epoch(epoch)?;
+            Ok(json!({"opened":true,"windowReady":true}))
+        }
+        #[cfg(not(windows))]
+        { Err(BridgeError::new("UNSUPPORTED", "The uninstall wizard is unavailable on this platform.")) }
     }
 }
 
