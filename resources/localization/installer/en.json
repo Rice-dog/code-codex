@@ -109,5 +109,14 @@
   "uninstall.ec14d2b22c37": "Delete settings, downloaded plugins and local media",
   "uninstall.fe199528850a": "Uninstall",
   "setup.activation.ready": "The open Codex interface has been updated.",
-  "setup.activation.pending": "Files are installed. The open Codex interface has not confirmed the update yet."
+  "setup.activation.pending": "Files are installed. The open Codex interface has not confirmed the update yet.",
+  "update.popup.installing": "Installing the update…",
+  "update.popup.reloading": "Installation complete. Reloading Code-Codex…",
+  "update.popup.complete": "Code-Codex v{version} is installed and running.",
+  "update.popup.downloading": "Downloading the update…",
+  "update.popup.downloadPercent": "Downloading the update {percent}%…",
+  "update.popup.packageCheck": "Checking the update package…",
+  "update.popup.verifying": "Download complete. Verifying the update package…",
+  "update.popup.waiting": "Package verified. Starting setup and waiting for its window…",
+  "update.popup.preparing": "Downloading and verifying Code-Codex v{version}…"
 }

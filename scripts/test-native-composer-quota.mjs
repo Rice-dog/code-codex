@@ -60,11 +60,17 @@ window.make=async(options={})=>{
  const identity=options.identity??(conversationId?{placement:'main',kind:'local',conversationId}:{kind:'new',entrypoint:'home',routeConversationId:null,browserTabMentionConversationId:null});
  if(options.wrongIdentity)identity.conversationId='other';
  const composerNode={value:identity};
- const context=new Map([['composer',composerNode],...(options.alias?[['composerAlias',composerNode]]:[]),...(options.otherIdentity?[['otherComposer',{value:options.otherIdentity}]]:[]),...[...gates,combined].map((g,i)=>[g.scope.id,{store:new Map([[atoms[i],i===3?'usage-limit':true]])}])]);
- const hooks=snapshots.map((s,index)=>{const id=ids[index],store=new Map([[atoms[id],s.getSnapshot()]]),derived={read:get=>get(atoms[id])};const mode=options.combined?'current':options.subscriptions==='mixed'?(index===0?'store':'holder'):options.subscriptions;return {memoizedState:[s,mode==='current'?[{atom:derived,store},undefined,true]:mode==='holder'?[{atom:derived,store},undefined]:mode==='store'?[store,derived]:[atoms[id]]]};});hooks.forEach((h,i)=>h.next=hooks[i+1]??null);
+ const gateValues=atoms.map((atom,id)=>[atom,id===3?'usage-limit':true]);
+ const scopedStore=options.duplicateScope?new Map(gateValues):undefined;
+ const context=new Map([['composer',composerNode],...(options.alias?[['composerAlias',composerNode]]:[]),...(options.otherIdentity?[['otherComposer',{value:options.otherIdentity}]]:[]),...[...gates,combined].map((g,i)=>[g.scope.id,{store:scopedStore??new Map([gateValues[i]])}])]);
+ const duplicateStore=new Map(gateValues);
+ const duplicateContext=options.duplicateScope?new Map([...gates,combined].map(g=>[g.scope.id,{store:duplicateStore}])):undefined;
+ const hooks=snapshots.map((s,index)=>{const id=ids[index],store=options.duplicateScope?context.get([...gates,combined][id].scope.id).store:new Map([[atoms[id],s.getSnapshot()]]),derived={read:get=>get(atoms[id])};const mode=options.combined?'current':options.subscriptions==='mixed'?(index===0?'store':'holder'):options.subscriptions;return {memoizedState:[s,mode==='current'?[{atom:derived,store},undefined,true]:mode==='holder'?[{atom:derived,store},undefined]:mode==='store'?[store,derived]:[atoms[id]]]};});
+ if(options.duplicateScope==='also-subscribed')hooks.push({memoizedState:[snapshots[0],[{atom:atoms[0],store:duplicateContext.get(gates[0].scope.id).store},undefined]]});
+ hooks.forEach((h,i)=>h.next=hooks[i+1]??null);
  function update(a,b,c,d){native.effects++;window.recompute();}
  const effects=snapshots.flatMap(s=>[{deps:[s.subscribe],create:()=>{}},{deps:null,create:update.bind(null)}]);effects.forEach((e,i)=>e.next=effects[(i+1)%effects.length]);
- const fiber={type:Composer,memoizedProps:props,dependencies:{firstContext:{memoizedValue:context}},memoizedState:hooks[0],updateQueue:{lastEffect:effects.at(-1)}};
+ const fiber={type:Composer,memoizedProps:props,dependencies:{firstContext:{memoizedValue:context,next:duplicateContext?{memoizedValue:duplicateContext}:null}},memoizedState:hooks[0],updateQueue:{lastEffect:effects.at(-1)}};
  const host={stateNode:{},child:fiber};host.stateNode.current=host;fiber.return=host;
  const button={return:fiber};fiber.child=button;
  if(options.ambiguous){const duplicate={...fiber,return:host,child:fiber};host.child=duplicate;fiber.return=duplicate;}
@@ -95,6 +101,9 @@ try{
  await check('Two distinct matching composer contexts remain ambiguous',`(async()=>{try{await make({otherIdentity:{kind:'new',entrypoint:'home'}});return false;}catch(e){return String(e).includes('stage=composer-identity');}})()`);
  for(const subscriptions of ['holder','store','mixed'])await check(`Native ${subscriptions} subscription dependencies bind on real home identity`, `(async()=>{await make({subscriptions:${JSON.stringify(subscriptions)}});return quota.diagnostics().ready&&!send.disabled&&snapshots.every(s=>s.getSnapshot()===false);})()`);
  await check('Current combined status and boolean reserve are projected and restored by exact mounted subscription',`(async()=>{await make({combined:true,existing:true});const ok=quota.diagnostics().subscriptions===2&&!send.disabled&&snapshots[0].getSnapshot()===false&&snapshots[1].getSnapshot()==='';quota.dispose();return ok&&snapshots.every((s,i)=>s.getSnapshot===originals[i]);})()`);
+ await check('New duplicated scope resolves to the store used by the mounted subscriptions',`(async()=>{await make({combined:true,duplicateScope:'inactive'});return quota.diagnostics().subscriptions===2;})()`);
+ await check('An ambiguous set of mounted scope stores remains rejected',`(async()=>{try{await make({duplicateScope:'also-subscribed',subscriptions:'holder'});return false;}catch(e){return String(e).includes('stage=scope')&&snapshots.every((s,i)=>s.getSnapshot===originals[i]);}})()`);
+ await check('Duplicated scopes without mounted store evidence remain rejected',`(async()=>{try{await make({duplicateScope:'inactive'});return false;}catch(e){return String(e).includes('stage=scope')&&snapshots.every((s,i)=>s.getSnapshot===originals[i]);}})()`);
  await check('Unknown combined status is never cleared',`(async()=>{try{await make({combined:true,badStatus:true});return false;}catch(e){return String(e).includes('unique-subscriptions')&&snapshots[1].getSnapshot()==='unrelated-limit';}})()`);
  await check('Explicit undefined optional response prop binds the real home identity',`(async()=>{await make({response:undefined});return quota.diagnostics().ready&&!send.disabled;})()`);
  await check('An exhausted selected child stays rejected at existing ready admission',`(async()=>{try{await make({exhausted:true});return false;}catch(e){return String(e).includes('ACCOUNT_SELECTED_QUOTA_EXHAUSTED');}})()`);

@@ -1,7 +1,7 @@
 import {AccountReadLane,waitForAccount} from './read-lane';
 import {accountFailureMessage} from './error-presentation';
-import {hostProfileAssetRequest} from './host-assets';
-import {dispatcherRole,managerRole,loadHostNamespace,validHostModulePath} from '../../../../../resources/account-host-capabilities.js';
+import {hostProfileQuotaRead,consumeHostReset} from './host-assets';
+import {dispatcherRole,managerRole,loadHostNamespace,loadHostResetClient,validHostModulePath} from '../../../../../resources/account-host-capabilities.js';
 import type {AccountRequest,AccountsInfo,EventsResult,NativeAccountStatus} from './contracts';
 import {ACCOUNT_UI_CHANGED,ACCOUNT_AUTO_CONTINUE_KEY} from './contracts';
 import {normalizeSelection,turnIsActive,conversationTurns,type NativeConversation} from './context';
@@ -114,7 +114,7 @@ export class NativeAccountAdapter {
    // Only the GUI-host path needs explicit identity observations around its RPC.
    const before=id==='host'?await this.request<AccountsInfo>({action:'info'}):undefined;
    if(this.#disposed||before&&before.owner.id!==owner)throw Error('ACCOUNT_USAGE_OWNER: The host login changed before quota could be read.');
-   const result=id==='host'?await this.#hostAssetRpc('account/rateLimits/read',{}):await this.#call({action:'usage',connectionId:id});
+   const result=id==='host'?await hostProfileQuotaRead(before!.profile.shared,this.loadProfile):await this.#call({action:'usage',connectionId:id});
    const after=id==='host'?await this.request<AccountsInfo>({action:'info'}):undefined;
    if(this.#disposed||this.#info.owner.id!==owner||after&&(after.owner.id!==owner||revision!==this.#hostIdentityRevision))throw Error('ACCOUNT_USAGE_OWNER: The account session changed while quota was being read.');
    return {...result as Native,pluginCreditAllowed:this.#creditsAllowed(id)};
@@ -134,17 +134,24 @@ export class NativeAccountAdapter {
  }
  #creditKey(id:string):string{return 'code-codex:credit-permission:v1:'+this.#info.owner.id+':'+id;}
  #creditsAllowed(id:string):boolean{try{return localStorage.getItem(this.#creditKey(id))==='true';}catch{return false;}}
- async #hostAssetRpc(method:'account/rateLimits/read'|'account/rateLimitResetCredit/consume',params:Native):Promise<unknown>{
-  return hostProfileAssetRequest(this.#info.profile.shared,method,params,this.loadProfile);
- }
  async #consumeReset(id:string,cardId:string,key:string):Promise<string>{
   if(!cardId||cardId.length>256||!/^[-a-f0-9]{36}$/i.test(key))throw Error('ACCOUNT_RESET_PROTOCOL: Invalid reset confirmation identity.');
-  if(this.#disposed)throw Error('ACCOUNT_ASSET_RETIRED: The account session ended.');
+  const {owner,profile}=this.#info,revision=this.#hostIdentityRevision;
+  const current=()=>!this.#disposed&&this.#info.owner.id===owner.id&&this.#hostIdentityRevision===revision&&this.#info.primarySwitch?.state!=='pending';
+  if(!current())throw Error('ACCOUNT_RESET_STALE: The account session changed. No redemption was sent.');
+  let client:Native|undefined;
+  if(id==='host'){
+   try{client=await loadHostResetClient(profile.shared,this.loadProfile);}
+   catch(error){
+    runtimeEvent('accounts','account.assets','failed',{stage:'manual-reset-client',accountOrdinal:1,taskSent:false});
+    throw Error('ACCOUNT_RESET_CLIENT_UNAVAILABLE: The official manual reset interface is unavailable. No redemption was sent.',{cause:error});
+   }
+  }
   const known=this.usage.assets(id).cards?.find(c=>c.id===cardId);
   const raw=await this.#readUsage(id);this.usage.observe(id,raw);requireResetCard(raw,cardId,Date.now(),known);
-  const before=await this.request<AccountsInfo>({action:'info'});if(this.#disposed||before.owner.id!==this.#info.owner.id)throw Error('ACCOUNT_ASSET_OWNER: The account owner changed before confirmation. No redemption was sent.');
-  const result:Native=id==='host'?await this.#hostAssetRpc('account/rateLimitResetCredit/consume',{creditId:cardId,idempotencyKey:key}) as Native:await this.#call({action:'reset.consume',connectionId:id,cardId,idempotencyKey:key});
-  const after=await this.request<AccountsInfo>({action:'info'});if(this.#disposed||after.owner.id!==before.owner.id)throw Error('ACCOUNT_RESET_OUTCOME_UNKNOWN: The owner changed after redemption. Verify before any retry.');
+  const before=await this.request<AccountsInfo>({action:'info'});if(!current()||before.owner.id!==owner.id||before.primarySwitch?.state==='pending')throw Error('ACCOUNT_RESET_STALE: The account owner changed before confirmation. No redemption was sent.');
+  const result:Native=client?await consumeHostReset(client,cardId,key,current):await this.#call({action:'reset.consume',connectionId:id,cardId,idempotencyKey:key});
+  const after=await this.request<AccountsInfo>({action:'info'});if(!current()||after.owner.id!==owner.id)throw Error('ACCOUNT_RESET_OUTCOME_UNKNOWN: The owner changed after redemption. Verify before any retry.');
   if(!['reset','alreadyRedeemed','nothingToReset','noCredit'].includes(result?.outcome))throw Error('ACCOUNT_RESET_OUTCOME_UNKNOWN: The official reset result could not be verified. Do not create another attempt.');
   if(result.outcome==='reset'||result.outcome==='alreadyRedeemed')this.usage.forgetCreditEvidence(id);
   runtimeEvent('accounts','account.assets','confirmed',{stage:'reset-consume',outcome:result.outcome,accountOrdinal:id==='host'?1:this.#info.connections.findIndex(c=>c.id===id)+2,taskSent:false});return result.outcome;

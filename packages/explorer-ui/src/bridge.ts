@@ -179,7 +179,8 @@ export class ExplorerBridge extends EventTarget {
     const serial = sequenceHost[sequenceKey] = (sequenceHost[sequenceKey] ?? 0) + 1;
     const requestRef = `cle-${Date.now().toString(36)}-${serial.toString(36)}`;
     const started = performance.now();
-    const observed=!method.startsWith('explorer.runtime.') && method!=='explorer.plugins.status' && !method.endsWith('.chunk');
+    const observed=!method.startsWith('explorer.runtime.') && method!=='explorer.plugins.status'
+      && !method.endsWith('.chunk');
     const complete=(outcome:string,extra:Record<string,unknown>={})=>{if(observed || (outcome!=='passed' && !method.startsWith('explorer.runtime.')))runtimeEvent('renderer-bridge',method,outcome,{requestRef,timeoutMs,durationMs:Math.round(performance.now()-started),...extra});};
     if(observed)runtimeEvent('renderer-bridge',method,'started',{requestRef,timeoutMs,hasRelativeEntry:'relativePath' in params,hasTaskSelection:'threadId' in params,hasPagination:'cursor' in params});
     if (this.#disposed) {complete('cancelled',{reason:'Bridge disposed'});return Promise.reject(new BridgeUnavailableError());}
@@ -328,6 +329,7 @@ export class ExplorerBridge extends EventTarget {
 
     if (isBridgeNotification(message)) {
       if (message.method === 'explorer.language.changed') applyLanguage(message.params);
+      if (message.method === 'explorer.installation.restart.failed') window.dispatchEvent(new Event(message.method));
       runtimeEvent("native-bridge", "notification", "received", {method:message.method});
       for (const listener of this.#listeners) listener(message);
       this.dispatchEvent(new CustomEvent(message.method, { detail: message.params }));

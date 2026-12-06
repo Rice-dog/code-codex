@@ -184,7 +184,7 @@
       "name": "Codex Startup Transition",
       "category": "appearance",
       "api": 1,
-      "version": "1.1.34",
+      "version": "1.1.36",
       "releaseTag": "plugin-assets-2026-11-22",
       "capabilities": [
         "startup",
@@ -331,8 +331,8 @@
       "name": "Multi-account Tasks",
       "category": "developer-tools",
       "api": 1,
-      "version": "1.0.129",
-      "releaseTag": "plugin-assets-2026-11-21",
+      "version": "1.0.137",
+      "releaseTag": "v0.6.121",
       "capabilities": [
         "developer-tools"
       ]
@@ -368,6 +368,18 @@
       "api": 1,
       "version": "1.0.2",
       "releaseTag": "plugin-assets-2026-11-22",
+      "capabilities": [
+        "background",
+        "preview"
+      ]
+    },
+    {
+      "id": "lunar-earthrise",
+      "name": "Lunar Earthrise Background",
+      "category": "appearance",
+      "api": 1,
+      "version": "1.0.10",
+      "releaseTag": "plugin-assets-2026-12-05",
       "capabilities": [
         "background",
         "preview"

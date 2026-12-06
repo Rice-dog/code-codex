@@ -3,12 +3,12 @@
   "name": "Multi-account Tasks",
   "category": "developer-tools",
   "api": 1,
-  "version": "1.0.129",
-  "releaseTag": "plugin-assets-2026-11-21",
-  "asset": "CodeCodex-plugin-multi-account-1.0.129.js",
-  "relativePath": "CodeCodex-plugin-multi-account-1.0.129.js",
-  "size": 232124,
-  "sha256": "01904dcb26e918a51c1b6c4391a86b1996de8629c1fe02b9493b06ad526ba8e9",
+  "version": "1.0.137",
+  "releaseTag": "v0.6.121",
+  "asset": "CodeCodex-plugin-multi-account-1.0.137.js",
+  "relativePath": "CodeCodex-plugin-multi-account-1.0.137.js",
+  "size": 231676,
+  "sha256": "29d8ad9dba1fb7aa081bdd7b3eeeb4af7df2eb7c7eac007a3fe0c28e15b1fb39",
   "resources": [],
   "capabilities": [
     "developer-tools"

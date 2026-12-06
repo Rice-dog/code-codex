@@ -16,6 +16,7 @@ import { buildSync } from '../packages/explorer-ui/node_modules/esbuild/lib/main
 // user's settings, or connects to the currently running Codex application.
 const root = resolve(import.meta.dirname, '..');
 const label = process.argv[2] ?? `current-${Date.now()}`;
+const hardwareGraphics=process.argv.includes('--hardware-graphics');
 assert.match(label, /^[a-zA-Z0-9_-]+$/);
 const directory = join(root, 'artifacts', `startup-image-backgrounds-${label}`);
 assert.ok(!existsSync(join(directory, 'results.json')), 'use a new evidence label; historical reports are immutable');
@@ -96,7 +97,7 @@ const server = createServer((request, response) => {
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 const profile = mkdtempSync(join(tmpdir(),'code-codex-startup-image-test-'));
-const browser = spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--no-sandbox','--disable-gpu','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required','--window-size=1500,1000','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{stdio:['ignore','ignore','pipe'],windowsHide:true});
+const browser = spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--no-sandbox',...(hardwareGraphics?['--enable-gpu']:['--disable-gpu','--enable-unsafe-swiftshader']),'--autoplay-policy=no-user-gesture-required','--window-size=1500,1000','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{stdio:['ignore','ignore','pipe'],windowsHide:true});
 const report={version,mode:'isolated production UI bundle and production source graph and verified independent cached packages',date:new Date().toISOString(),bundleSha256:sha(bundle),earlyBundleSha256:sha(earlyBundle),earlyBundleBytes:earlyBundle.length,earlyOriginAdapter:{original:earlyGate,replacement:'window===window.top',replacements:1,adaptedSha256:sha(earlyFixture)},startupAsset:{path:'packages/explorer-ui/src/pixel-sculpt-startup-default.webp',bytes:startupPixelImage.length,sha256:sha(startupPixelImage),originalPath:'packages/explorer-ui/src/pixel-sculpt-default.png',originalBytes:originalPixelImage.length,originalSha256:sha(originalPixelImage)},seamSha256:sha(seam),sourceFiles:{},checks:[],sources:[],browserErrors:[],failures:[],cleanup:{},limitations:['Synthetic native shell and generated PNG media; no official Codex cold launch or user media','Only the actual early bundle app-origin gate is adapted for its loopback fallback test','Software WebGL fixture; no long-running physical GPU/performance certification','Saved-library snapshots prove records/settings preservation; empty Pixel library schema creation is permitted']};
 for(const file of ['startup-background.ts','startup-transition.ts','startup-transition-plugin.ts','particle-image-startup.ts','pixel-sculpt-renderer.ts','pixel-sculpt-runtime.ts'])report.sourceFiles[file]=sha(readFileSync(join(root,'packages/explorer-ui/src',file)));
 let socket,session,sequence=0;
@@ -113,6 +114,7 @@ try{
   socket=new WebSocket(wsURL);await new Promise((r,j)=>{socket.onopen=r;socket.onerror=j});socket.onmessage=event=>{const m=JSON.parse(event.data),p=pending.get(m.id);if(p){pending.delete(m.id);m.error?p.reject(Error(JSON.stringify(m.error))):p.resolve(m.result)}};
   const {targetInfos}=await command('Target.getTargets');({sessionId:session}=await command('Target.attachToTarget',{targetId:targetInfos.find(t=>t.type==='page').targetId,flatten:true}));await command('Page.enable');await command('Runtime.enable');await command('Emulation.setDeviceMetricsOverride',{width:1500,height:1000,deviceScaleFactor:1,mobile:false});
   await navigate('/bare');await evaluate('fixtureSeed()');
+  report.graphics=await evaluate(`(()=>{const gl=document.createElement('canvas').getContext('webgl2');const info=gl?.getExtension('WEBGL_debug_renderer_info');return info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):null})()`);
   check('actual production early bundle stays below the launcher 512 KiB limit',earlyBundle.length,earlyBundle.length<512*1024);
   const coreOnly=readFileSync(join(root,'packages/explorer-ui/dist/explorer.js'),'utf8');
   const packageCatalog=JSON.parse(readFileSync(join(root,'packages/explorer-ui/dist/plugins/catalog.json'),'utf8'));
@@ -123,7 +125,8 @@ try{
   check('optimized default preserves the original flower image composition',provenance,provenance.startup.width===512&&provenance.startup.height===512&&provenance.meanRGBError<15);
   const seeded=await evaluate('fixtureStorageSnapshot()');
   const catalog=await evaluate('imageStartupFixture.STARTUP_BACKGROUNDS');
-  const expectedSourceIds=[...packageCatalog.filter(p=>p.capabilities.includes('background')&&p.capabilities.includes('startup')).map(p=>p.id),'ascii-tiles','spectral-drape','shallow-ocean'];
+  const animatedSources=['liquid-ascii','lunar-earthrise'];
+  const expectedSourceIds=[...packageCatalog.filter(p=>p.capabilities.includes('background')&&p.capabilities.includes('startup')).map(p=>p.id),'ascii-tiles','spectral-drape','shallow-ocean',...animatedSources];
   check('startup catalog includes all declared and host-supplied startup sources',catalog,new Set(catalog.map(([id])=>id)).size===expectedSourceIds.length&&expectedSourceIds.every(id=>catalog.some(([value])=>id===value)));
   for(const id of ['particle-image','pixel-sculpt']){
     await evaluate(`(()=>{const target=document.createElement('div');target.className='test-source';target.dataset.fixtureCase=${JSON.stringify(id)};document.body.append(target);window.fixtureTarget=target;window.sourceErrors=[];window.renderer=imageStartupFixture.mountStartupBackground(target,${JSON.stringify(id)},message=>{if(message)sourceErrors.push(message)});window.sourceReady=false;window.sourceError=null;window.sourceDrawsAtReady=0;Promise.resolve(renderer.ready).then(()=>{sourceDrawsAtReady=fixtureDraws[${JSON.stringify(id)}]??0;sourceReady=true},error=>sourceError=String(error));window.immediateSourceState={ready:sourceReady,draws:fixtureDraws[${JSON.stringify(id)}]??0,error:sourceError}})()`);
@@ -178,18 +181,120 @@ try{
   const expectedSourceNames=packageCatalog.filter(p=>expectedSourceIds.includes(p.id)).map(p=>p.name);
   const market=await evaluate(`(()=>{const s=${shadow};return {market:[...s.querySelectorAll('[data-appearance-plugin] h4')].map(e=>e.textContent).filter(name=>name.endsWith(' Background')&&name!=='Transparent Background'),options:[...s.querySelector('#cle-startupTransition-background').options].map(o=>({id:o.value,name:o.textContent}))}})()`);
   check('real startup selector matches declared and host-supplied sources',market,market.options.length===expectedSourceIds.length&&expectedSourceNames.every(name=>market.market.includes(name))&&expectedSourceIds.every(id=>market.options.some(option=>option.id===id))&&market.options.every(option=>market.market.includes(option.name)));
+  check('Liquid ASCII and Lunar Earthrise are adjacent in the startup selector',market.options.slice(-2),market.options.slice(-2).every((option,index)=>option.id===animatedSources[index]));
   const uiSettingsBefore=await evaluate('fixtureStorageSnapshot()');
-  for(const id of ['particle-image','pixel-sculpt']){
-    await evaluate(`(()=>{const s=${shadow},source=s.querySelector('#cle-startupTransition-source'),select=s.querySelector('#cle-startupTransition-background');source.value='background';source.dispatchEvent(new Event('change',{bubbles:true}));select.value=${JSON.stringify(id)};select.dispatchEvent(new Event('change',{bubbles:true}))})()`);await delay(1500);
-    const preview=await evaluate(`(()=>{const s=${shadow},live=s.querySelector('.startupTransition-background-live');return {saved:JSON.parse(localStorage.getItem('code-codex:startup-transition:v1')),open:s.querySelector('#cle-startupTransition-settings').matches(':popover-open'),canvases:live?.querySelectorAll('canvas').length??0,live:!!live,errors:fixtureErrors}})()`);
-    check(`${id}: selecting source immediately displays settings preview and preserves selection`,preview,preview.open&&preview.live&&preview.canvases>0&&preview.saved.backgroundId===id&&preview.saved.source==='background');
+  for(const id of ['particle-image','pixel-sculpt',...animatedSources]){
+    const idLiteral=JSON.stringify(id);
+    const initial=await evaluate(`(()=>{const s=${shadow},source=s.querySelector('#cle-startupTransition-source'),select=s.querySelector('#cle-startupTransition-background');source.value='background';source.dispatchEvent(new Event('change',{bubbles:true}));select.value=${idLiteral};select.dispatchEvent(new Event('change',{bubbles:true}));const layer=s.querySelector('.startupTransition-background-live');
+      if(select.value!=='lunar-earthrise')return null;
+      const frames=window.lunarPreviewFrames={initiallyHidden:getComputedStyle(layer).visibility==='hidden',firstVisible:null};
+      function sample(){
+        if(!layer.isConnected)return;
+        if(getComputedStyle(layer).visibility==='hidden'){requestAnimationFrame(sample);return;}
+        const boot=layer.querySelector('canvas[role=presentation]');
+        frames.firstVisible={boot:!!boot,fixed:boot&&getComputedStyle(boot).position==='fixed',
+          extendsPastPreview:boot&&boot.getBoundingClientRect().height>layer.getBoundingClientRect().height};
+      }
+      requestAnimationFrame(sample);
+      return frames.initiallyHidden;
+    })()`);
+    if(id==='lunar-earthrise') check('Lunar Earthrise starts with an empty preview',initial,initial===true);
+    const previewReady=`window[Symbol.for('code-codex:runtime-events:v1')]?.events.some(e=>e.action==='background preview'&&e.outcome==='started'&&e.details.backgroundId===${idLiteral})`;
+    for(let i=0;i<120&&!(await evaluate(previewReady));i++) await delay(50);
+    const preview=await evaluate(`(()=>{const s=${shadow},live=s.querySelector('.startupTransition-background-live');return {saved:JSON.parse(localStorage.getItem('code-codex:startup-transition:v1')),open:s.querySelector('#cle-startupTransition-settings').matches(':popover-open'),canvases:live?.querySelectorAll('canvas').length??0,selected:s.querySelector('#cle-startupTransition-background').selectedOptions[0]?.disabled===false,started:!!(${previewReady}),live:!!live,errors:fixtureErrors}})()`);
+    check(`${id}: downloaded source draws a settings preview and preserves selection`,preview,preview.open&&preview.live&&preview.selected&&preview.started&&preview.canvases>0&&preview.saved.backgroundId===id&&preview.saved.source==='background');
     await screenshot(`${id}-settings-preview`);
+    if(id==='lunar-earthrise') {
+      const firstFrame=await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>resolve(lunarPreviewFrames.firstVisible)))`);
+      check('Lunar Earthrise opens with the full-size boot frame before any scene',firstFrame,firstFrame?.boot&&firstFrame.fixed&&firstFrame.extendsPastPreview);
+      const previewScene=`(()=>{const layer=${shadow}.querySelector('.startupTransition-background-live');return !!layer?.querySelector('canvas:not([role=presentation])')&&!layer.querySelector('canvas[role=presentation]')&&getComputedStyle(layer).visibility==='visible';})()`;
+      for(let i=0;i<160&&!(await evaluate(previewScene));i++) await delay(50);
+      const sceneShown=await evaluate(previewScene);
+      check('Lunar Earthrise reveals its scene after the opening in the preview',sceneShown,sceneShown===true);
+      await screenshot('lunar-earthrise-settings-scene');
+    }
   }
   await evaluate(`${shadow}.querySelector('.startupTransition-close').click()`);await delay(350);
   const uiSettingsAfter=await evaluate('fixtureStorageSnapshot()');
   delete uiSettingsBefore.settings['code-codex:startup-transition:v1'];delete uiSettingsAfter.settings['code-codex:startup-transition:v1'];
   check('settings previews preserve all normal background preferences and saved libraries',{before:uiSettingsBefore,after:uiSettingsAfter},JSON.stringify(uiSettingsBefore)===JSON.stringify(uiSettingsAfter));
   await errors('real market previews');
+  await command('Emulation.setDeviceMetricsOverride',{width:960,height:640,deviceScaleFactor:1,mobile:false});
+  for(const id of animatedSources){
+    // This uses the optional package's exported player, as the early entry does.
+    await navigate('/bare');
+    const idLiteral=JSON.stringify(id);
+    await evaluate(`localStorage.setItem('code-codex:startup-transition:v1',JSON.stringify({enabled:true,source:'background',backgroundId:${idLiteral}}))`);
+    await navigate('/bare');
+    const before=await evaluate('fixtureStorageSnapshot()');
+    const played=await evaluate(`(async()=>{const fixture=imageStartupFixture;
+      const saved=fixture.readStartupTransitionSettings();
+      const controller=await fixture.startEarlyStartupTransition();
+      const host=document.querySelector('body>.code-codex-startup-host');
+      const events=window[Symbol.for('code-codex:runtime-events:v1')]?.events??[];
+      const result={id:saved.backgroundId,phase:controller?.phase,drawn:events.some(e=>e.action==='background renderer'&&e.outcome==='started'&&e.details.id===${idLiteral}),canvases:host?.shadowRoot.querySelectorAll('canvas').length??0,events:events.filter(e=>e.source==='startup-animation').slice(-12)};
+      if (${idLiteral}==='lunar-earthrise'&&controller) {
+        const opening=()=>host.shadowRoot.querySelector('[data-lunar-earthrise-original] canvas[role=presentation]');
+        const scene=()=>host.shadowRoot.querySelector('[data-lunar-earthrise-original] canvas:not([role=presentation])');
+        result.openingAlpha=opening()?.getContext('2d').getImageData(2,2,1,1).data[3];
+        controller.signalReady();
+        window.fixtureLunarPlayback={controller,host,opening,scene};
+        return result;
+      }
+      controller?.dispose();
+      result.cleanedUp=!host?.isConnected&&!window[Symbol.for('code-codex:background-startup-hold:v1')]?.active;
+      return result;})()`);
+    if(id==='lunar-earthrise'&&played.phase==='loading'){
+      check('Lunar Earthrise starts with the opaque 2077 opening',played,played.id===id&&played.drawn&&played.canvases===3&&played.openingAlpha===255);
+      await delay(2350);
+      await screenshot('lunar-earthrise-2077-opening');
+      await delay(1950);
+      const atMinimum=await evaluate(`(()=>{ const {controller,opening}=fixtureLunarPlayback;return {phase:controller.phase,cover:!!opening(),minimumRemainingMs:controller.minimumRemainingMs}; })()`);
+      check('Early native readiness and the shared minimum do not cut off the lunar opening',atMinimum,atMinimum.phase==='loading'&&atMinimum.cover&&atMinimum.minimumRemainingMs===0);
+      for(let i=0;i<100&&await evaluate('fixtureLunarPlayback.controller.phase')==='loading';i++) await delay(50);
+      const revealed=await evaluate(`(()=>{ const {controller,opening,scene}=fixtureLunarPlayback;return {phase:controller.phase,cover:!!opening(),sceneWidth:scene()?.width}; })()`);
+      check('The prepared Earth and Moon appear for the outer fade',revealed,revealed.phase==='exiting'&&!revealed.cover&&revealed.sceneWidth>0);
+      await screenshot('lunar-earthrise-after-opening');
+      await evaluate('fixtureLunarPlayback.controller.dispose()');
+      const disposed=await evaluate(`!fixtureLunarPlayback.host.isConnected&&!window[Symbol.for('code-codex:background-startup-hold:v1')]?.active`);
+      check('Lunar Earthrise releases its startup copy',disposed,disposed);
+    }else if(!hardwareGraphics&&id==='lunar-earthrise'&&!played.phase){
+      const paintTimeout=played.events.some(e=>e.action==='first painted frame'&&e.outcome==='failed'&&e.details.reason==='document visibility or painted-frame wait timed out');
+      check(`${id}: software renderer paint timeout releases the drawn source`,played,played.id===id&&played.drawn&&paintTimeout&&played.cleanedUp);
+    }else{
+      check(`${id}: saved source draws on early playback and releases on cancellation`,played,played.id===id&&played.phase==='loading'&&played.drawn&&played.canvases>0&&played.cleanedUp);
+    }
+    check(`${id}: early playback leaves normal background preferences unchanged`,null,JSON.stringify(before)===JSON.stringify(await evaluate('fixtureStorageSnapshot()')));
+  }
+  await navigate('/bare');
+  if(hardwareGraphics){
+    const skipped=await evaluate(`(async()=>{ const fixture=imageStartupFixture;
+      const controller=await fixture.startEarlyStartupTransition();
+      const host=document.querySelector('body>.code-codex-startup-host');
+      const opening=host?.shadowRoot.querySelector('[data-lunar-earthrise-original] canvas[role=presentation]');
+      if(!controller||!opening) return {opening:!!opening};
+      const removed=new Promise(resolve=>{
+        const observer=new MutationObserver(()=>{if(!opening.isConnected){observer.disconnect();resolve();}});
+        observer.observe(host.shadowRoot,{childList:true,subtree:true});
+      });
+      window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+      await removed;
+      const result={opening:true,scene:!!host.shadowRoot.querySelector('[data-lunar-earthrise-original] canvas'),minimum:controller.minimumRemainingMs};
+      controller.dispose();
+      return result;})()`);
+    check('Escape skips the lunar opening and reveals the prepared scene',skipped,skipped.opening&&skipped.scene&&skipped.minimum>0);
+  }
+  await command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  await navigate('/bare');
+  const reduced=await evaluate(`(async()=>{const controller=await imageStartupFixture.startEarlyStartupTransition();
+    const host=document.querySelector('body>.code-codex-startup-host');
+    const result={opening:!!host?.shadowRoot.querySelector('canvas[role=presentation]')};
+    controller?.dispose();
+    result.cleanedUp=!host?.isConnected&&!window[Symbol.for('code-codex:background-startup-hold:v1')]?.active;
+    return result;})()`);
+  check('Reduced motion skips the lunar opening and permits overlay cleanup',reduced,!reduced.opening&&reduced.cleanedUp);
+  await command('Emulation.setEmulatedMedia',{features:[]});
+  await command('Emulation.setDeviceMetricsOverride',{width:1500,height:1000,deviceScaleFactor:1,mobile:false});
   // Real early launch path: four visible seconds, native readiness, live fade.
   for(const id of ['particle-image','pixel-sculpt']){
     await navigate('/bare');await evaluate(`localStorage.setItem('code-codex:startup-transition:v1',JSON.stringify({enabled:true,source:'background',backgroundId:${JSON.stringify(id)},backgroundFadeSeconds:.6}))`);

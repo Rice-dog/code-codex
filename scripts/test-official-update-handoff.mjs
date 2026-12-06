@@ -12,6 +12,6 @@ let release,prepared=0,calls=0;
 const gate=new Promise(resolve=>release=resolve);
 const repeated={appUpdates:{installUpdate(){calls++;return 'native'}}};
 const releaseRepeated=wrapOfficialUpdateService(repeated,()=>{prepared++;return gate});
-const first=repeated.appUpdates.installUpdate(),second=repeated.appUpdates.installUpdate();assert.equal(prepared,1);release();assert.deepEqual(await Promise.all([first,second]),['native','native']);assert.equal(calls,2);releaseRepeated();
+const first=repeated.appUpdates.installUpdate(),second=repeated.appUpdates.installUpdate();assert.equal(prepared,1);release();assert.deepEqual(await Promise.all([first,second]),['native','native']);assert.equal(calls,1);assert.equal(await repeated.appUpdates.installUpdate(),'native');assert.equal(calls,2);assert.equal(prepared,1);assert.equal(releaseRepeated.current(),true);releaseRepeated();assert.equal(releaseRepeated.current(),false);
 let lateReady;const late={appUpdates:{installUpdate(){throw Error('must not dispatch')}}};const lateDispose=wrapOfficialUpdateService(late,()=>new Promise(r=>lateReady=r));const stale=late.appUpdates.installUpdate();lateDispose();lateReady();await assert.rejects(stale,/entry was replaced/);
 console.log('PASS: native callable RPC receiver/args/result; prepare ordering/failure; concurrent preparation reuse; late disposal; cleanup ownership');

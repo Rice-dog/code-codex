@@ -225,7 +225,7 @@ dependencies = [
 
 [[package]]
 name = "cdp-client"
-version = "0.6.67"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "base64",
@@ -320,7 +320,7 @@ checksum = "c8d4a3bb8b1e0c1050499d1815f5ab16d04f0959b233085fb31653fbfc9d98f9"
 
 [[package]]
 name = "code-codex"
-version = "0.6.67"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "base64",
@@ -330,9 +330,14 @@ dependencies = [
  "dunce",
  "embed-resource",
  "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "junction",
  "known-folders",
+ "notify",
  "process-wrap",
+ "rand 0.8.7",
  "rcgen",
  "regex-automata",
  "reqwest",
@@ -344,6 +349,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "thiserror 2.0.19",
+ "time",
  "tokio",
  "tokio-tungstenite",
  "tokio-util",
@@ -373,7 +379,7 @@ checksum = "3d52eff69cd5e647efe296129160853a42795992097e8af39800e1060caeea9b"
 
 [[package]]
 name = "context-resolver"
-version = "0.6.67"
+version = "0.7.0"
 dependencies = [
  "process-wrap",
  "serde",
@@ -839,6 +845,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
+name = "httpdate"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
+
+[[package]]
 name = "hyper"
 version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -851,6 +863,7 @@ dependencies = [
  "http",
  "http-body",
  "httparse",
+ "httpdate",
  "itoa",
  "pin-project-lite",
  "smallvec",
@@ -3022,7 +3035,7 @@ checksum = "f17a85883d4e6d00e8a97c586de764dabcc06133f7f1d55dce5cdc070ad7fe59"
 
 [[package]]
 name = "workspace-service"
-version = "0.6.67"
+version = "0.7.0"
 dependencies = [
  "cap-fs-ext",
  "cap-primitives",

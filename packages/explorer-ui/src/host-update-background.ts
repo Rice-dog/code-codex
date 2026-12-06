@@ -3,7 +3,7 @@ import {inspectComposerBackdrop} from './native-composer-backdrop';
 import {inspectSidePanelOpacity} from './native-side-panel-opacity';
 import {nativeSettingsBackgroundCss} from './native-background-surfaces';
 import {NativePaintTargets} from './native-paint-targets';
-import {CONVERSATION_TRANSPARENCY_SELECTOR,NATIVE_CONVERSATION_TOP_FADE_SELECTOR,NATIVE_PAGE_FRAME_SELECTOR,NATIVE_TURN_CHANGE_CARD_SELECTOR,NATIVE_TURN_CHANGE_ROW_SELECTOR,NATIVE_WORKSPACE_BACKING_SELECTOR,NATIVE_WORKSPACE_SELECTOR} from './native-workspace-background';
+import {CONVERSATION_TRANSPARENCY_SELECTOR,NATIVE_CONVERSATION_TOP_FADE_SELECTOR,NATIVE_DOT_BACKINGS,NATIVE_DOT_BROWSER_BACKING,NATIVE_DOT_COMPOSER_INSET,NATIVE_DOT_COMPOSER_PAINT,NATIVE_DOT_CUSTOMIZE,NATIVE_DOT_EDITOR,NATIVE_DOT_EDITOR_SCRIM,NATIVE_DOT_PAINT_SCOPE,NATIVE_DOT_PROFILE_PAINT,NATIVE_DOT_TOOL_DECORATION,NATIVE_DOT_TRANSCRIPT,NATIVE_PAGE_FRAME_SELECTOR,NATIVE_TURN_CHANGE_CARD_SELECTOR,NATIVE_TURN_CHANGE_ROW_SELECTOR,NATIVE_WORKSPACE_BACKING_SELECTOR,NATIVE_WORKSPACE_SELECTOR} from './native-workspace-background';
 import {BACKGROUND_SURFACE_ATTRIBUTES} from './components/styles/background-surfaces';
 import {unexpectedPaint} from './host-paint-inspection';
 import {activePageElements,SPLIT_MAIN_VIEW_SELECTOR,SPLIT_MAIN_FRAME_SELECTOR} from './adapters/codex-26.715';
@@ -26,7 +26,7 @@ const sceneTargets = [
 
 export function mountedExplorer(): HTMLElement | undefined {
   const trees = [...document.querySelectorAll<HTMLElement>(treeSelector)].filter(tree =>
-    tree.shadowRoot?.querySelector('.preview-market-popover'));
+    tree.isConnected && !tree.closest('[inert],[aria-hidden="true"]') && tree.shadowRoot?.querySelector('.preview-market-popover'));
   return trees.length === 1 ? trees[0] : undefined;
 }
 
@@ -140,11 +140,53 @@ export function inspectNativeSurfaceLayers(doc: Document, main: Element | undefi
     : {status:'manual',detail:'No visible, non-hovered turn-change file rows are mounted.'}];
 }
 
-function paintResult(nodes: Element[], label: string): ProbeResult {
+function paintResult(nodes: Element[], label: string, includeBottomBorder = false): ProbeResult {
   if (!nodes.length) return {status:'manual',detail:`No mounted ${label} to inspect.`};
-  const painted = unexpectedPaint(nodes);
+  const painted = unexpectedPaint(nodes,includeBottomBorder);
   return painted.length ? {status:'issue',detail:`Unexpected paint on ${label}: ${painted.join(' | ')}`}
     : {status:'passed',detail:`No extra paint on ${label}.`};
+}
+
+const visibleDotPaint = (node: Element) => node.getBoundingClientRect().width > 0 && node.checkVisibility({checkVisibilityCSS:true});
+
+export function inspectDotBackgroundPaint(doc: Document): ProbeResult {
+  if (!doc.documentElement.matches(NATIVE_DOT_PAINT_SCOPE)) {
+    return {status:'manual',detail:'An active background and a selected native Dot conversation are required.'};
+  }
+  const transcripts = activePageElements(doc,NATIVE_DOT_TRANSCRIPT).filter(visibleDotPaint);
+  if (transcripts.length !== 1) {
+    return {status:'manual',detail:'A unique visible native Dot transcript is required for live paint inspection.'};
+  }
+  const parts = [
+    [NATIVE_DOT_BACKINGS, 'Dot transcript backings'],
+    [NATIVE_DOT_COMPOSER_PAINT, 'Dot composer decoration'],
+    [NATIVE_DOT_PROFILE_PAINT, 'Dot profile badge backing'],
+    [NATIVE_DOT_COMPOSER_INSET, 'Dot composer bottom inset', true],
+  ] as const;
+  const results = parts.map(([selector,label,includeBottomBorder]) => paintResult(activePageElements(doc,selector).filter(visibleDotPaint),label,includeBottomBorder));
+  const issues = results.filter(result => result.status === 'issue');
+  if (issues.length) return {status:'issue',detail:issues.map(result => result.detail).join(' ')};
+  const missing = results.filter(result => result.status === 'manual');
+  if (missing.length) return {status:'manual',detail:missing.map(result => result.detail).join(' ')};
+  return {status:'passed',detail:'The native Dot transcript, composer decoration, composer bottom inset and profile badge add no unwanted paint.'};
+}
+
+export function inspectDotPanelsPaint(doc: Document): ProbeResult {
+  if (!doc.documentElement.matches(NATIVE_DOT_PAINT_SCOPE)) {
+    return {status:'manual',detail:'An active background and native Dot conversation are required.'};
+  }
+  const surfaces = activePageElements(doc,`:is(${NATIVE_DOT_CUSTOMIZE},${NATIVE_DOT_EDITOR})`).filter(visibleDotPaint);
+  const backings = activePageElements(doc,`:is(${NATIVE_DOT_TOOL_DECORATION},${NATIVE_DOT_BROWSER_BACKING},${NATIVE_DOT_EDITOR_SCRIM})`).filter(visibleDotPaint);
+  if (!surfaces.length && !backings.length) return {status:'manual',detail:'Open a native Dot panel to inspect its paint.'};
+  const paint = paintResult(backings,'Dot editor and tool decoration');
+  const win = doc.defaultView!;
+  const alpha = Number(win.getComputedStyle(doc.documentElement).getPropertyValue('--code-codex-mask-utility').trim() || '.66');
+  if (surfaces.some(node => {
+    const style = win.getComputedStyle(node);
+    const color = /^rgba?\(([^)]+)\)$/.exec(style.backgroundColor)?.[1]?.split(',').map(Number);
+    return !color || Math.abs((color[3] ?? 1)-alpha)>.005 || style.backgroundImage !== 'none';
+  })) return {status:'issue',detail:'A mounted Dot panel backing does not follow utility opacity.'};
+  return paint.status === 'issue' ? paint : {status:'passed',detail:'Mounted Dot panel surfaces follow the shared opacity without additional decorative paint.'};
 }
 
 export function inspectSettingsPaint(doc:Document): ProbeResult {

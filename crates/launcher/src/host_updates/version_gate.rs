@@ -65,6 +65,7 @@ fn saved_snapshot(dir: &Path, a: &Attempt) -> io::Result<Snapshot> {
     }
     Ok(snapshot)
 }
+#[cfg(test)]
 pub(super) fn check(
     dir: &Path,
     previous: Option<&Snapshot>,
@@ -75,6 +76,7 @@ pub(super) fn check(
 ) -> io::Result<Value> {
     check_components(dir, previous, to, &[], force, cancel, scan)
 }
+#[cfg(test)]
 pub(super) fn check_components(
     dir: &Path,
     previous: Option<&Snapshot>,
@@ -84,11 +86,19 @@ pub(super) fn check_components(
     cancel: Option<&tokio_util::sync::CancellationToken>,
     scan: impl FnOnce() -> io::Result<Snapshot>,
 ) -> io::Result<Value> {
+    check_package(dir, previous, to, "", runtimes, force, cancel, scan)
+}
+pub(super) fn check_package(
+    dir: &Path, previous: Option<&Snapshot>, to: &str, package: &str,
+    runtimes: &[runtime::RuntimePackage], force: bool,
+    cancel: Option<&tokio_util::sync::CancellationToken>,
+    scan: impl FnOnce() -> io::Result<Snapshot>,
+) -> io::Result<Value> {
     let from = previous.map(|p| p.version.as_str()).unwrap_or("");
     let from_runtime = previous.map(|p| runtime::identity(&p.runtimes)).unwrap_or_default();
     let to_runtime = runtime::identity(runtimes);
     // Rule-only changes still require explicit retry; a Runtime change is a host update.
-    if !force && previous.is_some_and(|p| p.complete && p.version == to && from_runtime == to_runtime) {
+    if !force && previous.is_some_and(|p| p.complete && p.version == to && (package.is_empty() || p.package == package) && from_runtime == to_runtime) {
         write_status(dir, "version_unchanged", from, to)?;
         return Ok(
             json!({"status":"version_unchanged","version":to,"scanned":false,"baselinePromoted":false}),
@@ -96,6 +106,9 @@ pub(super) fn check_components(
     }
     let mut journal = load_journal(dir)?;
     let relation = if from_runtime.is_empty() && to_runtime.is_empty() { key(from, to) } else { hash(&encode(&[from, to, &from_runtime, &to_runtime])?) };
+    let relation=if !package.is_empty() && previous.is_some_and(|p|p.package!=package) {
+        hash(&encode(&[relation.as_str(),previous.map(|p|p.package.as_str()).unwrap_or_default(),package])?)
+    } else { relation };
     if !force {
         if let Some(a) = journal.get(&relation) {
             if a.from != from || a.to != to || a.from_runtime != from_runtime || a.to_runtime != to_runtime {
@@ -103,14 +116,20 @@ pub(super) fn check_components(
             }
             if a.state == "complete" {
                 match saved_snapshot(dir, a) {
-                    Ok(snapshot) => {
+                    Ok(snapshot) if package.is_empty() || snapshot.package == package => {
+                        let latest = dir.join("latest.json");
+                        let current = latest.exists().then(|| read_json(&latest)).transpose()?;
+                        if current.as_ref().and_then(|value|value["id"].as_str())!=a.report.as_deref() {
+                            let id=a.report.as_deref().expect("verified report id");
+                            super::restore_report_pointer(dir,id,&snapshot)?;
+                        }
                         atomic(&dir.join("baseline.json"), &snapshot)?;
                         write_status(dir, "already_checked", from, to)?;
                         return Ok(
                             json!({"status":"already_checked","version":to,"scanned":false,"baselinePromoted":true}),
                         );
                     }
-                    Err(_) => {
+                    _ => {
                         write_status(dir, "retry_required", from, to)?;
                         return Ok(
                             json!({"status":"retry_required","version":to,"scanned":false,"reason":"HOST_UPDATE_REPORT_UNVERIFIED: The recorded completed snapshot could not be verified."}),
@@ -139,7 +158,7 @@ pub(super) fn check_components(
     write_status(dir, "scanning", from, to)?;
     let result = (|| {
         let current = scan()?;
-        if current.version != to || runtime::identity(&current.runtimes) != to_runtime {
+        if current.version != to || !package.is_empty() && current.package != package || runtime::identity(&current.runtimes) != to_runtime {
             return Err(io::Error::other("official version changed during scan"));
         }
         if cancel.is_some_and(|c| c.is_cancelled()) {

@@ -23,8 +23,9 @@ struct Control {
     released: AtomicBool,
     held: AtomicU8,
 }
-pub(super) struct Gate(Arc<Control>);
+pub(super) struct Gate(Arc<Control>,u32);
 impl Gate {
+    pub(super) fn pid(&self)->u32 { self.1 }
     pub(super) fn held(&self) -> u8 { self.0.held.load(Ordering::Acquire) }
     pub(super) fn start(pid: u32) -> Option<Self> {
         let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
@@ -34,7 +35,7 @@ impl Gate {
         let control = state.clone();
         std::thread::Builder::new().name("startup-window-presentation".into())
             .spawn(move || run(control, pid, process)).ok()?;
-        Some(Self(state))
+        Some(Self(state,pid))
     }
 }
 impl Drop for Gate {

@@ -60,7 +60,9 @@ export async function retireLegacyAccountAdapter(recovery?:AccountRequest,curren
    stage='preflight-info';
    try{info=await observe(port);}
    catch(error){
-    if((error as {code?:unknown})?.code==='ACCOUNT_FEATURE_SUSPENDED'&&recovery){
+    const code=(error as {code?:unknown})?.code;
+    const legacyRendererArchive=code==='ACCOUNT_PROTOCOL'&&error instanceof Error&&error.message==='Official host assets are unavailable.';
+    if(code==='ACCOUNT_FEATURE_SUSPENDED'&&recovery){
      // Older compositions can wrap the local rejecting slot without retaining
      // its marker. Never infer an idle native lease from that error alone.
      stage='suspended-account-preflight';
@@ -69,23 +71,25 @@ export async function retireLegacyAccountAdapter(recovery?:AccountRequest,curren
      if(!port.beginAccountHandoff)throw Object.assign(Error('ACCOUNT_UPGRADE_UNVERIFIED: The suspended wrapper cannot be drained safely.'),{code:'ACCOUNT_UPGRADE_UNVERIFIED'});
      handoff=await port.beginAccountHandoff();suspended();handoff.seal?.();handoff.release();retired.add(port);released=true;
      event('retired-suspended',{reason:'wrapped-suspended-slot',exclusiveLeaseVerified:true,nativeLeaseReleased:false,previousEndpointRetired:true,activeTasks:0});
-    }else if((error as {code?:unknown})?.code==='ACCOUNT_HOST_UNSUPPORTED'&&recovery){
-     // This exact native error is emitted before owner/credential state is
-     // loaded. A successfully qualified service caches that success. It does
-     // not mean an existing adapter/lease may be discarded on a generic error.
+    }else if((code==='ACCOUNT_HOST_UNSUPPORTED'||legacyRendererArchive)&&recovery){
+     // These two known qualification failures occur before owner state loads.
+     // The old app.asar-only core used ACCOUNT_PROTOCOL for this exact message.
+     // Its replacement must independently qualify and acquire the idle lease.
      stage='unsupported-account-preflight';uninitialized();
      try{await idle(recovery,await recovery<AccountsInfo>({action:'info'}));}
-     catch(candidate){if((candidate as {code?:unknown})?.code!=='ACCOUNT_HOST_UNSUPPORTED')throw candidate;accountUnavailable=true;}
+     catch(candidate){if(legacyRendererArchive||(candidate as {code?:unknown})?.code!=='ACCOUNT_HOST_UNSUPPORTED')throw candidate;accountUnavailable=true;}
      uninitialized();
      if(!port.beginAccountHandoff)throw Object.assign(Error('ACCOUNT_UPGRADE_UNVERIFIED: The uninitialized endpoint cannot be drained safely.'),{code:'ACCOUNT_UPGRADE_UNVERIFIED'});
      handoff=await port.beginAccountHandoff();uninitialized();handoff.seal?.();handoff.release();retired.add(port);released=true;
-     event('retired-uninitialized',{reason:'unsupported-account-profile',errorCode:'ACCOUNT_HOST_UNSUPPORTED',accountFeatureUnavailable:accountUnavailable,accountStateLoaded:false,nativeLeaseReleased:false,previousEndpointRetired:true});
+     event('retired-uninitialized',{reason:legacyRendererArchive?'legacy-renderer-archive-layout':'unsupported-account-profile',errorCode:code,accountFeatureUnavailable:accountUnavailable,accountStateLoaded:false,nativeLeaseReleased:false,previousEndpointRetired:true});
     }else{
-    if(!(error&&typeof error==='object'&&'code' in error&&error.code==='TIMEOUT')||!recovery)throw error;
-    // A replacement can recover a dead endpoint only by acquiring the native
-    // exclusive lease. A live holder rejects this path; never steal or kill it.
-    stage='replacement-exclusive-check';info=await idle(recovery,await recovery<AccountsInfo>({action:'info'}));
-    released=true;retired.add(port);port.retireAfterExclusiveProbe?.();event('recovered',{reason:'previous-transport-timeout',exclusiveLeaseVerified:true,activeTasks:0});
+     const previousReleased=code==='ACCOUNT_RUNTIME_RETIRED'&&error instanceof Error&&error.message.includes('stage=post-release-observation;');
+     if((code!=='TIMEOUT'&&!previousReleased)||!recovery)throw error;
+     // A live owner still rejects the replacement's exclusive lease probe.
+     stage='replacement-exclusive-check';info=await idle(recovery,await recovery<AccountsInfo>({action:'info'}));
+     if(!current())throw Object.assign(Error('ACCOUNT_HANDOFF_YIELDED: A newer activation cancelled this handoff.'),{code:'ACCOUNT_HANDOFF_YIELDED'});
+     released=true;retired.add(port);port.retireAfterExclusiveProbe?.();retireDocumentBinding(port.runtimeIdentity);
+     event('recovered',{reason:previousReleased?'previous-lease-already-released':'previous-transport-timeout',exclusiveLeaseVerified:true,activeTasks:0});
     }
    }
    if(!released){

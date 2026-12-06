@@ -1,5 +1,6 @@
 {
   "context.copyAbsolute": "复制绝对路径",
+  "plugin.download.queued": "排队等待下载",
   "context.copyRelative": "复制相对路径",
   "context.delete": "删除",
   "context.newFile": "新建文件",

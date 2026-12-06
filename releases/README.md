@@ -1,23 +1,25 @@
-# Code-Codex v0.6.67
+# Code-Codex v0.7.0
 
 ## 简体中文
 
-以下是 **v0.6.57 → v0.6.67** 的累计更新。[查看完整改动](https://github.com/Rice-dog/code-codex/compare/v0.6.57...v0.6.67)
+以下是 **v0.6.67 → v0.7.0** 的累计更新。[查看完整改动](https://github.com/Rice-dog/code-codex/compare/v0.6.67...v0.7.0)
 
-- **流体字符背景。** ASCII 字符随液面流动，可用鼠标激起涟漪。可调整字符密度、流动和开场效果，也可用作启动背景。代码独立实现，视觉参考 [React Bits Pro · Liquid ASCII](https://pro.reactbits.dev/docs/components/liquid-ascii?browse=components)。
-- **文件树切换。** 在同一项目的对话之间切换时保留已展开目录。修复从已有对话切到新对话时，文件树短暂跳到窗口最左侧的问题。
-- **启动动画与官方更新。** 修复启用启动动画时先露出原生加载 Logo 的问题。官方更新重开时，改进原生窗口的退出和 Code-Codex 接续启动。
-- **兼容检测。** 补充文件树过渡和启动首帧检查，并记录隔离场景的逐项结果。报告区分检查异常和仍需现场验证的项目。
+- **月海地图。** 新增从月面仰望地球的动态背景，带赛博朋克风格开场。可调节总体亮度与渲染分辨率。用作启动背景时，开场结束后才展示月面场景。
+- **背景与 Dot。** 调整 Dot 聊天区、输入区和弹层的背景样式。启动背景选择器加入月海地图和流体字符预览。
+- **插件市场与更新。** 已启用的插件有新版时会自动下载并保留设置。最多同时下载五个，超出的进入队列。文件树版本号弹窗持续显示下载、安装和热加载状态。
+- **问题反馈。** 从顶部菜单打开分步反馈面板。GitHub 表单会预填版本信息，面板可复制脱敏运行日志，并在 GitHub 提交后显示结果。
+- **兼容检测。** 可从顶部菜单启用兼容检测。检测报告分别显示检查结果和仍待验证的场景，背景插件在独立渲染进程中验证。
 
-已核对本机安装文件与已登录窗口的接管。文件树过渡经过 Chromium 回归测试，启动首帧经过隔离的官方客户端冷启动验证。跨官方版本的完整更新重启仍待现场验证。Windows 用户可点击文件树右下角的版本号更新，或下载下方安装包并用 `SHA256SUMS.txt` 核对。
+Windows 用户可点击文件树右下角的版本号更新，或下载 Release 中的 EXE、MSI 或 ZIP，并用 `SHA256SUMS.txt` 核对下载文件。
 
 ## English
 
-Cumulative changes from **v0.6.57 to v0.6.67**. [Compare the full changes](https://github.com/Rice-dog/code-codex/compare/v0.6.57...v0.6.67)
+Cumulative changes from **v0.6.67 to v0.7.0**. [Compare the full changes](https://github.com/Rice-dog/code-codex/compare/v0.6.67...v0.7.0)
 
-- **Liquid ASCII background.** ASCII glyphs move with a fluid surface and ripple under the pointer. Adjust glyph density, fluid motion, and the opening effect, or use it as a startup background. Independently implemented using [React Bits Pro · Liquid ASCII](https://pro.reactbits.dev/docs/components/liquid-ascii?browse=components) as a visual reference.
-- **File tree transitions.** Keep expanded directories when switching chats within the same project. Fix the brief jump to the far left when opening a new chat from an existing one.
-- **Startup animation and official updates.** Prevent the native loading logo from flashing before the configured startup animation. Improve the native window exit and Code-Codex handoff when the official updater restarts the app.
-- **Compatibility checks.** Check file tree transitions and the first startup frame, and record individual results from isolated scenarios. Reports identify failures and scenarios that still need live verification.
+- **Lunar Earthrise.** A live view of Earth from the lunar surface with a cyberpunk-style opening. Adjust overall brightness and render resolution. When used at startup, the scene is revealed after the opening.
+- **Backgrounds and Dot.** Updated background styling for the Dot conversation, composer, and overlays. The startup background picker now previews Lunar Earthrise and Liquid ASCII.
+- **Plugin market and updates.** Enabled plugins download new versions automatically and keep their settings. Up to five downloads run at a time, with additional downloads queued. The file tree's version popover shows download, installation, and hot reload progress.
+- **Issue feedback.** Open the guided feedback panel from the top menu. It pre-fills version details on the GitHub form, lets you copy redacted runtime logs, and shows the result after you submit on GitHub.
+- **Compatibility checks.** Enable compatibility checks from the top menu. Reports show results and scenarios still awaiting verification. Background plugins are checked in a separate renderer process.
 
-Local installed files and handoff in a signed-in window were verified. File tree transitions passed Chromium regression tests, and the first startup frame was checked in an isolated cold start of the official client. A full restart across an official Codex version update remains to be verified live. On Windows, click the version number at the bottom-right of the file tree or download an installer below and verify it against `SHA256SUMS.txt`.
+On Windows, click the version number at the bottom right of the file tree to update, or download the EXE, MSI, or ZIP from the Release and verify it against `SHA256SUMS.txt`.

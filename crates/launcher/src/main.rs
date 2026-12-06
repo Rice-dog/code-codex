@@ -7,6 +7,7 @@ mod discovery;
 mod early_startup;
 mod exit_codes;
 mod fault_diagnostics;
+mod feedback;
 #[allow(dead_code)]
 mod gui_support;
 // Common language facade used by the core and the windowless entry point.
@@ -92,6 +93,9 @@ enum LogFormat {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Restore only Code-Codex's marked official thread-retention setting.
+    #[command(hide = true)]
+    RestoreNativeUnloadConfig,
     /// Read-only local official-package change ledger and per-user observation task.
     HostUpdates {
         #[arg(long)] force: bool,
@@ -99,6 +103,9 @@ enum Commands {
         #[arg(long, conflicts_with_all=["register","unregister","force"])] validate: bool,
         /// Explicit launch-owned loopback endpoint for read-only host checks.
         #[arg(long, requires="validate")] port: Option<u16>,
+        /// Attach the outcome of an actual dedicated Edge call to this validation.
+        #[arg(long, value_enum, requires_all=["validate","port"])]
+        edge_observation: Option<host_updates::validation::EdgeObservation>,
         #[arg(long, conflicts_with="unregister")] register: bool,
         #[arg(long)] unregister: bool,
     },
@@ -107,6 +114,7 @@ enum Commands {
         #[arg(long)] port:u16,
         #[arg(long)] pid:u32,
         #[arg(long)] created_ms:u64,
+        #[arg(long)] confirmation:String,
     },
     #[command(hide=true)]
     OfficialUpdateFollow {
@@ -343,12 +351,18 @@ async fn application_main() -> ExitCode {
             }
         };
     }
+    if matches!(&cli.command, Some(Commands::RestoreNativeUnloadConfig)) {
+        return match accounts::native_unload_config::reconcile(false) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(error) => { eprintln!("{}: {}", error.code, error.message); ExitCode::from(25) }
+        };
+    }
     // Small JSON/text protocol: no GUI diagnostics or CDP discovery in this worker.
     if let Some(Commands::StartupRecoveryWindow { pid, created_ms, image, close, after_official_update }) = &cli.command {
         return startup_conflict::window_operation(*pid, *created_ms, image, *close, *after_official_update);
     }
-    if let Some(Commands::HostUpdates { force, register, unregister, validate, port }) = &cli.command {
-        let result = if *validate {host_updates::validation::run(port.map(cdp_client::CdpEndpoint::loopback), true, None).await} else if *register || *unregister { if *register {Err(std::io::Error::other("HOST_UPDATE_STARTUP_ONLY: Periodic registration was retired. Use startup observation or --force."))}else{host_updates::scheduler::configure(false)} } else { host_updates::run(*force) };
+    if let Some(Commands::HostUpdates { force, register, unregister, validate, port, edge_observation }) = &cli.command {
+        let result = if *validate {host_updates::validation::run_with_edge_observation(port.map(cdp_client::CdpEndpoint::loopback), true, None, *edge_observation).await} else if *register || *unregister { if *register {Err(std::io::Error::other("HOST_UPDATE_STARTUP_ONLY: Periodic registration was retired. Use startup observation or --force."))}else{host_updates::scheduler::configure(false)} } else { host_updates::run(*force) };
         return match result {Ok(value)=>{println!("{value}");ExitCode::SUCCESS},Err(error)=>{eprintln!("HOST_UPDATE_CHECK: {error}");ExitCode::from(23)}};
     }
     initialize_logging(cli.log_format);
@@ -357,6 +371,7 @@ async fn application_main() -> ExitCode {
         .unwrap_or_else(|| Commands::Run(default_run_args()));
     let mode = match &command {
         Commands::HostUpdates {..} => "host-updates",
+        Commands::RestoreNativeUnloadConfig => "restore-native-unload-config",
         Commands::MenuRestart {..} => "menu-restart",
         Commands::OfficialUpdateFollow {..} => "official-update-follow",
         Commands::Run(_) => "run",
@@ -376,7 +391,8 @@ async fn application_main() -> ExitCode {
     process_preflight::observe_origin(mode);
     let result = match command {
         Commands::HostUpdates {..} => unreachable!("handled before initialization"),
-        Commands::MenuRestart {port,pid,created_ms} => menu_restart::run(port,pid,created_ms).await.map_err(AppError::StartupConflict),
+        Commands::RestoreNativeUnloadConfig => unreachable!("handled before initialization"),
+        Commands::MenuRestart {port,pid,created_ms,confirmation} => menu_restart::run(port,pid,created_ms,confirmation).await.map_err(AppError::StartupConflict),
         Commands::OfficialUpdateFollow {port,pid,created_ms,from_version,image,ready} => official_update::follow(port,pid,created_ms,from_version,image,ready).await.map_err(AppError::StartupConflict),
         Commands::Run(args) => run(args).await,
         Commands::LoginStartup { .. } => unreachable!("handled before initialization"),
@@ -391,7 +407,7 @@ async fn application_main() -> ExitCode {
             let result = if let Some(directory) = import_dir {
                 plugin_store::import_directory(&directory)
             } else {
-                plugin_store::status()
+                plugin_store::status(false)
             };
             result
                 .map(|value| println!("{value}"))
@@ -1295,7 +1311,7 @@ mod test_imports {
     };
     pub(super) use crate::process_guard::{
         AttachedProcess, CodexProcessGuard, PortReservation, ProcessGuardError,
-        discover_listener_port, is_executable_running, launched_process_state,
+        is_executable_running, launched_process_state,
         verify_listener_executable, verify_listener_owner,
     };
     pub(super) use crate::startup_diagnostics::StartupDiagnostic;

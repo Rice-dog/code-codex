@@ -1,6 +1,25 @@
 use super::*;
 const MAX_FILES: usize = 50_000;
 const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+fn file_kind(name: &str) -> &'static str {
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        let resource = matches!(
+            ext.as_str(),
+            "png"
+                | "jpg"
+                | "jpeg"
+                | "webp"
+                | "gif"
+                | "ico"
+                | "woff"
+                | "woff2"
+                | "ttf"
+                | "mp3"
+                | "wav"
+                | "mp4"
+        );
+    if resource { "resource" } else { "code_or_unknown" }
+}
 struct Scan<'a> {
     cancel: Option<tokio_util::sync::CancellationToken>,
     root: &'a Path,
@@ -12,6 +31,9 @@ struct Scan<'a> {
     bytes: u64,
     started: Instant,
     rules: Vec<Rule>,
+    renderer_archive: Option<String>,
+    renderer_modules: Option<Value>,
+    version: String,
 }
 impl Scan<'_> {
     fn budget(&self) -> io::Result<()> {
@@ -27,21 +49,31 @@ impl Scan<'_> {
             Ok(())
         }
     }
-    fn classify(&self, name: &str, bytes: Option<&[u8]>) -> Vec<String> {
+    fn classify(&self, name: &str, bytes: Option<&[u8]>) -> BTreeMap<String, Vec<String>> {
         let source = bytes.map(String::from_utf8_lossy);
         // ASAR is a container, not a dependency inherited by every nested asset.
-        let name = name.rsplit("!/").next().unwrap_or(name);
+        let component_path = name.strip_prefix("runtime/")
+            .and_then(|path| path.split_once('/').map(|(_, relative)|relative)).unwrap_or(name);
+        let qualified_name = component_path.to_ascii_lowercase();
+        let nested_name = qualified_name.rsplit("!/").next().unwrap_or(&qualified_name);
         self.rules
             .iter()
-            .filter(|r| {
-                r.paths
+            .filter_map(|r| {
+                let path_match = r.paths
                     .iter()
-                    .any(|p| name.to_ascii_lowercase().contains(&p.to_ascii_lowercase()))
-                    || source
-                        .as_ref()
-                        .is_some_and(|s| r.tokens.iter().any(|t| s.contains(t)))
+                    .any(|path| {
+                        let path = path.to_ascii_lowercase();
+                        if path.contains("!/") {
+                            qualified_name == path || qualified_name.strip_prefix("app/") == Some(path.as_str())
+                        } else {
+                            nested_name.contains(&path)
+                        }
+                    });
+                let token_match = source.as_ref().is_some_and(|s| r.tokens.iter().any(|t| s.contains(t)));
+                let evidence = [(path_match,"path"),(token_match,"content")].into_iter()
+                    .filter_map(|(matched,kind)|matched.then(||kind.to_owned())).collect::<Vec<_>>();
+                (!evidence.is_empty()).then(||(r.id.clone(),evidence))
             })
-            .map(|r| r.id.clone())
             .collect()
     }
     fn read(
@@ -81,35 +113,15 @@ impl Scan<'_> {
             }
             remaining -= n as u64;
         }
-        let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-        let resource = matches!(
-            ext.as_str(),
-            "png"
-                | "jpg"
-                | "jpeg"
-                | "webp"
-                | "gif"
-                | "ico"
-                | "woff"
-                | "woff2"
-                | "ttf"
-                | "mp3"
-                | "wav"
-                | "mp4"
-        );
         let deps = self.classify(name, Some(&body));
         self.entries.insert(
             name.into(),
             Entry {
                 size,
                 sha256: format!("{:x}", digest.finalize()),
-                kind: if resource {
-                    "resource"
-                } else {
-                    "code_or_unknown"
-                }
-                .into(),
-                dependencies: deps,
+                kind: file_kind(name).into(),
+                dependencies: deps.keys().cloned().collect(),
+                dependency_evidence: deps,
                 stamp,
             },
         );
@@ -166,7 +178,7 @@ impl Scan<'_> {
             let result: io::Result<()> = (|| {
                 let mut file = fs::File::open(&path)?;
                 self.read(&name, &mut file, meta.len(), stamp.clone())?;
-                if name.ends_with("resources/app.asar") {
+                if name.ends_with("resources/app.asar") || name.ends_with("resources/webview.asar") {
                     self.asar(&mut file, &name, &stamp, meta.len())?;
                 }
                 let after = fs::metadata(&path)?;
@@ -198,8 +210,9 @@ impl Scan<'_> {
             let name=format!("{}{}",self.prefix,file.name);
             if self.entries.contains_key(&name) { return Err(io::Error::other("Runtime block map has duplicate files")); }
             if let Some(sha256)=file.sha256 {
-                let dependencies=self.classify(&name,None);
-                self.entries.insert(name,Entry{size:file.size,sha256,kind:"code_or_unknown".into(),dependencies,stamp:"msix-declared-file-sha256-v1".into()});
+                let evidence=self.classify(&name,None);
+                let kind=file_kind(&name).to_owned();
+                self.entries.insert(name,Entry{size:file.size,sha256,kind,dependencies:evidence.keys().cloned().collect(),dependency_evidence:evidence,stamp:"msix-declared-file-sha256-v1".into()});
             } else {
                 // Older block maps may lack whole-file hashes. Read only those
                 // files, retaining the same path checks, budgets and cancellation.
@@ -235,31 +248,16 @@ impl Scan<'_> {
             }
             return Ok(());
         }
-        file.seek(SeekFrom::Start(0))?;
-        let mut raw = [0; 16];
-        file.read_exact(&mut raw)?;
-        let header = u32::from_le_bytes(raw[4..8].try_into().unwrap()) as u64;
-        let size = u32::from_le_bytes(raw[12..16].try_into().unwrap()) as usize;
-        if size == 0
-            || size > 32 * 1024 * 1024
-            || header > 32 * 1024 * 1024 + 16
-            || header < size as u64 + 8
-            || 8 + header > len
-        {
-            return Err(io::Error::other("asar header bound"));
+        let (tree,header)=crate::bootstrap::read_asar_header(file,len).map_err(io::Error::other)?;
+        self.asar_tree(file,&tree["files"],&format!("{name}!"),8+header,len,stamp,0)?;
+        if self.renderer_archive.as_deref()==Some(name) {
+            let archive=name.rsplit('/').next().unwrap_or(name);
+            self.renderer_modules=crate::accounts::host::renderer_modules_from_archive(
+                &self.version,archive,file,&tree,header,len,
+                |chunk|self.entries.get(&format!("{name}!/webview/assets/{chunk}")).map(|entry|entry.sha256.clone()),
+            ).ok();
         }
-        let mut bytes = vec![0; size];
-        file.read_exact(&mut bytes)?;
-        let tree: Value = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
-        self.asar_tree(
-            file,
-            &tree["files"],
-            &format!("{name}!"),
-            8 + header,
-            len,
-            stamp,
-            0,
-        )
+        Ok(())
     }
     fn asar_tree(
         &mut self,
@@ -294,13 +292,15 @@ impl Scan<'_> {
                 continue;
             }
             if e["unpacked"] == true || e["link"].is_string() {
+                let evidence=self.classify(&path,None);
                 self.entries.insert(
                     path.clone(),
                     Entry {
                         size: e["size"].as_u64().unwrap_or(0),
                         sha256: hash(&encode(e)?),
                         kind: "asar_external_reference".into(),
-                        dependencies: self.classify(&path, None),
+                        dependencies: evidence.keys().cloned().collect(),
+                        dependency_evidence: evidence,
                         stamp: stamp.into(),
                     },
                 );
@@ -374,6 +374,10 @@ pub(super) fn inventory_components(
         bytes: 0,
         started: Instant::now(),
         rules: rules(),
+        renderer_archive: crate::bootstrap::webview_archive(&install.executable).ok()
+            .and_then(|path|path.strip_prefix(root).ok().map(|relative|relative.to_string_lossy().replace('\\',"/"))),
+        renderer_modules: old.filter(|_|reuse).and_then(|snapshot|snapshot.renderer_modules.clone()),
+        version: install.version.clone(),
     };
     if reuse && old.is_some_and(|s|s.complete) {
         scan.entries.extend(old.unwrap().entries.iter().filter(|(name,_)|!name.starts_with("runtime/") && !name.starts_with("runtime-registration/")).map(|(n,e)|(n.clone(),e.clone())));
@@ -390,7 +394,8 @@ pub(super) fn inventory_components(
     for package in runtimes {
         let name = format!("runtime-registration/{}.json",package.package);
         let bytes = encode(package)?;
-        scan.entries.insert(name.clone(), Entry { size: bytes.len() as u64, sha256: hash(&bytes), kind: "code_or_unknown".into(), dependencies: scan.classify("runtime-registration/metadata.json",Some(&bytes)), stamp: "registration".into() });
+        let evidence=scan.classify("runtime-registration/metadata.json",Some(&bytes));
+        scan.entries.insert(name.clone(), Entry { size: bytes.len() as u64, sha256: hash(&bytes), kind: "code_or_unknown".into(), dependencies: evidence.keys().cloned().collect(), dependency_evidence:evidence, stamp: "registration".into() });
     }
     if let Some(package) = runtime::inventory_package(runtimes) {
         scan.prefix = format!("runtime/{}/",package.package);
@@ -406,6 +411,7 @@ pub(super) fn inventory_components(
     Ok(Snapshot {
         registry_hash: registry_hash(),
         runtimes: runtimes.to_vec(),
+        renderer_modules: scan.renderer_modules,
         schema: 2,
         version: install.version.clone(),
         package: install.package_full_name.clone().unwrap_or_default(),

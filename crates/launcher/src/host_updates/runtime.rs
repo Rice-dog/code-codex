@@ -14,6 +14,73 @@ pub(super) fn identity(packages: &[RuntimePackage]) -> String {
 pub(super) fn inventory_package(packages: &[RuntimePackage]) -> Option<&RuntimePackage> {
     packages.iter().max_by_key(|p| p.version.split('.').map(|n| n.parse::<u16>().unwrap_or(0)).collect::<Vec<_>>())
 }
+
+pub(super) fn declared_tools(package:&RuntimePackage, sha256:&str)->Value {
+    let path=Path::new(&package.root).join("runtime.json");
+    let Ok(meta)=crate::renderer_storage::regular(&path) else { return Value::Null; };
+    if meta.len()>128*1024 { return Value::Null; }
+    let Ok(bytes)=fs::read(path) else { return Value::Null; };
+    if hash(&bytes)!=sha256 { return Value::Null; }
+    serde_json::from_slice(&bytes).unwrap_or_default()
+}
+
+pub(super) fn runtime_group(path:&str)->Option<&str> {
+    let (_, path)=path.strip_prefix("runtime/")?.split_once('/')?;
+    if let Some(native)=path.strip_prefix("dependencies/native/") {
+        return Some(native.split('/').next().unwrap_or(native));
+    }
+    if let Some(dependency)=path.strip_prefix("dependencies/") {
+        return Some(dependency.split('/').next().unwrap_or(dependency));
+    }
+    if path.starts_with("plugins/") { return Some("bundled-plugins"); }
+    Some("package-entrypoints")
+}
+
+pub(super) fn impacted_tools(changes:&[Value], manifest:&Value, active:&[Value])->Vec<Value> {
+    let mut groups=BTreeMap::<&str,(usize,usize)>::new();
+    for change in changes.iter().filter(|change| change["change"]!="dependency_mapping_changed") {
+        let Some(group)=change["path"].as_str().and_then(runtime_group) else { continue; };
+        let counts=groups.entry(group).or_default();
+        counts.0+=1;
+        counts.1+=usize::from(change["dependencyIds"].as_array().is_some_and(|ids| !ids.is_empty()));
+    }
+    groups.into_iter().map(|(group,(changed,mapped))|{
+        let version=match group { "node"=>manifest["nodeVersion"].as_str(), "python"=>manifest["pythonVersion"].as_str(), _=>None };
+        let declared=manifest.is_object().then(|| version.is_some()
+            || group=="package-entrypoints"
+            || group=="bundled-plugins" && manifest["bundledPlugins"].as_array().is_some_and(|items| !items.is_empty())
+            || manifest["nativeDependencies"].as_array().is_some_and(|items| items.iter().any(|item| item==group)));
+        let observed=active.iter().any(|process| process["image"].as_str().is_some_and(|image| {
+            runtime_group(&format!("runtime/package/{image}"))==Some(group)
+        }));
+        json!({"toolchain":group,"changedFiles":changed,"mappedFiles":mapped,"declared":declared,
+            "declaredVersion":version,"matchingProcessObserved":observed})
+    }).collect()
+}
+pub(super) fn observed_packages(packages:&[RuntimePackage],children:&[(u32,PathBuf)])->Vec<Value> {
+    children.iter().filter_map(|(pid,image)|{
+        let image=image.to_str()?.replace('\\',"/");
+        for package in packages {
+            let root=package.root.replace('\\',"/");
+            let root=root.trim_end_matches('/');
+            if image.get(..root.len()).is_some_and(|prefix|prefix.eq_ignore_ascii_case(root))
+                && let Some(relative)=image.get(root.len()..).and_then(|part|part.strip_prefix('/'))
+                && !relative.is_empty() {
+                return Some(json!({"pid":pid,"package":package.package,"version":package.version,"image":relative}));
+            }
+        }
+        None
+    }).collect()
+}
+pub(super) fn observe_active(packages:&[RuntimePackage],parent:Option<&crate::process_guard::AttachedProcess>)->Vec<Value> {
+    #[cfg(windows)]
+    if !packages.is_empty() && let Some(parent)=parent {
+        return crate::process_preflight::child_images(parent).map_or_else(|_|Vec::new(),|children|observed_packages(packages,&children));
+    }
+    let _=(packages,parent);
+    Vec::new()
+}
+
 #[cfg(windows)]
 pub(super) fn registered() -> io::Result<Vec<RuntimePackage>> {
     use windows::Management::Deployment::PackageManager;

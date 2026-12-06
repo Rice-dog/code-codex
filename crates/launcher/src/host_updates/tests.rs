@@ -25,6 +25,25 @@ fn equal_version_startup_never_scans_or_rewrites_baseline_even_after_a_day() {
     assert!(!dir.path().join("attempts.json").exists());
 }
 #[test]
+fn unchanged_version_admits_changed_complete_package_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = snapshot();
+    commit(dir.path(), &original, None).unwrap();
+    let mut replacement = original.clone();
+    replacement.package = format!("{}-replacement", original.package);
+    let result = version_gate::check_package(
+        dir.path(), Some(&original), &replacement.version, &replacement.package, &[], false, None,
+        || Ok(replacement.clone()),
+    ).unwrap();
+    assert_eq!(result["status"], "complete");
+    assert_eq!(read_json(&dir.path().join("baseline.json")).unwrap()["package"], replacement.package);
+    let same = version_gate::check_package(
+        dir.path(), Some(&replacement), &replacement.version, &replacement.package, &[], false, None,
+        || panic!("identical complete package must not read its files"),
+    ).unwrap();
+    assert_eq!(same["scanned"], false);
+}
+#[test]
 fn successful_new_version_saves_report_then_automatically_promotes_baseline() {
     let dir = tempfile::tempdir().unwrap();
     let a = snapshot();
@@ -210,12 +229,14 @@ fn entry(body: &str, kind: &str, deps: &[&str]) -> Entry {
         size: body.len() as u64,
         sha256: hash(body.as_bytes()),
         kind: kind.into(),
+        dependency_evidence: BTreeMap::new(),
         dependencies: deps.iter().map(|s| s.to_string()).collect(),
         stamp: "1".into(),
     }
 }
 fn snapshot() -> Snapshot {
     Snapshot {
+        renderer_modules: None,
         registry_hash: "fixture".into(),
         runtimes: vec![],
         schema: 1,
@@ -228,6 +249,20 @@ fn snapshot() -> Snapshot {
         entries: BTreeMap::new(),
         issues: vec![],
     }
+}
+#[test]
+fn active_runtime_matches_process_image_not_the_newest_registration_or_a_similar_root() {
+    let packages=[
+        runtime::RuntimePackage{package:"old".into(),version:"1.0.0.0".into(),root:"C:\\Packages\\Runtime_1".into()},
+        runtime::RuntimePackage{package:"new".into(),version:"2.0.0.0".into(),root:"C:\\Packages\\Runtime_2".into()},
+    ];
+    let matches=runtime::observed_packages(&packages,&[
+        (1,PathBuf::from("c:\\PACKAGES\\Runtime_1\\node.exe")),
+        (2,PathBuf::from("C:\\Packages\\Runtime_10\\node.exe")),
+    ]);
+    assert_eq!(matches.len(),1);
+    assert_eq!(matches[0]["package"],"old");
+    assert_eq!(matches[0]["image"],"node.exe");
 }
 #[test]
 #[ignore = "Explicit startup-only version observation on installed official package; no file traversal or inference."]
@@ -438,21 +473,33 @@ fn shared_route_report_includes_implementation_and_acceptance_without_certifying
 #[test]
 fn complete_inventory_hashes_packed_unpacked_and_unknown_resources_without_source_logging() {
     let d = tempfile::tempdir().unwrap();
-    fs::create_dir(d.path().join("resources")).unwrap();
-    fs::write(d.path().join("ChatGPT.exe"), b"fixture").unwrap();
+    fs::create_dir_all(d.path().join("app/resources")).unwrap();
+    fs::write(d.path().join("AppxManifest.xml"), b"<Package/>").unwrap();
+    let mut install = installation(d.path());
+    install.executable = d.path().join("app/ChatGPT.exe");
+    fs::write(&install.executable, b"fixture").unwrap();
     let body = b"appServerManagers";
     asar(
-        &d.path().join("resources/app.asar"),
+        &d.path().join("app/resources/app.asar"),
         json!({"old-or-new.js":{"offset":"0","size":body.len()},"native.node":{"unpacked":true,"size":1},"alias":{"link":"old-or-new.js"}}),
         body,
     );
+    asar(
+        &d.path().join("app/resources/webview.asar"),
+        json!({"webview":{"files":{"index.html":{"offset":"0","size":1},"assets":{"files":{"123.abc.js":{"offset":"0","size":body.len()}}}}}}),
+        body,
+    );
     fs::write(d.path().join("logo.png"), b"x").unwrap();
-    let s = scan::inventory(&installation(d.path()), None, true).unwrap();
+    let s = scan::inventory(&install, None, true).unwrap();
     assert!(s.complete, "{:?}", s.issues);
-    let e = &s.entries["resources/app.asar!/old-or-new.js"];
+    let e = &s.entries["app/resources/app.asar!/old-or-new.js"];
     assert_eq!(e.sha256, hash(body));
     assert!(e.dependencies.contains(&"accounts".into()));
-    assert!(s.entries.contains_key("resources/app.asar!/native.node"));
+    let split = &s.entries["app/resources/webview.asar!/webview/assets/123.abc.js"];
+    assert_eq!(split.sha256, hash(body));
+    assert!(split.dependencies.contains(&"accounts".into()));
+    assert!(s.entries["app/resources/webview.asar!/webview/index.html"].dependencies.contains(&"accounts".into()));
+    assert!(s.entries.contains_key("app/resources/app.asar!/native.node"));
     assert!(
         !String::from_utf8(encode(&s).unwrap())
             .unwrap()

@@ -55,14 +55,14 @@ try {
     await controller.disable();return {shown,theme,released:canvasReleased,loads:packageLoads,leftover:!!document.querySelector('[data-fixture-background]')||document.documentElement.hasAttribute('data-code-codex-particle-image-background')};
   })()`),{shown:true,theme:'light',released:1,loads:0,leftover:false});
   const handoff = await browser.evaluate(`(async()=>{
-    const events=[],coordinator=new AppearanceCoordinator(),enabled=new Set(['old']);
+    const events=[],receipts=[],coordinator=new AppearanceCoordinator(),enabled=new Set(['old']);
     const former={enabled:true,async disable(){events.push('stop old');this.enabled=false;},async enable(){events.push('restore old');this.enabled=true;}};
     const next={enabled:false,async enable(prepared){events.push('enable new '+prepared);throw Error('fixture failure');}};
     const actions=new BackgroundActions({coordinator,enabled,connected:()=>true,entries:[{id:'old',label:'Old',runtime:former},{id:'new',label:'New',runtime:next}],prepare:async()=>{events.push('prepare');},ready:async()=>true,
-      holdBacking:()=>{events.push('hold');return()=>events.push('release');},leaveNativeTransparency:async()=>{},reconcileNative:async()=>{},transferTheme:()=>{},committed:()=>{},changed:()=>{},suspendHealth:()=>{},resumeHealth:()=>{},failed:()=>{},announce:()=>{}});
-    await actions.toggle('new');return {events,enabled:[...enabled]};
+      holdBacking:()=>{events.push('hold');return()=>events.push('release');},leaveNativeTransparency:async()=>{},reconcileNative:async()=>{},transferTheme:()=>{},committed:()=>{},observed:(...receipt)=>receipts.push(receipt),changed:()=>{},suspendHealth:()=>{},resumeHealth:()=>{},failed:()=>{},announce:()=>{}});
+    await actions.toggle('new');return {events,receipts,enabled:[...enabled]};
   })()`);
-  assert.deepEqual(handoff,{events:['prepare','hold','stop old','enable new true','restore old','release'],enabled:['old']});
+  assert.deepEqual(handoff,{events:['prepare','hold','stop old','enable new true','restore old','release'],receipts:[['old','release','passed'],['old','rollback','passed']],enabled:['old']});
   console.log('PASS: parallel theme and canvas preparation, dark backing before first frame, once-only package preparation and failed handoff restoration.');
 } finally {
   await browser.close();

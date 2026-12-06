@@ -79,6 +79,7 @@ export function mountStartupTransition(options: StartupTransitionOptions): Start
   let disposeVideoMetrics:(()=>void)|undefined;
   let cinema: ReturnType<typeof attachStartupCinema> | undefined;
   let background: ReturnType<typeof mountStartupBackground> | undefined;
+  let backgroundOpeningPending = false;
   let exitArmed = false;
   let exitReason: "ready" = "ready";
   const clipStart = Math.max(0, options.clipStart ?? 0);
@@ -93,6 +94,13 @@ export function mountStartupTransition(options: StartupTransitionOptions): Start
           if(message) {runtimeEvent('startup-animation','background renderer','failed',{id:options.backgroundId,reason:message});finish('disposed');}
         });
         if(phase === 'complete') { background.dispose(); resolve();return; }
+        if (background.openingComplete) {
+          backgroundOpeningPending = true;
+          void background.openingComplete.then(() => {
+            backgroundOpeningPending = false;
+            if (ready) signalReady();
+          });
+        }
         runtimeEvent('startup-animation','background renderer','preparing',{id:options.backgroundId});
         void Promise.resolve(background.ready).then(() => {
           if (phase !== 'complete') {
@@ -205,7 +213,7 @@ export function mountStartupTransition(options: StartupTransitionOptions): Start
     if (!ready) runtimeEvent("startup-animation", "native readiness", "signalled");
     if (phase !== "loading") return;
     ready = true;
-    if (revealedAt === undefined || readyTimer !== undefined) return;
+    if (revealedAt === undefined || backgroundOpeningPending || readyTimer !== undefined) return;
     const remainingMs = reducedMotion ? 0 : Math.max(0, minimumVisibleMs - (performance.now() - revealedAt));
     runtimeEvent("startup-animation", "readiness exit", remainingMs === 0 ? "starting" : "waiting for minimum", {currentVideoTime:video?.currentTime,remainingMinimumMs:Math.round(remainingMs),fadeDurationMs:exitDurationMs});
     if (remainingMs === 0) beginExit("ready");

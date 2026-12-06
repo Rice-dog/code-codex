@@ -5,7 +5,7 @@ import {clearParticleThemeLease,readCodexAppearanceTheme,readParticleThemeLease,
 import type {DarkBackgroundPluginId} from '../../contracts/explorer-model';
 import {ensureBackgroundPackage} from '../../plugin-load-diagnostics';
 import {recordCaughtRuntimeError} from '../../runtime-operations';
-export interface ManagedRenderer<S>{readonly ready?:Promise<void>;setSettings(settings:S):void;replay():void;dispose():void;readonly diagnostics?:unknown;}
+export interface ManagedRenderer<S>{readonly ready?:Promise<void>;waitForPresentation?(themeReady:Promise<void>):void;setSettings(settings:S):void;replay():void;dispose():void;readonly diagnostics?:unknown;}
 export interface ManagedBackgroundOptions<S,R extends ManagedRenderer<S>>{
  readonly id:DarkBackgroundPluginId;readonly packageId:string;readonly label:string;readonly layerAttribute:string;readonly canvasClass:string;readonly defaults:S;
  read():S;normalize(input:unknown):S;persist(settings:S):void;color(settings:S):string;
@@ -104,6 +104,7 @@ export class ManagedBackgroundController<Settings, Renderer extends ManagedRende
         }
         this.#notify();
       });
+      this.#renderer.waitForPresentation?.(theme);
       await Promise.all([theme, this.#renderer.ready]);
       if (!current()) return;
       if (this.config.deferPresentationUntilReady) layer.style.opacity = '1';

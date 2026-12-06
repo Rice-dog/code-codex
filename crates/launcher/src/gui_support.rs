@@ -1097,7 +1097,7 @@ $timer.Add_Tick({
                 $detail.Text = ConvertTo-CodeCodexUiText ([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[3])))
                 $form.Refresh()
                 Write-UiMarker $env:CLE_PROGRESS_ACK_PATH ($parts[0]+'|finish')
-                Write-UiEvent 'finish page' 'acknowledged' @{sequence=$parts[0]}
+                Write-UiEvent 'finish page' 'acknowledged' @{sequence=$parts[0];command=$parts[1]}
                 Update-CodeCodexFormLanguage $form
                 $script:lastCommand = $command
             } elseif ($parts.Length -eq 4 -and $parts[1] -eq 'checks') {
@@ -1145,6 +1145,7 @@ $timer.Add_Tick({
                 ))
                 $bar.Style = [System.Windows.Forms.ProgressBarStyle]::Marquee
                 $bar.MarqueeAnimationSpeed = 24
+                Write-UiEvent 'progress' 'indeterminate' @{stage=$status.Text}
                 $script:lastCommand = $command
             }
         }
@@ -1565,7 +1566,11 @@ impl ProgressDialog {
     }
 
     pub(crate) fn finish_setup(&mut self, message: &str) -> Result<(), String> {
-        let sequence = self.send("finish", 100, message)?;
+        self.finish_page("finish", message)
+    }
+
+    fn finish_page(&mut self, command: &str, message: &str) -> Result<(), String> {
+        let sequence = self.send(command, 100, message)?;
         self.wait_for_ack(sequence, "finish", Duration::from_secs(8))?;
         self.journal
             .event("Finish page", "awaiting user", json!({"userDeadline":null}));
@@ -1684,7 +1689,7 @@ impl ProgressDialog {
         Ok(())
     }
 
-    fn wait_for_user_close(&mut self) -> Result<(), String> {
+    pub(crate) fn wait_for_user_close(&mut self) -> Result<(), String> {
         loop {
             match self
                 .child

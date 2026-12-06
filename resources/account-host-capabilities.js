@@ -36,6 +36,29 @@ function runtimeFrom(namespace){
  if(found.size>1)throw failure('runtime-selection','runtime',found.size);
  return [...found][0];
 }
+/** Resolve the authenticated request client already initialized by the official renderer. */
+export async function loadHostResetClient(path,load=path=>import(/* @vite-ignore */path)){
+ if(!validHostModulePath(path))throw failure('module-path','manual-reset-client',0);
+ const address=numberedAddress.exec(path);
+ const namespace=await load(address?.[1]??path);
+ const runtime=address?runtimeFrom(namespace):undefined;
+ if(address&&!runtime)throw failure('runtime-contract','manual-reset-client',0);
+ const candidates=[];
+ const add=(exports,allowAliases=false)=>{
+  const named=Object.getOwnPropertyDescriptor(exports,'CodexRequest');
+  const descriptors=named?[named]:allowAliases?Object.values(Object.getOwnPropertyDescriptors(exports)).filter(d=>typeof d.value==='object'):[];
+  for(const descriptor of descriptors){
+   const value=descriptor.get?descriptor.get.call(exports):descriptor.value;
+   if(value&&typeof value==='object'&&method(value,'safeGet')&&method(value,'safePost')&&method(value,'getRequestBody'))candidates.push({value});
+  }
+ };
+ if(runtime){
+  const ids=Object.keys(runtime.c);
+  if(ids.length>32768)throw failure('runtime-cache-budget','manual-reset-client',ids.length);
+  for(const id of ids){const entry=Object.getOwnPropertyDescriptor(runtime.c,id)?.value;if(entry?.exports&&!entry.error)add(entry.exports);}
+ }else add(namespace,true);
+ return unique(candidates,'manual-reset-client').value;
+}
 function cachedRoleModules(runtime){
  const ids=Object.keys(runtime.c);if(ids.length>32768)throw failure('runtime-cache-budget','runtime',ids.length);
  const prior=runtimeRoleCache.get(runtime);if(prior?.count===ids.length)return prior.groups;

@@ -6,7 +6,7 @@ import {resolve} from 'node:path';
 import {launchFixture} from './browser-fixture.mjs';
 const ui=resolve('packages/explorer-ui'),{build}=createRequire(resolve(ui,'package.json'))('esbuild');
 const out=resolve('artifacts/host-update-probes-test');mkdirSync(out,{recursive:true});
-await build({entryPoints:[resolve(ui,'src/host-update-probes.ts')],bundle:true,format:'iife',globalName:'probe',outfile:resolve(out,'probe.js'),define:{__CODE_CODEX_VERSION__:JSON.stringify('0.0.1'),'location.href':JSON.stringify('app://-/index.html'),'location.protocol':JSON.stringify('app:'),'location.host':JSON.stringify('-')}});
+await build({stdin:{contents:"export * from './src/host-update-probes'; export {NATIVE_DOT_BACKGROUND_CSS} from './src/native-workspace-background';",resolveDir:ui},bundle:true,format:'iife',globalName:'probe',outfile:resolve(out,'probe.js'),define:{__CODE_CODEX_VERSION__:JSON.stringify('0.0.1'),'location.href':JSON.stringify('app://-/index.html'),'location.protocol':JSON.stringify('app:'),'location.host':JSON.stringify('-')}});
 const manager=`class Manager{getConversation(){} startTurn(){} getStreamRole(){} onNotification(){} onRequest(){} executeTurnStart(){} sendAppServerResponse(){}}`;
 const server=createServer((req,res)=>{res.setHeader('Content-Type',req.url.endsWith('.js')?'text/javascript; charset=utf-8':'text/html; charset=utf-8');
  if(req.url==='/probe.js')res.end(readFileSync(resolve(out,'probe.js')));
@@ -24,10 +24,87 @@ try{
  for(const id of ['regression.interfaces','regression.layout','regression.tree-route-mount','regression.models','regression.account-quota-card','regression.account-api-continuation','regression.official-update-handoff','regression.tree-version-startup','regression.tree-version-manual','regression.tree-version-install','regression.startup-video-selection','regression.startup-video-timeline'])assert.equal(r.checks.find(c=>c.id===id)?.status,'passed',id);
  const state=(id,result=r)=>result.checks.find(c=>c.id===id)?.status;
  assert.equal(state('host.interfaces'),'passed');checks.push('Production qualifier accepts real imported fixture modules independently of a version floor');
+ assert.equal(state('host.account-native-channel'),'passed');
+ const missing=await browser.evaluate('probe.probeHostUpdate(null)');
+ for(const id of ['host.interfaces','host.account-native-channel','host.account-manual-reset','host.quota'])assert.equal(state(id,missing),'manual',id);
+ for(const id of ['regression.interfaces','regression.account-behavior','host.layout','host.menu','host.theme'])assert.equal(state(id,missing),'passed',id);
+ checks.push('Missing renderer inventory leaves dependent checks pending while layout, menu, theme and controlled account checks still execute');
  assert.equal(state('host.layout'),'passed');checks.push('Production layout adapter executes on mounted fixture DOM');
  assert.equal(state('host.menu'),'passed');assert.equal(state('host.theme'),'passed');checks.push('Native menu/theme probes execute without clicking or modifying theme');
  assert.equal(state('host.composer'),'manual');assert.equal(state('host.quota'),'manual');checks.push('Absent composer/uninitialized quota roles remain unavailable, never passed or falsely broken');
  assert.equal(await browser.evaluate('window.rpc'),0);assert.equal(await browser.evaluate('window[Symbol.for("code-codex:account-host-profile:v1")]===originalProfile'),true);assert.equal(await browser.evaluate('document.documentElement.outerHTML'),before);checks.push('No native RPC, profile publication or DOM mutation');
+ assert.equal(state('host.dot-tree-visibility'), 'manual');
+ await browser.evaluate(`document.querySelector('aside').innerHTML='<button data-sidebar-cycle-item data-sidebar-destination="builtin:orbit:fixture" aria-current="page">Dot</button>';document.querySelector('main').innerHTML='<div data-code-codex-owned data-placement="inline">Tree</div>'`);
+ assert.equal(state('host.dot-tree-visibility', await run()), 'issue');
+ await browser.evaluate(`document.querySelector('[data-placement]').hidden=true`);
+ assert.equal(state('host.dot-tree-visibility', await run()), 'passed');
+ await browser.evaluate(`(() => {
+  document.documentElement.setAttribute('data-code-codex-custom-background','true');
+  document.querySelector('main').innerHTML='<div data-app-shell-focus-area="main"><div class="h-full min-h-0"><div class="messaging-root messaging-embedded" style="background:#171717"><main class="thread-pane" style="background:#171717"><div class="messaging-root messaging-embedded" style="background:#171717"><div class="thread-pane" style="background:#171717"><div class="message-bubble" style="background:#444">Dot message</div><div data-codex-composer-root><div class="absolute pointer-events-none transcriptBackdrop-new"><div aria-hidden="true" class="pointer-events-none" style="height:10px;background-image:linear-gradient(black,transparent)"></div></div><input style="background:#444"></div></div></div></main></div></div></div><div class="group/orbit-profile"><button data-orbit-profile-trigger>Avatar</button><div class="isolate"><span aria-hidden="true" class="pointer-events-none absolute bg-surface" style="display:block;width:50px;height:20px;background:#171717;--tw-shadow:0 0 0 1px black;box-shadow:var(--tw-shadow)"></span>Dot</div></div>';
+  const composer=document.querySelector('[data-codex-composer-root]');
+  const wrapper=document.createElement('div');
+  wrapper.className='composer-wrap';wrapper.style.borderBottom='16px solid #171717';
+  composer.before(wrapper);wrapper.append(composer);
+ })()`);
+ assert.equal(state('host.dot-background-paint',await run()),'issue');
+ await browser.evaluate(`(() => {const s=document.createElement('style');s.id='dot-fixture-css';s.textContent=probe.NATIVE_DOT_BACKGROUND_CSS;document.head.append(s)})()`);
+ assert.equal(state('host.dot-background-paint',await run()),'passed');
+ assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('.composer-wrap')).borderBottomWidth`),'16px');
+ assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('.composer-wrap')).borderBottomColor`),'rgba(0, 0, 0, 0)');
+ assert.equal(state('host.dot-panels-paint',await run()),'manual');
+ await browser.evaluate(`(() => {
+  const rail=document.querySelector('aside');rail.setAttribute('aria-hidden','true');
+  document.querySelector('[data-orbit-profile-trigger]').setAttribute('aria-expanded','true');
+  const overlay=document.createElement('div');overlay.id='dot-panel-fixture';
+  overlay.className='codex-dialog-overlay';overlay.dataset.state='open';overlay.style.background='black';
+  overlay.innerHTML='<div class="codex-dialog bg-surface" role="dialog" aria-modal="true" data-state="open" style="background:black"><div role="group"><button aria-pressed="true">Character</button></div></div>';
+  document.body.append(overlay);document.documentElement.style.setProperty('--code-codex-mask-utility','.35');
+ })()`);
+ const openedDot=await run();
+ assert.equal(state('host.dot-background-paint',openedDot),'passed');
+ assert.equal(state('host.dot-panels-paint',openedDot),'passed');
+ for (const alpha of [0,1]) {
+  await browser.evaluate(`document.documentElement.style.setProperty('--code-codex-mask-utility','${alpha}')`);
+  assert.equal(state('host.dot-panels-paint',await run()),'passed');
+ }
+ await browser.evaluate(`document.querySelector('.codex-dialog-overlay').style.setProperty('background-color','black','important')`);
+ assert.equal(state('host.dot-panels-paint',await run()),'issue');
+ await browser.evaluate(`document.querySelector('[data-orbit-profile-trigger]').removeAttribute('aria-expanded')`);
+ assert.equal(state('host.dot-background-paint',await run()),'manual');
+ assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('.codex-dialog')).backgroundColor`),'rgb(0, 0, 0)');
+ await browser.evaluate(`document.querySelector('#dot-panel-fixture').remove();document.querySelector('aside').removeAttribute('aria-hidden');document.querySelector('[data-orbit-profile-trigger]').removeAttribute('aria-expanded');document.documentElement.style.removeProperty('--code-codex-mask-utility')`);
+ await browser.evaluate(`(() => {
+  const tool=document.createElement('div');tool.id='dot-tools-fixture';
+  tool.innerHTML='<div data-orbit-profile><div data-summary-panel-variant="dynamic-isle" data-summary-panel-density="comfortable" style="background:black"><header class="sticky bg-surface-elevated-secondary" style="background:black">Customize</header></div></div><aside data-app-shell-focus-area="right-panel"><div role="tabpanel"><div class="flex size-full flex-col bg-surface" style="background:black"><div data-codex-cloud-computer><div id="dot-video" style="background:black">Video content</div></div></div></div></aside>';
+  document.body.append(tool);
+ })()`);
+ assert.equal(state('host.dot-panels-paint',await run()),'passed');
+ assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('#dot-video')).backgroundColor`),'rgb(0, 0, 0)');
+ await browser.evaluate(`document.querySelector('#dot-tools-fixture').remove()`);
+ await browser.evaluate(`document.querySelector('.composer-wrap').style.setProperty('border-bottom-color','#171717','important')`);
+ const insetOnly=await run();
+ assert.equal(state('host.dot-background-paint',insetOnly),'issue');
+ assert.match(insetOnly.checks.find(c=>c.id==='host.dot-background-paint').detail,/bottom border 16px/);
+ await browser.evaluate(`document.querySelector('.composer-wrap').style.setProperty('border-bottom-color','#171717')`);
+ assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('.message-bubble')).backgroundColor`),'rgb(68, 68, 68)');
+ assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('[data-codex-composer-root] input')).backgroundColor`),'rgb(68, 68, 68)');
+ assert.match(await browser.evaluate(`getComputedStyle(document.querySelector('.isolate > span')).boxShadow`),/^rgba\(0, 0, 0, 0\)/);
+ await browser.evaluate(`document.querySelector('.isolate > span').classList.remove('bg-surface')`);
+ assert.equal(state('host.dot-background-paint',await run()),'manual');
+ await browser.evaluate(`document.querySelector('.isolate > span').classList.add('bg-surface');document.querySelector('.transcriptBackdrop-new > div').style.setProperty('background-image','linear-gradient(black,transparent)','important')`);
+ assert.equal(state('host.dot-background-paint',await run()),'issue');
+ await browser.evaluate(`document.querySelector('.transcriptBackdrop-new > div').style.removeProperty('background-image')`);
+ await browser.evaluate(`document.querySelector('aside').setAttribute('inert','')`);
+ assert.equal(state('host.dot-background-paint',await run()),'manual');
+ assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('.thread-pane')).backgroundColor`),'rgb(23, 23, 23)');
+ await browser.evaluate(`document.querySelector('aside').removeAttribute('inert');document.documentElement.removeAttribute('data-code-codex-custom-background')`);
+ assert.equal(state('host.dot-background-paint',await run()),'manual');
+ assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('.thread-pane')).backgroundColor`),'rgb(23, 23, 23)');
+ assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('.composer-wrap')).borderBottomColor`),'rgb(23, 23, 23)');
+ await browser.evaluate(`document.querySelector('#dot-fixture-css').remove()`);
+ await browser.evaluate(`document.querySelector('aside').replaceChildren();document.querySelector('main').replaceChildren()`);
+ checks.push('Dot visibility stays manual off Dot and differentiates a hidden tree from a visible tree on Dot');
+ checks.push('Native Dot transcript, composer fade, bottom inset and profile badge are transparent with an active background; residual border and gradient are detected independently');
  const observe=async(binding,retained,actual,sendBlocked,adapterBinding,nativeRouting)=>{
   await browser.evaluate(`(()=>{const owner={nativeBinding:'new',retainedAccounts:${JSON.stringify(retained?{nativeBinding:'old'}:null)}};const request=()=>{window.rpc++;throw Error('never call');};request.runtimeIdentity=${JSON.stringify(binding)};window[Symbol.for('code-codex:document-connection-owner:v2')]=owner;window[Symbol.for('code-codex:accounts-capability:v1')]={request};window[Symbol.for('code-codex:multi-account-runtime:v1')]={enabled:true,adapter:{request:{runtimeIdentity:${JSON.stringify(adapterBinding??binding)}},status:()=>({active:true,supported:true,conversationId:'fixture',sendBlocked:${sendBlocked}}),info:{nativeRouting:${nativeRouting??true},selected:{fixture:'api'},nativeRoutes:{fixture:${JSON.stringify(actual)}}}}};})()`);
   return await run();
@@ -53,7 +130,7 @@ try{
  await browser.evaluate(`document.querySelector('main').replaceChildren()`);
  checks.push('Welcome uses the mounted production gate, reports an unrecognized mounted composer, and does not open a dialog or write state');
  assert.equal(state('host.quick-tour-targets',await run()),'manual');
- await browser.evaluate(`window.tree=document.createElement('div');tree.dataset.codeCodexOwned='true';document.body.append(tree);window.treeRoot=tree.attachShadow({mode:'open'});treeRoot.innerHTML='<div class="preview-market-popover"></div><button class="preview-market-button"></button><button class="status-code"></button>';document.querySelector('header').insertAdjacentHTML('beforeend','<span data-code-codex-application-menu><button id="code-codex-application-menu-trigger"></button></span>');`);
+ await browser.evaluate(`window.tree=document.createElement('div');tree.dataset.codeCodexOwned='true';document.body.append(tree);window.treeRoot=tree.attachShadow({mode:'open'});treeRoot.innerHTML='<div class="preview-market-popover"></div><button class="preview-market-button"></button><button class="status-code"></button>';document.querySelector('header').insertAdjacentHTML('beforeend','<span data-code-codex-application-menu><button id="code-codex-application-menu-trigger"></button></span><div id="code-codex-application-menu-popup" hidden><button data-code-codex-menu-item="problem-feedback"></button></div>');`);
  assert.equal(state('host.quick-tour-targets',await run()),'passed');
  await browser.evaluate(`treeRoot.append(treeRoot.querySelector('.status-code').cloneNode());`);
  assert.equal(state('host.quick-tour-targets',await run()),'issue');
@@ -139,7 +216,8 @@ try{
  await browser.evaluate(`(()=>{
   const doc=window[Symbol.for('code-codex:document-connection-owner:v2')];
   doc.nativeBinding='new';doc.retainedAccounts={nativeBinding:'old'};
-  window[Symbol.for('code-codex:accounts-capability:v1')]={request:{runtimeIdentity:'old'}};
+  window[Symbol.for('code-codex:accounts-capability:v1')]={request:{runtimeIdentity:'old',runtimeVersion:'0.6.122'}};
+  window[Symbol.for('code-codex:account-handoff-observation:v1')]={binding:'new',from:'0.6.122',state:'waiting'};
   window[Symbol.for('code-codex:multi-account-runtime:v1')]={enabled:true,adapter:{
    request:{runtimeIdentity:'new'},info:{owner:{id:'owner',label:'isolated@example.test'},connections:[],activeConversations:[],nativeRouting:true,selected:{fixture:'host'}},
    status:()=>({supported:true,active:true,conversationId:'fixture'}),
@@ -148,13 +226,37 @@ try{
   window.accountHandoffProbe=probe.probeHostUpdate({initial:[],shared:[]},{version:'test',background:[]}).then(value=>{window.accountProbeDone=true;return value;});
  })()`);
  assert.equal(await browser.evaluate(`(async()=>{for(let i=0;i<60&&!window.accountCacheObserved;i++)await new Promise(requestAnimationFrame);return !!window.accountCacheObserved&&!window.accountProbeDone;})()`),true);
- await browser.evaluate(`delete window[Symbol.for('code-codex:document-connection-owner:v2')].retainedAccounts;window[Symbol.for('code-codex:accounts-capability:v1')].request.runtimeIdentity='new';window.dispatchEvent(new Event('code-codex:account-handoff-committed'));`);
+ assert.equal(state('host.account-hot-handoff',await browser.evaluate("probe.observeHostUpdate('account')")),'manual');
+ await browser.evaluate(`Object.assign(window[Symbol.for('code-codex:account-handoff-observation:v1')],{state:'retrying-error',code:'ACCOUNT_BACKEND_ERROR'});`);
+ assert.equal(state('host.account-hot-handoff',await browser.evaluate("probe.observeHostUpdate('account')")),'issue');
+ await browser.evaluate(`delete window[Symbol.for('code-codex:document-connection-owner:v2')].retainedAccounts;Object.assign(window[Symbol.for('code-codex:accounts-capability:v1')].request,{runtimeIdentity:'new',runtimeVersion:'0.6.123'});window[Symbol.for('code-codex:account-handoff-observation:v1')].state='committed';window.dispatchEvent(new Event('code-codex:account-handoff-committed'));`);
  const finishedAccount=await browser.evaluate('window.accountHandoffProbe');
- for(const id of ['host.account-execution-owner','host.account-execution-route','isolated.host.account-panel-identity','isolated.host.account-panel-quota']){
+ for(const id of ['host.account-execution-owner','host.account-execution-route','host.account-hot-handoff','isolated.host.account-panel-identity','isolated.host.account-panel-quota']){
   assert.equal(state(id,finishedAccount),'passed',JSON.stringify(finishedAccount.checks.find(c=>c.id===id)));
  }
  await browser.evaluate(`delete window[Symbol.for('code-codex:accounts-capability:v1')];delete window[Symbol.for('code-codex:multi-account-runtime:v1')];`);
  checks.push('Cached account identity and quota render without opening the panel, and the handoff event triggers the route read');
+ await browser.evaluate(`(()=> {
+  window.compatibilityObservations=[];
+  window[Symbol.for('code-codex:application-menu-capability:v1')]={request:async(method,params)=>{compatibilityObservations.push({method,...params});}};
+ })()`);
+ const pendingMarket=await runBackground([]);
+ assert.equal(state('host.market-scroll',pendingMarket),'manual');
+ assert.equal(state('host.plugin-package-registration',pendingMarket),'manual');
+ await browser.evaluate(`window.dispatchEvent(new Event('code-codex:update-market-opened'));window.dispatchEvent(new Event('code-codex:update-market-opened'));`);
+ assert.deepEqual(await browser.evaluate('compatibilityObservations'),[{method:'explorer.host.updates.observe',scope:'market'}]);
+ const observation=await browser.evaluate("probe.observeHostUpdate('market')");
+ assert.equal(observation.document.owner,'test');
+ assert.deepEqual(observation.checks.map(check=>check.id),['host.market-scroll','host.background-hover-preview']);
+ await browser.evaluate("delete window[Symbol.for('code-codex:application-menu-capability:v1')]");
+ checks.push('A pending market requests exactly one scoped observation from the current document');
+ await browser.evaluate(`window.__codeCodexRuntimeOwner={version:'test',tagName:'code-codex-vfixture-b0123456789ab',verifiedPluginVersions:()=>['markdown-preview@1.0.0']};`);
+ const registered=await runBackground([]);
+ assert.equal(state('host.plugin-package-registration',registered),'passed');
+ assert.match(registered.checks.find(check=>check.id==='host.plugin-package-registration').detail,/markdown-preview@1\.0\.0/);
+ assert.equal(registered.document.buildId,'0123456789ab');
+ await browser.evaluate('delete window.__codeCodexRuntimeOwner');
+ checks.push('Loaded package and exact UI build are documented independently of market visibility');
  await browser.evaluate(`(()=>{
   const stage=document.createElement('div');stage.id='pixel-stage';stage.style.cssText='position:fixed;left:12px;top:12px;width:320px;height:120px;background:rgb(247,230,24);z-index:9999';
   stage.innerHTML='<main class="main-surface" style="position:relative;height:120px"><div data-app-shell-main-content-layout="default"><div data-app-shell-focus-area="main"><div data-app-shell-inline-page-header><div data-sticky data-expand-search id="pixel-header" style="height:24px"></div></div></div></div></main><style>#pixel-header::before{content:"";position:absolute;inset:0 0 auto;height:24px;background:black}</style>';
@@ -306,6 +408,9 @@ try{
   probeTree.shadowRoot.append(node);node.showPopover();
  })()`);
  r=await runBackground([]);
+ assert.equal(state('host.account-panel-identity'),'issue');
+ await browser.evaluate(`probeTree.shadowRoot.querySelector('[data-host=true]').insertAdjacentHTML('beforeend','<button class="accounts-host-mark" data-account-action="verify" data-connection="host" aria-label="Check sign-in"></button>')`);
+ r=await runBackground([]);
  assert.equal(state('host.account-panel-identity'),'passed');
  assert.equal(state('host.account-panel-quota'),'issue');
  await browser.evaluate(`(()=>{
@@ -331,6 +436,10 @@ try{
  r=await runBackground([]);
  for(const id of ['host.nav-space','host.toolbar-share','host.toolbar-summary','host.toolbar-tabs','host.toolbar-share-paint']) assert.equal(state(id),'passed',id);
  assert.equal(state('host.nav-scheduled'),'manual');
+ await browser.evaluate(`document.querySelector('[aria-label="Toggle pinned summary"]').setAttribute('aria-label','Summary');document.querySelector('[data-app-navigation-rail]').insertAdjacentHTML('beforeend','<button data-slot="popover-trigger" aria-haspopup="dialog">Explore</button><button data-slot="popover-trigger" aria-haspopup="dialog">Other</button>');`);
+ r=await runBackground([]);
+ assert.equal(state('host.toolbar-summary'),'passed');
+ assert.equal(state('host.nav-explore'),'passed');
  await browser.evaluate(`document.querySelector('button[aria-label="Show tabs"]').style.width='10px';document.querySelector('[data-app-shell-titlebar] > div').style.background='black'`);
  r=await runBackground([]);
  assert.equal(state('host.toolbar-tabs'),'issue');

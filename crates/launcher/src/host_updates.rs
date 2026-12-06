@@ -9,6 +9,10 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+#[path = "host_updates/background_acceptance.rs"]
+mod background_acceptance;
+#[path = "host_updates/browser_observation.rs"]
+mod browser_observation;
 #[path = "host_updates/runtime.rs"]
 mod runtime;
 #[path = "host_updates/scan.rs"]
@@ -27,6 +31,8 @@ pub(super) struct Entry {
     kind: String,
     dependencies: Vec<String>,
     stamp: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    dependency_evidence: BTreeMap<String, Vec<String>>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Snapshot {
@@ -34,6 +40,8 @@ pub(super) struct Snapshot {
     registry_hash: String,
     #[serde(default)]
     runtimes: Vec<runtime::RuntimePackage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    renderer_modules: Option<Value>,
     schema: u32,
     version: String,
     package: String,
@@ -76,7 +84,7 @@ fn registry_hash() -> String {
     hash(
         &[
             include_bytes!("../../../resources/host-update-dependencies.json").as_slice(),
-            b"path-scope-v6-runtime-relative-diff",
+            b"path-scope-v9-current-component-evidence",
         ]
         .concat(),
     )
@@ -98,7 +106,7 @@ pub(crate) fn status() -> io::Result<Value> {
     let latest = dir.join("latest.json");
     let latest = if latest.exists() { read_json(&latest)? } else { Value::Null };
     Ok(
-        json!({"analysis":analysis_status(&latest),"latest":latest,"validation":validation::status(&dir).unwrap_or_else(|_|json!({"status":"unavailable"})),"scan":if dir.join("status.json").exists(){read_json(&dir.join("status.json"))?}else{json!({"status":"pending"})}}),
+        json!({"preference":preference()?,"analysis":analysis_status(&latest),"latest":latest,"validation":validation::status(&dir).unwrap_or_else(|_|json!({"status":"unavailable"})),"scan":if dir.join("status.json").exists(){read_json(&dir.join("status.json"))?}else{json!({"status":"pending"})}}),
     )
 }
 fn analysis_status(latest: &Value) -> Value {
@@ -142,13 +150,25 @@ fn private_dir(path: &Path) -> io::Result<()> {
     }
     Ok(())
 }
-fn read_json(path: &Path) -> io::Result<Value> {
-    if !regular(path)?.is_file() || fs::metadata(path)?.len() > 64 * 1024 * 1024 {
+const MAX_LEDGER_JSON: usize = 64 * 1024 * 1024;
+fn read_ledger_bytes(path:&Path)->io::Result<Vec<u8>> {
+    let metadata=regular(path)?;
+    if !metadata.is_file() || metadata.len()>MAX_LEDGER_JSON as u64 {
         return Err(io::Error::other("ledger file bound"));
     }
-    serde_json::from_slice(&fs::read(path)?).map_err(io::Error::other)
+    fs::read(path)
 }
-fn atomic(path: &Path, value: &impl Serialize) -> io::Result<()> {
+pub(crate) fn read_json(path: &Path) -> io::Result<Value> {
+    serde_json::from_slice(&read_ledger_bytes(path)?).map_err(io::Error::other)
+}
+fn encode_ledger_json(value:&impl Serialize)->io::Result<Vec<u8>> {
+    let bytes=serde_json::to_vec(value).map_err(io::Error::other)?;
+    if bytes.len()>MAX_LEDGER_JSON {
+        return Err(io::Error::other("ledger file bound"));
+    }
+    Ok(bytes)
+}
+pub(crate) fn atomic(path: &Path, value: &impl Serialize) -> io::Result<()> {
     crate::renderer_storage::atomic(
         path,
         &serde_json::to_value(value).map_err(io::Error::other)?,
@@ -175,9 +195,9 @@ fn changes(previous: Option<&Snapshot>, current: &Snapshot) -> Vec<Value> {
         let after = new.get(name).copied();
         let a = before.map(|(_, entry)| entry);
         let b = after.map(|(_, entry)| entry);
-        let same_content = a.zip(b).is_some_and(|(a,b)| a.sha256 == b.sha256 && a.size == b.size && a.kind == b.kind);
-        if same_content && a.zip(b).is_some_and(|(a,b)| a.dependencies == b.dependencies) { return None; }
-        let dependencies: BTreeSet<_> = a.into_iter().chain(b).flat_map(|entry| entry.dependencies.iter()).collect();
+        let same_content = a.zip(b).is_some_and(|(a,b)| a.sha256 == b.sha256 && a.size == b.size);
+        if same_content && a.zip(b).is_some_and(|(a,b)| a.kind == b.kind && a.dependencies == b.dependencies && a.dependency_evidence == b.dependency_evidence) { return None; }
+        let dependencies = b.or(a).map(|entry|entry.dependencies.as_slice()).unwrap_or_default();
         let category = if !dependencies.is_empty() { "plugin_dependency" }
             else if b.or(a).is_some_and(|entry| entry.kind == "resource") { "no_known_plugin_dependency" }
             else { "needs_review" };
@@ -190,14 +210,39 @@ fn changes(previous: Option<&Snapshot>, current: &Snapshot) -> Vec<Value> {
         };
         let (path, _) = after.or(before).expect("comparison path");
         let mut change = json!({"path":path,"change":kind,"category":category,"dependencyIds":dependencies,"before":a,"after":b,"functionalImpact":"not_tested"});
+        if let Some(historical) = a.filter(|entry| entry.dependencies.as_slice()!=dependencies) {
+            change["historicalDependencyIds"] = json!(historical.dependencies);
+        }
         if let Some((before_path, _)) = before.filter(|(before_path, _)| *before_path != path) {
             change["beforePath"] = json!(before_path);
         }
         Some(change)
     }).collect()
 }
+fn component_for_path(path: &str) -> &'static str {
+    if path.starts_with("runtime-registration/") { "runtime-registration" }
+    else if path.starts_with("runtime/") { "primary-runtime" }
+    else { "desktop" }
+}
+
 fn report(previous: Option<&Snapshot>, current: &Snapshot) -> Value {
-    let changes = changes(previous, current);
+    let mut changes = changes(previous, current);
+    let mut groups = BTreeMap::<String, usize>::new();
+    for item in &mut changes {
+        let path = item["path"].as_str().unwrap_or_default();
+        let component = component_for_path(path);
+        *groups.entry(component.into()).or_default() += 1;
+        item["component"] = json!(component);
+    }
+    let components = json!({
+        "desktop": {"changed":previous.is_none_or(|p|p.version!=current.version||p.package!=current.package)||changes.iter().any(|change|change["component"]=="desktop"&&change["change"]!="dependency_mapping_changed"),
+                    "previousPackage":previous.map(|p|&p.package),"package":current.package},
+        "runtime": {"registrationsChanged":previous.is_none_or(|p|p.runtimes!=current.runtimes),
+                    "inventoried":runtime::inventory_package(&current.runtimes),
+                    "previouslyInventoried":previous.and_then(|p|runtime::inventory_package(&p.runtimes)),
+                    "active":"unobserved"},
+        "changeCounts":groups
+    });
     let registry = rules();
     let affected: BTreeSet<String> = changes
         .iter()
@@ -211,7 +256,7 @@ fn report(previous: Option<&Snapshot>, current: &Snapshot) -> Value {
         })
         .collect();
     let dependencies:Vec<_>=registry.iter().filter(|r|affected.contains(&r.id)).map(|r|json!({"id":r.id,"feature":r.feature,"sourceFiles":r.sources,"suggestedTests":r.tests,"requiredChecks":r.checks,"functionalImpact":"not_tested"})).collect();
-    json!({"schema":1,"dependencyRevision":dependency_revision(),"registryHash":current.registry_hash,"type":if previous.is_none(){"baseline"}else if previous.is_some_and(|p|p.version==current.version&&p.package==current.package&&p.runtimes==current.runtimes&&p.entries.len()==current.entries.len()&&p.entries.iter().all(|(name,a)|current.entries.get(name).is_some_and(|b|a.sha256==b.sha256&&a.kind==b.kind))){"analysis_refresh"}else{"update"},"observedMs":current.observed_ms,"previousVersion":previous.map(|s|&s.version),"version":current.version,"package":current.package,"runtimes":current.runtimes,"previousRuntimes":previous.map(|p|&p.runtimes),"complete":current.complete,"counts":{"all":changes.len(),"pluginDependency":changes.iter().filter(|v|v["category"]=="plugin_dependency").count(),"noKnownPluginDependency":changes.iter().filter(|v|v["category"]=="no_known_plugin_dependency").count(),"needsReview":changes.iter().filter(|v|v["category"]=="needs_review").count()},"dependencies":dependencies,"issues":current.issues,"changes":changes,"validation":{"status":"not_tested","reason":"Static dependency candidates only. Actual behavior must be tested separately; no inference, OAuth or account mutation was performed."},"coverage":"Observed desktop files, all official PrimaryRuntime registration metadata and official MSIX-declared per-file SHA-256 values of the newest registered Runtime distribution, with catalog/manifest/runtime metadata read directly. Runtime contents are matched by package-relative path across generations; registration changes are listed separately and original package paths remain in the evidence; declared hashes are not local file integrity verification. Older catalogs without whole-file hashes fall back to direct reads. Desktop packed ASAR entries are expanded as before. Older side-by-side Runtime contents are not scanned. Registration does not establish which backend is active. Unobserved intermediate versions and server-side changes cannot be reconstructed. Resource classification means no registered dependency identified, not proof of no behavioral effect."})
+    json!({"schema":1,"components":components,"dependencyRevision":dependency_revision(),"registryHash":current.registry_hash,"type":if previous.is_none(){"baseline"}else if previous.is_some_and(|p|p.version==current.version&&p.package==current.package&&p.runtimes==current.runtimes&&p.entries.len()==current.entries.len()&&p.entries.iter().all(|(name,a)|current.entries.get(name).is_some_and(|b|a.sha256==b.sha256&&a.size==b.size))){"analysis_refresh"}else{"update"},"observedMs":current.observed_ms,"previousVersion":previous.map(|s|&s.version),"version":current.version,"package":current.package,"runtimes":current.runtimes,"previousRuntimes":previous.map(|p|&p.runtimes),"complete":current.complete,"counts":{"all":changes.len(),"pluginDependency":changes.iter().filter(|v|v["category"]=="plugin_dependency").count(),"noKnownPluginDependency":changes.iter().filter(|v|v["category"]=="no_known_plugin_dependency").count(),"needsReview":changes.iter().filter(|v|v["category"]=="needs_review").count()},"dependencies":dependencies,"issues":current.issues,"changes":changes,"validation":{"status":"not_tested","reason":"Static dependency candidates only. Actual behavior must be tested separately; no inference, OAuth or account mutation was performed."},"coverage":"Observed desktop files, all official PrimaryRuntime registration metadata and official MSIX-declared per-file SHA-256 values of the newest registered Runtime distribution, with catalog/manifest/runtime metadata read directly. Runtime contents are matched by package-relative path across generations; registration changes are listed separately and original package paths remain in the evidence; declared hashes are not local file integrity verification. Older catalogs without whole-file hashes fall back to direct reads. Desktop packed entries are expanded from app.asar and webview.asar. Older side-by-side Runtime contents are not scanned. Registration does not establish which backend is active. Unobserved intermediate versions and server-side changes cannot be reconstructed. Resource classification means no registered dependency identified, not proof of no behavioral effect."})
 }
 fn markdown(v: &Value) -> String {
     let mut s = format!(
@@ -227,6 +272,7 @@ fn markdown(v: &Value) -> String {
         v["coverage"].as_str().unwrap_or("")
     );
     s += &format!("Analysis rules: revision {}; fingerprint {}.\n\n", v["dependencyRevision"], v["registryHash"]);
+    s += &format!("Components: {}.\n\n",v["components"]);
     s += &format!("Registered PrimaryRuntime packages: {}. Previous registrations: {}.\n\n",v["runtimes"],v["previousRuntimes"]);
     for r in v["dependencies"].as_array().into_iter().flatten() {
         s += &format!(
@@ -276,6 +322,27 @@ fn markdown(v: &Value) -> String {
 fn commit(dir: &Path, current: &Snapshot, previous: Option<&Snapshot>) -> io::Result<Value> {
     commit_report(dir, current, previous, true)
 }
+fn inventory_signature(current:&Snapshot)->io::Result<String> {
+    let identity = json!({"version":current.version,"package":current.package,"runtimes":current.runtimes,"complete":current.complete,"issues":current.issues,"registry":current.registry_hash,"files":current.entries.iter().map(|(name,e)|json!([name,e.size,e.sha256,e.kind,e.dependencies,e.dependency_evidence])).collect::<Vec<_>>()});
+    Ok(hash(&encode(&identity)?))
+}
+fn publish_inventory(dir:&Path,id:&str,r:&Value,signature:&str,anchor:Option<&str>)->io::Result<()> {
+    let latest_text=dir.join("LATEST.md");
+    let mut text=tempfile::NamedTempFile::new_in(dir)?;
+    writeln!(text,"Report: reports/{id}/report.md\n\n{}",markdown(r))?;
+    text.as_file().sync_all()?;
+    text.persist(latest_text).map_err(|error|error.error)?;
+    atomic(&dir.join("latest.json"),&json!({
+        "schema":1,"signature":signature,"id":id,"anchorId":anchor,"version":r["version"],
+        "complete":r["complete"],"counts":r["counts"],"components":r["components"],
+        "type":r["type"],"observedMs":r["observedMs"],"registryHash":r["registryHash"],
+        "dependencyRevision":r["dependencyRevision"],"functionalImpact":"not_tested"
+    }))
+}
+fn restore_report_pointer(dir:&Path,id:&str,snapshot:&Snapshot)->io::Result<()> {
+    let r=read_json(&dir.join("reports").join(id).join("report.json"))?;
+    publish_inventory(dir,id,&r,&inventory_signature(snapshot)?,None)
+}
 fn commit_report(
     dir: &Path,
     current: &Snapshot,
@@ -283,8 +350,7 @@ fn commit_report(
     promote: bool,
 ) -> io::Result<Value> {
     let r = report(previous, current);
-    let identity = json!({"version":current.version,"package":current.package,"runtimes":current.runtimes,"complete":current.complete,"issues":current.issues,"registry":current.registry_hash,"files":current.entries.iter().map(|(name,e)|json!([name,e.size,e.sha256,e.kind,e.dependencies])).collect::<Vec<_>>()});
-    let signature = hash(&encode(&identity)?);
+    let signature = inventory_signature(current)?;
     let latest_path = dir.join("latest.json");
     let changed = if latest_path.exists() {
         read_json(&latest_path)?["signature"] != signature
@@ -302,8 +368,8 @@ fn commit_report(
             .keep();
         let id = dest.file_name().unwrap().to_string_lossy().into_owned();
         for (name, bytes) in [
-            ("snapshot.json", encode(current)?),
-            ("report.json", encode(&r)?),
+            ("snapshot.json", encode_ledger_json(current)?),
+            ("report.json", encode_ledger_json(&r)?),
             ("report.md", markdown(&r).into_bytes()),
         ] {
             let mut file = fs::OpenOptions::new()
@@ -313,19 +379,10 @@ fn commit_report(
             file.write_all(&bytes)?;
             file.sync_all()?;
         }
-        let latest_text = dir.join("LATEST.md");
-        if latest_text.exists() {
-            regular(&latest_text)?;
-        }
-        let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-        temp.write_all(format!("Report: reports/{id}/report.md\n\n{}", markdown(&r)).as_bytes())?;
-        temp.as_file().sync_all()?;
-        temp.persist(latest_text).map_err(|e| e.error)?;
-        // Commit a report before changing either pointer; a failed write never erases the old baseline.
-        atomic(
-            &dir.join("latest.json"),
-            &json!({"schema":1,"signature":signature,"id":id,"version":current.version,"complete":current.complete,"counts":r["counts"],"type":r["type"],"observedMs":current.observed_ms,"registryHash":current.registry_hash,"dependencyRevision":dependency_revision(),"functionalImpact":"not_tested"}),
-        )?;
+        let previous_index=latest_path.is_file().then(||read_json(&latest_path)).transpose()?;
+        let anchor=(r["type"]=="analysis_refresh").then(||previous_index.as_ref())
+            .flatten().and_then(|v|v["anchorId"].as_str().or(v["id"].as_str()));
+        publish_inventory(dir,&id,&r,&signature,anchor)?;
         crate::runtime_log::record(
             "compatibility",
             "host-update.detected",
@@ -341,33 +398,82 @@ fn commit_report(
         json!({"changed":changed,"version":current.version,"complete":current.complete,"counts":r["counts"],"reportDirectory":dir}),
     )
 }
-pub(crate) fn retry() -> Value {
-    static PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if PENDING.swap(true, std::sync::atomic::Ordering::AcqRel) {
-        return json!({"scheduled":false,"status":"busy"});
+static RUN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static MONITOR: std::sync::Mutex<Option<MonitorState>> = std::sync::Mutex::new(None);
+use tokio_util::sync::CancellationToken;
+
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Preference {
+    pub(crate) enabled: bool,
+    skip_prompt: bool,
+}
+
+pub(crate) fn preference() -> io::Result<Preference> {
+    let path = directory()?.join("preferences.json");
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(io::Error::other),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Preference::default()),
+        Err(error) => Err(error),
     }
-    tokio::spawn(async {
-        struct Reset;
-        impl Drop for Reset {
-            fn drop(&mut self) {
-                PENDING.store(false, std::sync::atomic::Ordering::Release)
+}
+
+struct MonitorState {
+    lifetime: CancellationToken,
+    enabled: Option<CancellationToken>,
+}
+
+fn monitor() -> std::sync::MutexGuard<'static, Option<MonitorState>> {
+    MONITOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+pub(crate) fn set_preference(value: Preference) -> io::Result<Preference> {
+    let mut slot = monitor();
+    atomic(&directory()?.join("preferences.json"), &value)?;
+    if let Some(state) = slot.as_mut() {
+        match (value.enabled, state.enabled.as_ref()) {
+            (true, None) => {
+                let cancel = state.lifetime.child_token();
+                start_check(cancel.clone());
+                state.enabled = Some(cancel);
             }
+            (false, Some(_)) => state.enabled.take().unwrap().cancel(),
+            _ => {}
         }
-        let _reset = Reset;
-        if matches!(tokio::task::spawn_blocking(|| observed_run(true, None)).await, Ok(Ok(_))) {
-            let _ = validation::run(validation::endpoint(), true, None).await;
-        }
-    });
-    json!({"scheduled":true})
+    }
+    Ok(value)
+}
+
+pub(crate) async fn retry() -> io::Result<Value> {
+    let Some(cancel) = monitor().as_ref().and_then(|state| state.enabled.clone()) else {
+        return Ok(json!({"scheduled":false,"status":"disabled"}));
+    };
+    let Ok(_run) = RUN.try_lock() else { return Ok(json!({"scheduled":false,"status":"busy"})); };
+    run_check(true, cancel).await
+}
+
+async fn run_check(force: bool, cancel: CancellationToken) -> io::Result<Value> {
+    let owner = cancel.clone();
+    let inventory = tokio::task::spawn_blocking(move || observed_run(force, Some(owner), false)).await??;
+    if cancel.is_cancelled() { return Ok(json!({"scheduled":true,"status":"cancelled"})); }
+    if !inventory_ready(&inventory) {
+        return Ok(json!({"scheduled":true,"status":inventory["status"],"latest":status()?}));
+    }
+    let validation=validation::run_enabled(validation::endpoint(), force, cancel).await?;
+    Ok(json!({"scheduled":true,"status":validation["status"],"latest":status()?}))
+}
+fn inventory_ready(result: &Value) -> bool {
+    matches!(result["status"].as_str(),Some("complete"|"already_checked"|"version_unchanged"))
 }
 pub(crate) fn run(force: bool) -> io::Result<Value> {
-    observed_run(force, None)
+    observed_run(force, None, force)
 }
 fn observed_run(
     force: bool,
     cancel: Option<tokio_util::sync::CancellationToken>,
+    force_bytes: bool,
 ) -> io::Result<Value> {
-    let result = run_owned(force, cancel);
+    let result = run_owned(force, cancel, force_bytes);
     if result.is_err() {
         if let Ok(dir) = directory() {
             let _ = atomic(
@@ -381,6 +487,7 @@ fn observed_run(
 fn run_owned(
     force: bool,
     cancel: Option<tokio_util::sync::CancellationToken>,
+    force_bytes: bool,
 ) -> io::Result<Value> {
     let dir = directory()?;
     let lock_path = dir.join("scan.lock");
@@ -426,23 +533,39 @@ fn run_owned(
     let runtimes = match runtime::registered() {
         Ok(packages) => packages,
         Err(error) => {
-            let value = json!({"status":"unavailable","observedMs":now(),"code":"HOST_UPDATE_RUNTIME_DISCOVERY","message":error.to_string()});
-            atomic(&dir.join("status.json"), &value)?;
+            let old_runtimes=previous.as_ref().map(|p|p.runtimes.as_slice()).unwrap_or_default();
+            let mut current=scan::inventory_components(&install,&[],previous.as_ref(),force_bytes,cancel)?;
+            current.runtimes=old_runtimes.to_vec();
+            current.complete=false;
+            current.issues.push(error.to_string());
+            commit_report(&dir,&current,previous.as_ref(),false)?;
+            let value=json!({"status":"partial","observedMs":now(),"code":"HOST_UPDATE_RUNTIME_DISCOVERY","message":error.to_string()});
+            atomic(&dir.join("status.json"),&value)?;
             return Ok(value);
         }
     };
-    version_gate::check_components(
-        &dir,
-        previous.as_ref(),
-        &install.version,
-        &runtimes,
-        force,
-        cancel.as_ref(),
-        || scan::inventory_components(&install, &runtimes, previous.as_ref(), force, cancel.clone()),
+    let package=install.package_full_name.as_deref().unwrap_or_default();
+    let refresh=force&&(force_bytes||previous.as_ref().is_none_or(|p|p.registry_hash!=registry_hash())
+        || read_json(&dir.join("latest.json")).ok().is_some_and(|r|r["complete"]!=true)
+        || read_json(&dir.join("status.json")).ok().is_some_and(|r|r["status"]=="retry_required"));
+    version_gate::check_package(
+        &dir,previous.as_ref(),&install.version,package,&runtimes,refresh,cancel.as_ref(),
+        || {
+            let snapshot=scan::inventory_components(&install,&runtimes,previous.as_ref(),force_bytes,cancel.clone())?;
+            if snapshot.complete && !cancel.as_ref().is_some_and(|token|token.is_cancelled()) {
+                let confirmed=crate::discovery::discover_codex(None,None,crate::discovery::ChannelPreference::Stable)
+                    .map_err(|error|io::Error::other(error.to_string()))?;
+                if confirmed.package_full_name!=install.package_full_name || runtime::registered()?!=runtimes {
+                    return Err(io::Error::other("HOST_UPDATE_IDENTITY_CHANGED: Official package registration changed during inventory."));
+                }
+            }
+            Ok(snapshot)
+        },
     )
+
 }
 /// Existing core lifetime owns one startup observation; there is no timer. No renderer or account/plugin instance owns it.
-pub(crate) struct Monitor(tokio_util::sync::CancellationToken);
+pub(crate) struct Monitor(CancellationToken);
 impl Drop for Monitor {
     fn drop(&mut self) {
         self.0.cancel();
@@ -450,28 +573,27 @@ impl Drop for Monitor {
 }
 pub(crate) fn start(parent: tokio_util::sync::CancellationToken, endpoint: cdp_client::CdpEndpoint) -> Monitor {
     validation::set_endpoint(endpoint);
-    let cancel = parent.child_token();
-    let guard = Monitor(cancel.clone());
+    let lifetime = parent.child_token();
+    let guard = Monitor(lifetime.clone());
+    let mut slot = monitor();
+    if let Some(previous) = slot.take() { previous.lifetime.cancel(); }
+    let enabled = preference().ok().filter(|value|value.enabled).map(|_| lifetime.child_token());
+    if let Some(cancel) = enabled.clone() { start_check(cancel); }
+    *slot = Some(MonitorState { lifetime, enabled });
+    guard
+}
+
+fn start_check(cancel: CancellationToken) {
     tokio::spawn(async move {
-        if cancel.is_cancelled() {
-            return;
-        }
-        let owner = cancel.clone();
-        let result = tokio::task::spawn_blocking(move || observed_run(false, Some(owner))).await;
-        if !matches!(result, Ok(Ok(_))) {
-            crate::runtime_log::record(
-                "compatibility",
-                "host-update.scan",
-                "failed",
-                json!({"code":"HOST_UPDATE_SCAN","previousReportsPreserved":true}),
-            );
-        } else if !cancel.is_cancelled() {
-            if validation::run(Some(endpoint), false, Some(cancel)).await.is_err() {
-                crate::runtime_log::record("compatibility", "host-update.validation", "unavailable", json!({"code":"HOST_UPDATE_VALIDATION","previousReportsPreserved":true}));
-            }
+        let _run = tokio::select! {
+            _ = cancel.cancelled() => return,
+            hold = RUN.lock() => hold,
+        };
+        if run_check(false, cancel.clone()).await.is_err() && !cancel.is_cancelled() {
+            crate::runtime_log::record("compatibility", "host-update.validation", "failed",
+                json!({"code":"HOST_UPDATE_VALIDATION","previousReportsPreserved":true}));
         }
     });
-    guard
 }
 
 #[cfg(test)]

@@ -405,6 +405,57 @@ pub fn flush() {
         }
     }
 }
+pub(crate) fn plugin_observations() -> (String,Vec<Value>) {
+    let Some(log)=LOG.get().and_then(|log|log.lock().ok()) else{return (String::new(),Vec::new());};
+    let events=log.events.iter().filter(|(_,line)| ["\"source\":\"plugin-package\"","\"source\":\"background-package\"","\"source\":\"background\""]
+        .iter().any(|marker|line.contains(marker)))
+        .filter_map(|(_,line)|serde_json::from_str(line).ok()).collect();
+    (log.id.clone(),events)
+}
+
+/// Read only the account operation events from the existing bounded run ledger.
+pub(crate) fn primary_observations(since: u64) -> Vec<Value> {
+    use std::io::{BufRead, BufReader};
+    const MARKER: &str = "\"action\":\"account.primary\"";
+    let current = LOG.get().and_then(|log| log.lock().ok()).map(|log| {
+        let events = log.events.iter().filter(|(_, line)| line.contains(MARKER))
+            .filter_map(|(_, line)| serde_json::from_str(line).ok()).collect::<Vec<Value>>();
+        (log.id.clone(), events)
+    });
+    let mut events = Vec::new();
+    let mut add = |mut event: Value, version: &str, run: &str| {
+        if event["time"].as_u64().is_some_and(|time| time >= since) {
+            event["coreVersion"] = json!(version);
+            event["runId"] = json!(run);
+            events.push(event);
+        }
+    };
+    if let Ok(directory) = workspace_service::application_paths::log_root("runtime")
+        && let Ok(files) = run_files(&directory)
+    {
+        for path in files.into_iter().take(KEEP_RUNS) {
+            let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else { continue; };
+            if current.as_ref().is_some_and(|(run, _)| run == id) { continue; }
+            if !crate::renderer_storage::regular(&path).is_ok_and(|meta| meta.len() <= MAX_BYTES as u64) {
+                continue;
+            }
+            let Ok(file) = fs::File::open(&path) else { continue; };
+            let mut lines = BufReader::new(file).lines().map_while(Result::ok);
+            let Some(header) = lines.next().and_then(|line| serde_json::from_str::<Value>(&line).ok()) else {
+                continue;
+            };
+            let Some(version) = header["version"].as_str()
+                .filter(|v| v.len() <= 32 && v.bytes().all(|b| b.is_ascii_digit() || b == b'.')) else { continue; };
+            for line in lines.filter(|line| line.contains(MARKER)) {
+                if let Ok(event) = serde_json::from_str(&line) { add(event, version, id); }
+            }
+        }
+    }
+    if let Some((run, recent)) = current {
+        for event in recent { add(event, env!("CARGO_PKG_VERSION"), &run); }
+    }
+    events
+}
 pub fn list() -> Result<Value, String> {
     flush();
     let log = LOG
@@ -464,6 +515,20 @@ pub fn read(id: &str) -> Result<Value, String> {
         fs::read_to_string(path).map_err(|e| e.to_string())?
     };
     Ok(json!({"text":redaction::document(&text),"storageError":log.storage_error}))
+}
+
+#[cfg(windows)]
+pub(crate) fn feedback_document() -> Result<String, String> {
+    let document = LOG.get()
+        .ok_or("Runtime logging has not started.")?
+        .lock().map_err(|_| "Runtime log lock failed.")?
+        .document();
+    Ok(document.lines().map(|line| {
+        match serde_json::from_str::<Value>(line) {
+            Ok(value) => format!("{}\n", redaction::feedback_value(value)),
+            Err(_) => "{\"redactionFailed\":true}\n".into(),
+        }
+    }).collect())
 }
 
 #[cfg(test)]

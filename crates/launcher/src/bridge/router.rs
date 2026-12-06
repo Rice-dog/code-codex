@@ -25,6 +25,7 @@ impl BridgeHandler for NativeBridge {
         let log_operation = !method.starts_with("explorer.runtime.")
             && method != "explorer.startup.examples.status"
             && method != "explorer.plugins.status"
+            && method != "explorer.feedback.status"
             && !method.ends_with(".chunk")
             && !method.ends_with(".resource.chunk");
         let request_ref = if request.id.starts_with("cle-")
@@ -54,6 +55,33 @@ impl BridgeHandler for NativeBridge {
                   })
                 },
                 "explorer.runtime.check" => Ok(crate::support_checks::run().await),
+                "explorer.feedback.open" => {
+                    if request.params.as_object().is_none_or(|params| params.keys().any(|key| !matches!(key.as_str(), "codexVersion" | "language" | "deviceInPanel" | "session"))) {
+                        return Err(BridgeError::invalid_request());
+                    }
+                    let codex = request.params["codexVersion"].as_str().unwrap_or("");
+                    let language = request.params["language"].as_str().unwrap_or("en");
+                    #[cfg(windows)]
+                    if let Some(session) = request.params["session"].as_str() {
+                        return self.inner.feedback.open(session, codex, language).await;
+                    }
+                    crate::feedback::open(codex, language)
+                }
+                #[cfg(windows)]
+                "explorer.feedback.status" | "explorer.feedback.logs" | "explorer.feedback.cancel" => {
+                    if request.params.as_object().is_none_or(|params| params.keys().any(|key| !matches!(key.as_str(), "session" | "language"))) {
+                        return Err(BridgeError::invalid_request());
+                    }
+                    let session = request.params["session"].as_str().ok_or_else(BridgeError::invalid_request)?;
+                    match request.method.as_str() {
+                        "explorer.feedback.status" => self.inner.feedback.status(session, request.params["language"].as_str().unwrap_or("en")).await,
+                        "explorer.feedback.logs" => self.inner.feedback.logs(session).await,
+                        _ => {
+                            self.inner.feedback.cancel(Some(session));
+                            Ok(json!({"cancelled":true}))
+                        }
+                    }
+                }
                 "explorer.startup.examples.status" => crate::startup_examples::status(),
                 "explorer.startup.examples.download" => {
                     if request.params.as_object().is_none_or(|p|p.keys().any(|k|k!="id")){return Err(BridgeError::invalid_request());}
@@ -78,11 +106,28 @@ impl BridgeHandler for NativeBridge {
                     #[cfg(not(windows))]
                     { Err(BridgeError::new("UNSUPPORTED","Opening the installation folder is unavailable on this platform.")) }
                 }
-                "explorer.host.updates.retry" => {if !request.params.as_object().is_some_and(serde_json::Map::is_empty){return Err(BridgeError::invalid_request())}self.ensure_epoch(epoch)?;Ok(crate::host_updates::retry())},
+                "explorer.host.updates.retry" => {if !request.params.as_object().is_some_and(serde_json::Map::is_empty){return Err(BridgeError::invalid_request())}self.ensure_epoch(epoch)?;crate::host_updates::retry().await.map_err(|e|BridgeError::new("HOST_UPDATE_RECHECK",e.to_string()))},
+                "explorer.host.updates.preference" => {
+                    self.ensure_epoch(epoch)?;
+                    let preference = serde_json::from_value(request.params).map_err(|_| BridgeError::invalid_request())?;
+                    crate::host_updates::set_preference(preference).map(|value|json!(value))
+                        .map_err(|e|BridgeError::new("HOST_UPDATE_PREFERENCE",e.to_string()))
+                }
+                "explorer.host.updates.observe" => {
+                    let scope=request.params["scope"].as_str().filter(|scope|matches!(*scope,"account"|"market"))
+                        .ok_or_else(BridgeError::invalid_request)?;
+                    self.ensure_epoch(epoch)?;
+                    if !crate::host_updates::preference().is_ok_and(|value|value.enabled) {
+                        return Ok(json!({"status":"disabled"}));
+                    }
+                    crate::host_updates::validation::observe(scope).await
+                        .map_err(|e|BridgeError::new("HOST_UPDATE_OBSERVATION",e.to_string()))
+                }
                 "explorer.host.updates.status" => {if !request.params.as_object().is_some_and(serde_json::Map::is_empty){return Err(BridgeError::invalid_request())}crate::host_updates::status().map_err(|_|BridgeError::new("HOST_UPDATE_REPORT","The local update status is unavailable."))},
-                "explorer.host.updates.open" => {if !request.params.as_object().is_some_and(serde_json::Map::is_empty){return Err(BridgeError::invalid_request())}self.ensure_epoch(epoch)?;let dir=crate::host_updates::directory().map_err(|_|BridgeError::new("HOST_UPDATE_REPORT","The local update report directory is unavailable."))?;reveal_in_file_explorer(&dir).map_err(|_|BridgeError::new("HOST_UPDATE_REPORT","The local update report directory could not be opened."))?;Ok(json!({"opened":true}))},
+                "explorer.host.updates.open" => {if !request.params.as_object().is_some_and(serde_json::Map::is_empty){return Err(BridgeError::invalid_request())}self.ensure_epoch(epoch)?;if !crate::host_updates::preference().is_ok_and(|value|value.enabled){return Ok(json!({"opened":false}));}let dir=crate::host_updates::directory().map_err(|_|BridgeError::new("HOST_UPDATE_REPORT","The local update report directory is unavailable."))?;reveal_in_file_explorer(&dir).map_err(|_|BridgeError::new("HOST_UPDATE_REPORT","The local update report directory could not be opened."))?;Ok(json!({"opened":true}))},
                 "explorer.official.update.prepare" => self.official_update_prepare(request.params,epoch).await,
                 "explorer.installation.restart" => self.installation_restart(request.params, epoch).await,
+                "explorer.installation.restart.confirm" => self.installation_restart_confirm(request.params, epoch),
                 "explorer.installation.uninstall" => self.installation_uninstall(request.params, epoch).await,
                 "explorer.runtime.list" => {
                     crate::runtime_log::list().map_err(|e| BridgeError::new("RUNTIME_LOG", e))
@@ -179,18 +224,30 @@ impl BridgeHandler for NativeBridge {
                 "explorer.language.get" => self.language_get(request.params).await,
                 "explorer.language.set" => self.language_set(request.params,epoch).await,
                 "explorer.settings.set" => self.settings_set(request.params, epoch).await,
-                "explorer.plugins.status" => crate::plugin_store::status(),
+                "explorer.plugins.status" => {
+                    crate::plugin_store::status(request.params.get("includePreviousTools").and_then(Value::as_bool) == Some(true))
+                }
                 "explorer.plugins.install"
                 | "explorer.plugins.cancel"
+                | "explorer.plugins.preview"
                 | "explorer.plugins.load" => {
+                    let enqueue_only = request.params.get("enqueueOnly").and_then(Value::as_bool) == Some(true);
+                    if method == "explorer.plugins.install" && enqueue_only
+                        && let Some(ids) = request.params.get("ids").and_then(Value::as_array)
+                    {
+                        return crate::plugin_store::enqueue_many(ids);
+                    }
                     let id = request
                         .params
                         .get("id")
                         .and_then(Value::as_str)
                         .ok_or_else(|| BridgeError::new("PLUGIN_ID", "A plugin ID is required."))?;
                     match method.as_str() {
-                        "explorer.plugins.install" => crate::plugin_store::install(id).await,
+                        "explorer.plugins.install" => {
+                            crate::plugin_store::install(id, enqueue_only).await
+                        }
                         "explorer.plugins.cancel" => crate::plugin_store::cancel(id),
+                        "explorer.plugins.preview" => crate::plugin_store::hover_preview(id),
                         _ => crate::plugin_store::sources(id)
                             .map(|source| json!({"id":id,"verifiedSource":source})),
                     }
@@ -249,6 +306,8 @@ impl BridgeHandler for NativeBridge {
 
     fn invalidate_lifecycle(&self) {
         self.inner.lifecycle_epoch.fetch_add(1, Ordering::AcqRel);
+        #[cfg(windows)]
+        self.inner.feedback.cancel(None);
         if let Some(engine) = lock_unpoisoned(&self.inner.lan_remote).take() { engine.cancel(); }
         if self.inner.window_transparency.restore().is_err() {
             tracing::warn!(event = "window_transparency_restore_failed");

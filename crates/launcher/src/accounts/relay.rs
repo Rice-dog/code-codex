@@ -25,6 +25,7 @@ use tokio_util::sync::CancellationToken;
 static QUOTA_REVISION: AtomicUsize = AtomicUsize::new(1);
 static ROUTE_SEQUENCE: AtomicUsize = AtomicUsize::new(1);
 const MAX_BODY: usize = 32 * 1024 * 1024;
+const MAX_OFFICIAL_REQUEST_BODY: usize = 64 * 1024 * 1024;
 const UPSTREAM: &str = "https://chatgpt.com/backend-api/codex";
 pub(super) const RESPONSES_LITE_HEADER: &str = "x-openai-internal-codex-responses-lite";
 const TURN_STATE_HEADER: &str = "x-codex-turn-state";
@@ -69,6 +70,16 @@ enum Source {
     Api(super::api::Settings),
     #[cfg(test)]
     Fixture,
+}
+fn request_body_limit(api: bool) -> usize {
+    if api { MAX_BODY } else { MAX_OFFICIAL_REQUEST_BODY }
+}
+
+fn websocket_config(limit: usize) -> tokio_tungstenite::tungstenite::protocol::WebSocketConfig {
+    let mut config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default();
+    config.max_message_size = Some(limit);
+    config.max_frame_size = Some(limit);
+    config
 }
 pub(super) struct Credential {
     pub connection: String,
@@ -515,12 +526,18 @@ impl Route {
         self.handle_header(io, header).await
     }
     async fn handle_header(&self, mut io: BufReader<TcpStream>, header: String) -> Result<()> {
-        let request = match parse_header(&header, &self.authority, &self.key) {
+        let selection = self
+            .selection
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let limit = request_body_limit(matches!(&selection.source, Source::Api(_)));
+        let request = match parse_relay_header(&header, &self.authority, &self.key, limit) {
             Ok(request) => request,
             Err(error) => {
                 reject(
                     &mut io,
-                    if error.message.contains("request-body-bound") {
+                    if error.code == "ACCOUNT_RELAY_REQUEST_TOO_LARGE" {
                         413
                     } else {
                         403
@@ -536,11 +553,6 @@ impl Route {
             let Some(challenge) = challenge else {return reject(&mut io,403,"ACCOUNT_LOCAL_ROUTE_PROBE: A valid local challenge is required; no upstream request was sent.").await;};
             return io.write_all(format!("HTTP/1.1 204 No Content\r\nx-code-codex-route-probe: {challenge}\r\nx-code-codex-route-id: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",self.route_id).as_bytes()).await.map_err(|_|fault("probe-response"));
         }
-        let selection = self
-            .selection
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
         let mut operation = crate::runtime_log::Operation::start(
             "accounts",
             "account.relay",
@@ -608,8 +620,12 @@ impl Route {
                     self.context_diagnostic(&operation,&selection,&identity,&value,"http-input-after-projection",0);
                     serde_json::to_vec(&value).map_err(|_|fault("context-request-encode"))
                 })();
-                match projected {Ok(bytes) if bytes.len()<=MAX_BODY=>body=bytes,Ok(_)=>return reject(&mut io,413,"ACCOUNT_CONTEXT_BUDGET: Projected request exceeds the local budget; no upstream request was sent.").await,Err(error)=>{operation.finish("blocked",json!({"stage":"context-handoff","errorCode":error.code,"upstreamAttempted":false,"taskSent":false}));return reject(&mut io,409,&error.message).await;}}
-            } else if !request.headers.contains_key("content-encoding") {
+                match projected {Ok(bytes) if bytes.len()<=limit=>body=bytes,Ok(bytes)=>{
+                    let error=request_body_bound("projected-body-bound",bytes.len(),limit);
+                    operation.finish("blocked",json!({"stage":"projected-body-bound","requestBytes":bytes.len(),"limitBytes":limit,"upstreamAttempted":false,"taskSent":false}));
+                    return reject(&mut io,413,&error.message).await;
+                },Err(error)=>{operation.finish("blocked",json!({"stage":"context-handoff","errorCode":error.code,"upstreamAttempted":false,"taskSent":false}));return reject(&mut io,409,&error.message).await;}}
+            } else if body.len() <= MAX_BODY && !request.headers.contains_key("content-encoding") {
                 if let Ok(value) = serde_json::from_slice::<Value>(&body) {
                     self.context_diagnostic(&operation,&selection,&identity,&value,"http-native-input",0);
                 }
@@ -665,19 +681,75 @@ impl Route {
                 .await
                 .map_err(|_| fault("websocket-upgrade"))?;
             io.write_all(handshake.as_bytes()).await.map_err(|_|fault("websocket-client"))?;
-            let mut config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default();
-            config.max_message_size = Some(MAX_BODY);
-            config.max_frame_size = Some(MAX_BODY);
-            let mut client = WebSocketStream::from_raw_socket(io, Role::Server, Some(config)).await;
+            let mut client =
+                WebSocketStream::from_raw_socket(io, Role::Server, Some(websocket_config(limit))).await;
             let mut server =
-                WebSocketStream::from_raw_socket(upstream, Role::Client, Some(config)).await;
+                WebSocketStream::from_raw_socket(upstream, Role::Client, Some(websocket_config(MAX_BODY))).await;
             let mut sampling: Option<Active<'_>> = None;
             let mut client_frames=0u64;let mut server_frames=0u64;let mut sampling_requests=0u64;
             let mut socket_history=super::context_handoff::SocketHistory::default();let mut socket_bootstrap_ticket=None;
             let closed_by=loop {
                 tokio::select! {biased;
                  _=selection.cancel.cancelled()=>break "identity-changed",
-                 m=client.next()=>{let mut m=match m{Some(Ok(m))=>m,Some(Err(_))=>break "client-read-error",None=>break "client-eof"};client_frames+=1;if let Message::Text(text)=&m{if text.len()>MAX_BODY{return Err(fault("websocket-message-bound"));}if json_type(text)==Some("response.create")&&sampling.is_none(){self.active.fetch_add(1,Ordering::Relaxed);sampling=Some(Active(&self.active));sampling_requests+=1;operation.event("account.relay.sampling","started",json!({"samplingSequence":sampling_requests,"stage":"websocket-response-create","requestAccepted":"unknown"}));}}if let Message::Text(text)=&m {if json_type(text)==Some("response.create") {let mut value:Value=serde_json::from_str(text).map_err(|_|fault("context-websocket-json"))?;self.context_diagnostic(&operation,&selection,&identity,&value,"input-before-projection",sampling_requests);if let Err(error)=(||{if value["generate"]==false&&value.get("input").is_none(){value["input"]=json!([]);}if self.handoff.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().is_some_and(|v|v.portable()){socket_history.expand(&mut value)?;}socket_bootstrap_ticket=self.project_handoff_trace(&mut value,&mut context_input)?;Ok::<(),AccountError>(())})(){self.failed(&mut operation,"context-handoff",json!({"errorCode":error.code,"taskSent":false,"upstreamSamplingSent":false}));let _=client.send(Message::Text(json!({"type":"error","error":{"code":"account_context_handoff","message":error.message}}).to_string().into())).await;break "context-handoff-blocked";}self.context_diagnostic(&operation,&selection,&identity,&value,"input-after-projection",sampling_requests);m=Message::Text(value.to_string().into());}}if server.send(m).await.is_err(){break "upstream-write-error";}}
+                 message = client.next() => {
+                     use tokio_tungstenite::tungstenite::{Error, error::CapacityError};
+                     let mut message = match message {
+                         Some(Ok(message)) => message,
+                         Some(Err(Error::Capacity(CapacityError::MessageTooLong { size, max_size }))) => {
+                             operation.event("account.relay.request-bound", "blocked", json!({
+                                 "stage":"websocket-request-bound","requestBytes":size,"limitBytes":max_size,"taskSent":false
+                             }));
+                             break "client-message-too-large";
+                         }
+                         Some(Err(_)) => break "client-read-error",
+                         None => break "client-eof",
+                     };
+                     client_frames += 1;
+                     if let Message::Text(text) = &message
+                         && let Ok(mut value) = serde_json::from_str::<Value>(text)
+                         && value["type"] == "response.create"
+                     {
+                         if sampling.is_none() {
+                             self.active.fetch_add(1, Ordering::Relaxed);
+                             sampling = Some(Active(&self.active));
+                             sampling_requests += 1;
+                             operation.event("account.relay.sampling","started",json!({
+                                 "samplingSequence":sampling_requests,"stage":"websocket-response-create","requestAccepted":"unknown","requestBytes":text.len()
+                             }));
+                         }
+                         self.context_diagnostic(&operation,&selection,&identity,&value,"input-before-projection",sampling_requests);
+                         let projection = (|| {
+                             if value["generate"] == false && value.get("input").is_none() {
+                                 value["input"] = json!([]);
+                             }
+                             if self.handoff.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+                                 .as_ref().is_some_and(|handoff| handoff.portable()) {
+                                 socket_history.expand(&mut value)?;
+                             }
+                             socket_bootstrap_ticket = self.project_handoff_trace(&mut value,&mut context_input)?;
+                             Ok::<(),AccountError>(())
+                         })();
+                         if let Err(error) = projection {
+                             self.failed(&mut operation,"context-handoff",json!({
+                                 "errorCode":error.code,"taskSent":false,"upstreamSamplingSent":false
+                             }));
+                             let _ = client.send(Message::Text(json!({"type":"error","error":{"code":"account_context_handoff","message":error.message}}).to_string().into())).await;
+                             break "context-handoff-blocked";
+                         }
+                         self.context_diagnostic(&operation,&selection,&identity,&value,"input-after-projection",sampling_requests);
+                         let encoded = value.to_string();
+                         if encoded.len() > limit {
+                             let error = request_body_bound("websocket-projected-body-bound", encoded.len(), limit);
+                             self.failed(&mut operation,"websocket-projected-body-bound",json!({
+                                 "requestBytes":encoded.len(),"limitBytes":limit,"taskSent":false,"upstreamSamplingSent":false
+                             }));
+                             let _ = client.send(Message::Text(json!({"type":"error","error":{"code":error.code,"message":error.message}}).to_string().into())).await;
+                             break "projected-message-too-large";
+                         }
+                         message = Message::Text(encoded.into());
+                     }
+                     if server.send(message).await.is_err() { break "upstream-write-error"; }
+                 }
                  m=server.next()=>{let m=match m{Some(Ok(m))=>m,Some(Err(_))=>break "upstream-read-error",None=>break "upstream-eof"};server_frames+=1;let mut pass=true;if let Message::Text(text)=&m{if text.len()>MAX_BODY{return Err(fault("websocket-response-bound"));}if let Ok(value)=serde_json::from_str::<Value>(text){if self.handoff.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().is_some_and(|v|v.portable()){socket_history.observe(&value);}if value["type"]=="response.output_item.done"{self.context_diagnostic(&operation,&selection,&identity,&value,"output-item-done",sampling_requests);}self.usage_diagnostic(&operation,&value,sampling_requests);self.accept_handoff(socket_bootstrap_ticket,&value);self.context_rejection(&operation,&selection,&identity,&value,context_input.as_ref(),sampling_requests);pass=!self.observe_event(&value);let kind=value["type"].as_str().unwrap_or("");if matches!(kind,"response.completed"|"response.failed"|"error"){let evidence=json!({"samplingSequence":sampling_requests,"stage":kind,"errorSummary":super::relay_diagnostics::error_summary(&value),"classification":super::relay_diagnostics::failure_class(&value),"taskReplayed":false});operation.event("account.relay.sampling",if kind=="response.completed"{"completed"}else{"failed"},evidence.clone());if kind!="response.completed"{*self.last_failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner)=Some(json!({"routeId":self.route_id,"operationId":operation.id(),"observedAt":now(),"stage":"websocket-response-error","evidence":evidence,"taskReplayed":false}));}sampling.take();socket_bootstrap_ticket=None;}else if kind=="response.compaction.compacting"{operation.event("account.relay.compaction","observed",json!({"samplingSequence":sampling_requests,"stage":"upstream-compacting","taskReplayed":false}));}}}if pass&&client.send(m).await.is_err(){break "client-write-error";}}
                 }
             };
@@ -822,6 +894,12 @@ fn fault(stage: &str) -> AccountError {
         format!("stage={stage}; account route forwarding failed; no request was replayed."),
     )
 }
+fn request_body_bound(stage: &str, request_bytes: usize, limit_bytes: usize) -> AccountError {
+    AccountError::new(
+        "ACCOUNT_RELAY_REQUEST_TOO_LARGE",
+        format!("stage={stage}; requestBytes={request_bytes}; limitBytes={limit_bytes}; no upstream request was sent."),
+    )
+}
 pub(super) async fn reject(io: &mut BufReader<TcpStream>, status: u16, message: &str) -> Result<()> {
     let body = json!({"error":{"message":message,"type":"account_route_unavailable"}}).to_string();
     io.write_all(format!("HTTP/1.1 {status} Rejected\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",body.len()).as_bytes()).await.map_err(|_|fault("reject"))?;
@@ -851,10 +929,17 @@ pub(super) struct Request {
     pub length: usize,
     pub websocket: bool,
 }
+fn parse_relay_header(raw: &str, authority: &str, key: &str, limit: usize) -> Result<Request> {
+    parse_header_with_limit(raw, authority, key, &["/responses", "/responses/compact", "/health"], limit)
+}
+#[cfg(test)]
 fn parse_header(raw: &str, authority: &str, key: &str) -> Result<Request> {
-    parse_header_paths(raw, authority, key, &["/responses", "/responses/compact", "/health"])
+    parse_relay_header(raw, authority, key, request_body_limit(false))
 }
 pub(super) fn parse_header_paths(raw: &str, authority: &str, key: &str, paths: &[&str]) -> Result<Request> {
+    parse_header_with_limit(raw, authority, key, paths, MAX_BODY)
+}
+fn parse_header_with_limit(raw: &str, authority: &str, key: &str, paths: &[&str], limit: usize) -> Result<Request> {
     let mut lines = raw.split("\r\n");
     let start: Vec<_> = lines.next().unwrap_or("").split(' ').collect();
     if start.len() != 3 || start[2] != "HTTP/1.1" {
@@ -900,12 +985,15 @@ pub(super) fn parse_header_paths(raw: &str, authority: &str, key: &str, paths: &
         _ => return Err(fault("request-method")),
     };
     let length = match headers.get("content-length") {
-        Some(v) => v
-            .to_str()
-            .ok()
-            .and_then(|s| s.parse::<usize>().ok())
-            .filter(|n| *n <= MAX_BODY)
-            .ok_or_else(|| fault("request-body-bound"))?,
+        Some(v) => {
+            let length = v.to_str().ok()
+                .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|s| s.parse::<usize>().ok()).ok_or_else(|| fault("request-body-length"))?;
+            if length > limit {
+                return Err(request_body_bound("request-body-bound", length, limit));
+            }
+            length
+        }
         None if websocket || path == "/health" => 0,
         None => return Err(fault("request-body-length")),
     };
@@ -917,6 +1005,23 @@ pub(super) fn parse_header_paths(raw: &str, authority: &str, key: &str, paths: &
         length,
         websocket,
     })
+}
+
+/// Lightweight boundary proof used by compatibility validation without allocating a request body.
+pub(super) fn check_relay_payload_contract() -> bool {
+    let official = request_body_limit(false);
+    let api = request_body_limit(true);
+    let parse = |bytes, limit| parse_relay_header(
+        &format!("POST /fixture/responses HTTP/1.1\r\nHost: localhost:1\r\nContent-Length: {bytes}\r\n\r\n"),
+        "localhost:1", "fixture", limit,
+    );
+    let config = websocket_config(official);
+    official == 64 * 1024 * 1024 && api == 32 * 1024 * 1024
+        && parse(48 * 1024 * 1024, official).is_ok()
+        && parse(official, official).is_ok()
+        && parse(official + 1, official).is_err_and(|e| e.code == "ACCOUNT_RELAY_REQUEST_TOO_LARGE")
+        && parse(api + 1, api).is_err_and(|e| e.code == "ACCOUNT_RELAY_REQUEST_TOO_LARGE")
+        && config.max_message_size == Some(official) && config.max_frame_size == Some(official)
 }
 // Return the native turn-scoped routing value to the client; the relay never stores it.
 fn append_turn_state(output: &mut String, headers: &HeaderMap, official: bool) -> bool {
@@ -1019,16 +1124,7 @@ fn api_body(bytes:&[u8],settings:&super::api::Settings)->Result<Vec<u8>>{
     object.remove("previous_response_id");object.remove("prompt_cache_key");
     serde_json::to_vec(&body).map_err(|_|fault("api-body-encode"))
 }
-fn json_type(text: &str) -> Option<&str> {
-    if serde_json::from_str::<Value>(text)
-        .ok()
-        .is_some_and(|v| v["type"] == "response.create")
-    {
-        Some("response.create")
-    } else {
-        None
-    }
-}
+
 
 #[cfg(test)]
 mod tests {
@@ -1527,6 +1623,61 @@ mod tests {
         for raw in [valid.replace("capability/health", "wrong/health"),valid.replace("localhost:1", "other:1"),valid.replace("GET", "POST"),valid.replace("\r\n\r\n", "\r\nOrigin: https://untrusted.invalid\r\n\r\n"),valid.replace("\r\n\r\n", "\r\nContent-Length: 1\r\n\r\n"),valid.replace("/health", "/health?query=1")] {
             assert!(parse_header(&raw, "localhost:1", "capability").is_err());
         }
+    }
+    #[tokio::test]
+    async fn large_official_context_reaches_the_upstream_once_over_http_and_websocket() {
+        use sha2::{Digest, Sha256};
+        assert!(check_relay_payload_contract());
+        let mut wire = String::from(r#"{"input":[{"content":[{"image_url":"data:image/png;base64,"#);
+        wire.extend(std::iter::repeat_n('A', 48 * 1024 * 1024));
+        wire.push_str(r#""}]}],"type":"response.create"}"#);
+        let length = wire.len();
+        let digest = Sha256::digest(wire.as_bytes());
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let backend = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut io = BufReader::new(socket);
+            let raw = read_header(&mut io).await.unwrap();
+            assert!(raw.starts_with("POST /responses HTTP/1.1\r\n"));
+            let mut stream = (&mut io).take(length as u64);
+            let mut chunk = [0; 8192];
+            let mut hash = Sha256::new();
+            loop {
+                let n = stream.read(&mut chunk).await.unwrap();
+                if n == 0 { break; }
+                hash.update(&chunk[..n]);
+            }
+            assert_eq!(stream.limit(), 0);
+            assert_eq!(hash.finalize(), digest);
+            io.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}").await.unwrap();
+
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async_with_config(socket, Some(websocket_config(MAX_OFFICIAL_REQUEST_BODY))).await.unwrap();
+            let message = ws.next().await.unwrap().unwrap();
+            let received = message.to_text().unwrap();
+            assert_eq!(received.len(), length);
+            assert_eq!(Sha256::digest(received.as_bytes()), digest);
+            ws.send(Message::Text(r#"{"type":"response.completed"}"#.into())).await.unwrap();
+        });
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let route = Route::listen("owner".into(), "original-thread".into(), credential("B"),
+            format!("http://{address}"), client.clone()).await.unwrap();
+        route.ready.store(true, Ordering::Release);
+        let mut incoming = BufReader::new(TcpStream::connect(&route.authority).await.unwrap());
+        incoming.write_all(format!("POST /{}/responses HTTP/1.1\r\nHost: {}\r\nContent-Length: {}\r\n\r\n",
+            route.key, route.authority, MAX_OFFICIAL_REQUEST_BODY + 1).as_bytes()).await.unwrap();
+        assert!(read_header(&mut incoming).await.unwrap().starts_with("HTTP/1.1 413 "));
+        let response = client.post(format!("{}/responses", route.base_url)).body(wire.clone()).send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.text().await.unwrap(), "{}");
+        let socket = TcpStream::connect(&route.authority).await.unwrap();
+        let (mut ws, _) = tokio_tungstenite::client_async(route.base_url.replace("http://", "ws://") + "/responses", socket).await.unwrap();
+        ws.send(Message::Text(wire.into())).await.unwrap();
+        assert_eq!(ws.next().await.unwrap().unwrap().to_text().unwrap(), r#"{"type":"response.completed"}"#);
+        backend.await.unwrap();
+        assert_eq!(route.thread(), "original-thread");
+        route.close();
     }
     #[tokio::test]
     async fn failed_upstream_connection_returns_specific_nonsecret_diagnostic() {

@@ -57,6 +57,18 @@ $LegacyShortcutDescription = "Launch Codex Desktop with Code-Codex file preview 
     Wait-ForProcessExit $ParentPid "The uninstall script" $progressDialog
     Wait-ForProcessExit $LauncherPid "The installed uninstaller" $progressDialog
 
+    # The official profile is not part of the installation root. Ask the
+    # installed core to remove only its exact managed setting before removal.
+    $installedCore = Get-ExistingItem (Join-Path $InstallFullPath 'CodeCodex.exe')
+    if ($installedCore -and -not $installedCore.PSIsContainer -and -not (Test-ReparsePoint $installedCore)) {
+        try {
+            & $installedCore.FullName restore-native-unload-config | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "The managed native account setting was not restored (exit $LASTEXITCODE)." }
+        } catch {
+            [Console]::Error.WriteLine('Code-Codex native account setting cleanup: '+$_.Exception.Message)
+        }
+    }
+
     if (-not [string]::IsNullOrWhiteSpace($MsiProductCode)) {
         Set-UninstallProgress $progressDialog 60 "Starting Windows Installer" "Checking the registered Code-Codex package."
         $msiProductCodePattern = '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$'

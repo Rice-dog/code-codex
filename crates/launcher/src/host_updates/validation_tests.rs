@@ -1,4 +1,54 @@
 use super::*;
+
+#[test]
+fn primary_history_preserves_failure_after_retry_and_marks_old_unattributed_logs() {
+    let event=|time:u64,id:&str,port:Option<u16>,outcome:&str| json!({
+        "time":time,"outcome":outcome,"coreVersion":"0.6.123","runId":"2000-10",
+        "details":{"operationId":id,"rendererPort":port,"stage":"target-verify","errorCode":"ACCOUNT_PRIMARY_STORE_MISMATCH"}
+    });
+    let events=vec![event(2,"aa",Some(9010),"failed"),event(3,"bb",Some(9010),"completed"),
+        event(1,"cc",None,"failed"),event(5,"dd",Some(9020),"failed")];
+    let history=primary_attempt_history(&events,9010);
+    assert_eq!(history.len(),2);
+    assert_eq!(history[0]["errorCode"],"ACCOUNT_PRIMARY_STORE_MISMATCH");
+    assert_eq!(history[0]["recoveredSameOperation"],false);
+    assert_eq!(history[1]["processAttributed"],false);
+    let mut recovered=events;
+    recovered.push(event(7,"aa",Some(9010),"completed"));
+    assert_eq!(primary_attempt_history(&recovered,9010)[0]["recoveredSameOperation"],true);
+}
+
+#[test]
+fn runtime_summary_keeps_observation_distinct_from_declaration_and_mappings() {
+    let changes=vec![
+        json!({"path":"runtime/pkg/dependencies/node/bin/node.exe","dependencyIds":["startup-route"],"change":"modified"}),
+        json!({"path":"runtime/pkg/dependencies/node/cache/a.js","dependencyIds":[],"change":"added"}),
+        json!({"path":"runtime/pkg/dependencies/native/git/bin/git.exe","change":"modified"}),
+        json!({"path":"runtime/pkg/dependencies/native/git/bin/readme","change":"dependency_mapping_changed"}),
+    ];
+    let groups=runtime::impacted_tools(&changes,&json!({"nodeVersion":"24.0.0","nativeDependencies":["git"]}),
+        &[json!({"image":"dependencies/node/bin/node.exe"})]);
+    assert_eq!(groups[0]["toolchain"],"git");
+    assert_eq!(groups[0]["changedFiles"],1);
+    assert_eq!(groups[0]["declared"],true);
+    assert_eq!(groups[0]["matchingProcessObserved"],false);
+    assert_eq!(groups[1]["changedFiles"],2);
+    assert_eq!(groups[1]["mappedFiles"],1);
+    assert_eq!(groups[1]["matchingProcessObserved"],true);
+}
+
+#[test]
+fn primary_handoff_reports_real_failure_and_ignores_unrelated_receipts() {
+    let receipt = json!({"rendererPort":59360,"startedAtMs":2000,"state":"failed",
+        "stage":"restart-profile-prepare","errorCode":"ACCOUNT_PRIMARY_STORE_MISMATCH"});
+    assert_eq!(primary_promotion_check(Some(receipt.clone()),Some((59360,1000)))["status"],"issue");
+    assert_eq!(primary_promotion_check(Some(receipt.clone()),Some((59361,1000)))["status"],"manual");
+    assert_eq!(primary_promotion_check(Some(receipt),Some((59360,3000)))["status"],"manual");
+    let completed=json!({"rendererPort":59360,"startedAtMs":2000,"state":"completed","stage":"identity-confirm"});
+    assert_eq!(primary_promotion_check(Some(completed),Some((59360,1000)))["status"],"passed");
+    let interrupted=json!({"rendererPort":59360,"startedAtMs":2000,"state":"interrupted","stage":"internal-switch"});
+    assert_eq!(primary_promotion_check(Some(interrupted),Some((59360,1000)))["status"],"manual");
+}
 fn fixture() -> Value { json!({"complete":true,"changes":[
  {"path":"same.js","change":"dependency_mapping_changed","before":{"sha256":"same","kind":"code"},"after":{"sha256":"same","kind":"code"},"dependencyIds":["ok"]},
  {"path":"ok.js","dependencyIds":["ok"]},
@@ -26,6 +76,65 @@ fn partial_pass_never_becomes_a_full_feature_or_change_pass() {
  let partial=r["features"].as_array().unwrap().iter().find(|f|f["id"]=="partial").unwrap();
  assert_eq!(partial["checks"][0]["status"],"passed");assert_eq!(partial["checks"][1]["status"],"manual");
  assert!(markdown(&r).contains("disposable task"));assert!(markdown(&r).contains("Why manual"));
+}
+#[test]
+fn scenario_evidence_reports_missing_failed_and_exact_completed_checks() {
+    let mut registry=registry_fixture();
+    let id=hash(b"A real provider/tool turn needs deliberate execution.");
+    registry["scenarioEvidence"]=json!({(id):{"checks":["provider-turn"],"complete":true}});
+    for (events,expected,scenario_state) in [
+        (Vec::new(),"pending","manual"),
+        (vec![check("provider-turn","issue","fixture","failed")],"issue","issue"),
+        (vec![check("provider-turn","passed","fixture","completed")],"observed","passed"),
+    ] {
+        let result=summarize_with_registry(&fixture(),&events,registry.clone());
+        let scenario=&result["features"][2]["checks"][1];
+        assert_eq!(scenario["status"],scenario_state);
+        assert_eq!(scenario["evidenceStatus"],expected);
+    }
+}
+
+#[test]
+fn validation_pointer_keeps_previous_index_when_initial_publication_cannot_finish() {
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("validation-latest.json");
+    let previous=json!({"reportPath":"old"});
+    atomic(&path,&previous).unwrap();
+    fs::create_dir(dir.path().join("VALIDATION.md")).unwrap();
+    let next=json!({"indexSchema":3,"reportPath":"new"});
+    assert!(publish_index(dir.path(),&next,Some(&previous)).is_err());
+    assert_eq!(read_json(&path).unwrap(),previous);
+    fs::remove_dir(dir.path().join("VALIDATION.md")).unwrap();
+    publish_index(dir.path(),&next,Some(&previous)).unwrap();
+    assert_eq!(read_json(&path).unwrap(),next);
+    assert!(fs::read_to_string(dir.path().join("VALIDATION.md")).unwrap().contains("validation-latest.json"));
+}
+
+#[test]
+fn ledger_rejects_json_beyond_its_read_budget() {
+    let oversized="x".repeat(MAX_LEDGER_JSON);
+    assert!(encode_ledger_json(&oversized).is_err());
+    let folder=tempfile::tempdir().unwrap();
+    let path=folder.path().join("oversized.json");
+    fs::File::create(&path).unwrap().set_len((MAX_LEDGER_JSON+1) as u64).unwrap();
+    assert!(read_json(&path).is_err());
+}
+
+#[test]
+fn plugin_phase_receipts_use_the_installed_version_and_current_document() {
+    let known=crate::plugin_store::catalog().unwrap().remove(0);
+    let id=known.id;
+    let events=vec![
+        json!({"source":"background","action":"render","outcome":"passed","sequence":1,"details":{"id":id,"version":known.version,"observedAt":50}}),
+        json!({"source":"background","action":"render","outcome":"passed","sequence":2,"details":{"id":id,"version":"old","observedAt":150}}),
+        json!({"source":"background","action":"render","outcome":"passed","sequence":3,"details":{"id":id,"version":known.version,"observedAt":150}}),
+        json!({"source":"background","action":"release","outcome":"passed","sequence":4,"details":{"id":id,"version":known.version,"observedAt":151}}),
+    ];
+    let observed=plugin_phase_check(&json!({"documentStartedAt":100}),&[],"run",&events);
+    let receipts=observed["receipts"].as_array().unwrap();
+    assert_eq!(receipts.len(),2);
+    assert_eq!(receipts[0]["sequence"],4);
+    assert_eq!(receipts[1]["sequence"],3);
 }
 #[test]
 fn unexecuted_automatic_check_is_manual_and_is_not_claimed_passed() {
@@ -56,6 +165,8 @@ fn incomplete_inventory_cannot_prove_a_mapping_only_no_impact() {
 fn unknown_resource_and_unknown_code_are_not_harmless() {
  let r=summarize_with_registry(&json!({"complete":true,"changes":[{"path":"image.png","category":"no_known_plugin_dependency","dependencyIds":[]},{"path":"new.js","dependencyIds":[]}]}),&checks(),registry_fixture());
  assert_eq!(r["counts"]["manual"],2);assert_eq!(r["counts"]["noImpact"],0);assert_eq!(r["features"].as_array().unwrap().len(),3);
+ assert_eq!(r["unknownChangesRequireReview"],true);
+ assert!(r["features"].as_array().unwrap().iter().all(|feature|feature["affected"]==false));
 }
 #[test]
 fn complete_feature_coverage_does_not_depend_on_reported_file_matches() {
@@ -103,6 +214,8 @@ fn registry_check_references_resolve_and_manual_steps_are_concrete() {
             let id = id.as_str().unwrap();
             let browser_call = format!("add('{id}',");
             assert!(native.contains(&format!("check(\"{id}\",")) || browser.contains(&browser_call)
+                || native.contains(&format!("let id = \"{id}\";"))
+                || browser.contains(&format!("inspect('{id}',"))
                 || browser.contains(&format!("regression('{id}',"))
                 || background.contains(&browser_call), "Missing check: {id}");
         }
@@ -120,7 +233,7 @@ fn nonzero_reclassification_adds_new_rules_without_erasing_update_paths() {
  let mut report=read_json(&original.join("report.json")).unwrap();report["changes"]=json!([{"path":"changed.js","dependencyIds":["old"]}]);atomic(&original.join("report.json"),&report).unwrap();let before=fs::read(original.join("report.json")).unwrap();
  let refresh=report_dir(d.path(),"refresh","analysis_refresh",2);let mut report=read_json(&refresh.join("report.json")).unwrap();report["changes"]=json!([{"path":"changed.js","dependencyIds":["new"]},{"path":"unchanged.js","dependencyIds":["extra"]}]);atomic(&refresh.join("report.json"),&report).unwrap();
  atomic(&d.path().join("latest.json"),&json!({"id":"refresh"})).unwrap();let (id,merged)=anchor(d.path()).unwrap();
- assert_eq!(id,"original");assert_eq!(merged["changes"].as_array().unwrap().len(),1);assert_eq!(merged["changes"][0]["dependencyIds"],json!(["new","old"]));assert_eq!(merged["analysisDependencyIds"],json!(["extra","new"]));assert_eq!(fs::read(original.join("report.json")).unwrap(),before);
+ assert_eq!(id,"original");assert_eq!(merged["changes"].as_array().unwrap().len(),1);assert_eq!(merged["changes"][0]["dependencyIds"],json!(["new"]));assert_eq!(merged["changes"][0]["historicalDependencyIds"],json!(["old"]));assert_eq!(merged["analysisDependencyIds"],json!(["extra","new"]));assert_eq!(fs::read(original.join("report.json")).unwrap(),before);
  assert_eq!(identity(d.path(),"original").unwrap()["inventoryId"],"refresh");
 }
 
@@ -132,4 +245,20 @@ fn refresh_does_not_anchor_another_runtime_generation() {
  }
  atomic(&d.path().join("latest.json"),&json!({"id":"refresh"})).unwrap();
  assert_eq!(anchor(d.path()).unwrap().0,"matching");
+}
+
+#[test]
+fn zero_delta_refresh_uses_current_snapshot_mapping_instead_of_historical_labels() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = report_dir(dir.path(), "update", "update", 1);
+    let mut previous = read_json(&original.join("report.json")).unwrap();
+    previous["changes"] = json!([{"path":"runtime/private.js","category":"plugin_dependency","dependencyIds":["desktop"]}]);
+    atomic(&original.join("report.json"), &previous).unwrap();
+    let recheck = report_dir(dir.path(), "refresh", "analysis_refresh", 2);
+    atomic(&recheck.join("snapshot.json"), &json!({"entries":{"runtime/private.js":{"kind":"code_or_unknown","dependencies":[]}}})).unwrap();
+    atomic(&dir.path().join("latest.json"), &json!({"id":"refresh","anchorId":"update"})).unwrap();
+    let (_, report) = anchor(dir.path()).unwrap();
+    assert_eq!(report["changes"][0]["dependencyIds"], json!([]));
+    assert_eq!(report["changes"][0]["historicalDependencyIds"], json!(["desktop"]));
+    assert_eq!(report["changes"][0]["category"], "needs_review");
 }

@@ -331,14 +331,15 @@ $installedCommandLine = Join-Path $VersionRoot "code-codex.exe"
 $hostUpdateTask = Start-Process -FilePath $installedCommandLine -ArgumentList @('host-updates','--unregister') -WindowStyle Hidden -PassThru
 if (-not $hostUpdateTask.WaitForExit(25000) -or $hostUpdateTask.ExitCode -ne 0) { Write-Warning 'HOST_UPDATE_SCHEDULER: The retired periodic update check could not be removed. Check data/host-updates/scheduler.json.' }
 
-Publish-CodeCodexProgress 98 "Activating Code-Codex" "Refreshing any currently open Codex window."
+Publish-CodeCodexAutomaticSetupCompletion
+Publish-CodeCodexUpdateMarker 'files-installed' 'committed'
 try {
     if ($NoActivate) { $script:ActivationReport=[ordered]@{outcome='explicitly-skipped';code='CC-INSTALL-ACTIVATE-006'} }
     else {
         $activation=Start-Process -FilePath $installedCommandLine -ArgumentList @("activate") -WindowStyle Hidden -PassThru
         $script:ActivationReport=[ordered]@{outcome='waiting';code='CC-INSTALL-ACTIVATE-003';pid=$activation.Id;expectedVersion=$Version;installationCommitted=$true}
         $watch=[Diagnostics.Stopwatch]::StartNew()
-        while ($watch.ElapsedMilliseconds -lt 20000) {
+        while ($watch.ElapsedMilliseconds -lt 45000) {
             $log=Get-ChildItem -LiteralPath (Join-Path $InstallRoot 'logs\runtime') -Filter ('*-'+$activation.Id+'.jsonl') -File -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($log -and $log.Length -le 5MB) {
                 foreach ($line in @(Get-Content -LiteralPath $log.FullName -Tail 160 -ErrorAction SilentlyContinue)) {
@@ -354,7 +355,7 @@ try {
                         $script:ActivationReport.outcome=$event.details.reason;$script:ActivationReport.code=$event.details.code;break
                     }
                     if ($event.source -eq 'renderer' -and $event.action -eq 'file tree state' -and $event.outcome -in @('ready','empty','no-project') -and $event.details.version -eq $Version -and $event.details.visible -eq $true -and $event.details.bridgeAvailable -eq $true) {
-                        $script:ActivationReport.outcome='ready';$script:ActivationReport.code='CC-INSTALL-ACTIVATE-005';$script:ActivationReport.rendererState=$event.outcome;break
+                        $script:ActivationReport.outcome='ready';$script:ActivationReport.code='CC-INSTALL-ACTIVATE-005';$script:ActivationReport.rendererState=$event.outcome;$script:ActivationReport.buildId=$event.details.buildId;break
                     }
                 }
             }
@@ -379,6 +380,8 @@ catch {
 }
 
 Save-CodeCodexInstallReport 'passed'
+$updateResult = if ($script:ActivationReport.outcome -eq 'ready') { 'ready' } else { 'unconfirmed' }
+Publish-CodeCodexUpdateMarker 'activation-result' $updateResult
 Write-Host ('CODECODEX_ACTIVATION_STATE='+$script:ActivationReport.outcome)
 Write-Host "Code-Codex managed shortcut: $managedShortcut"
 Write-Host "Installed Code-Codex $Version. Open the managed desktop shortcut to start Codex with Code-Codex."

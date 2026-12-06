@@ -2,7 +2,7 @@
 import { WorkspaceBridge,ExplorerBridgeError } from "../../bridge";
 import { type ExplorerViewState } from "../../contracts/bridge";
 import { type UpdateCheckPresentation,type UpdateCheckResult } from "../../contracts/explorer-model";
-import { errorCode } from "../../core/bridge/response-validation";
+import { asRecord, errorCode } from "../../core/bridge/response-validation";
 import { runtimeEvent } from "../../runtime-events";
 import { recordCaughtRuntimeError,runtimeErrorDetails } from "../../runtime-operations";
 import { VersionFeedback } from "../../version-feedback";
@@ -24,6 +24,10 @@ export interface UpdatesControllerPorts {
   readonly updateInstallButton: HTMLButtonElement;
   readonly updateLaterButton: HTMLButtonElement;
 }
+const updateHandoffKey = Symbol.for("code-codex:update-popover:v1");
+type UpdateHandoff = { candidate: UpdateCheckResult; message: string; stage: number };
+type UpdateDocument = { [updateHandoffKey]?: UpdateHandoff };
+
 export class UpdatesController {
 async checkStartupVersion(): Promise<void> {
     if(this.startupUpdateStarted) return;
@@ -39,16 +43,44 @@ async checkStartupVersion(): Promise<void> {
   updateDialogOpen = false;
   updateInstallPending = false;
 
-  constructor(private readonly host: UpdatesControllerPorts,private readonly event=runtimeEvent) { }
+  constructor(private readonly host: UpdatesControllerPorts,private readonly event=runtimeEvent,
+    private readonly updateDocument: UpdateDocument = window as Window & UpdateDocument) { }
   startupUpdateStarted=false;
   updateCheckOperation=0;
+  #checkTask: Promise<void> | undefined;
+  #manualCheckRequested = false;
+  #updateFinished = false;
+  #installStage = 0;
+  #handoff: UpdateHandoff | undefined;
+
+  restoreInstallProgress(version = __CODE_CODEX_VERSION__): void {
+    const handoff = this.updateDocument[updateHandoffKey];
+    if (!handoff || this.updateInstallPending || handoff.candidate.latestVersion !== version) return;
+    this.openUpdateDialog(handoff.candidate);
+    this.#handoff = handoff;
+    this.#installStage = handoff.stage;
+    this.updateInstallPending = true;
+    this.#showInstallProgress(handoff.message);
+    this.renderUpdateDialog();
+  }
+
+  confirmRunningVersion(visible: boolean, version = __CODE_CODEX_VERSION__): void {
+    if (!visible || !this.#handoff || this.#handoff.candidate.latestVersion !== version
+      || !this.host.bridge?.available
+      || !["ready", "empty", "no-project"].includes(this.host.state)) return;
+    this.#finishInstall(`Code-Codex v${version} is installed and running.`, true);
+  }
+
   cancelUpdateCheck(): void {
     if(this.updateCheckPending) this.startupUpdateStarted=false;
     this.host.versionFeedback.cancel();
     this.updateCheckOperation+=1;
+    this.#checkTask=undefined;
+    this.#manualCheckRequested=false;
     this.updateCheckPending=false;
     this.updateInstallPending=false;
     this.updateCandidate=undefined;
+    this.#handoff=undefined;
     this.closeUpdateDialog(false);
     if(this.updateCheckPresentation==="checking") {
       this.updateCheckPresentation="idle";
@@ -57,9 +89,19 @@ async checkStartupVersion(): Promise<void> {
     }
   }
   async checkForUpdates(automatic=false): Promise<void> {
+    if(this.updateInstallPending) return;
     const versionVisible=this.host.state==="ready"||this.host.state==="empty"||this.host.state==="no-project";
-    if((!automatic&&!versionVisible)||this.updateCheckPending) return;
+    if(!automatic&&!versionVisible) return;
+    if(!automatic)this.#manualCheckRequested=true;
+    if(this.#checkTask)return this.#checkTask;
+    const task=this.#runUpdateCheck(automatic);
+    this.#checkTask=task;
+    try{await task;}finally{
+      if(this.#checkTask===task){this.#checkTask=undefined;this.#manualCheckRequested=false;}
+    }
+  }
 
+  async #runUpdateCheck(automatic:boolean): Promise<void> {
     const bridge=this.host.bridge;
     if(!bridge?.available) {
       this.updateCheckPresentation="error";
@@ -88,14 +130,14 @@ async checkStartupVersion(): Promise<void> {
       if(result.status==="updateAvailable") {
         this.updateCheckSummary=`Code-Codex v${result.latestVersion} is available. You are using v${result.currentVersion}.`;
         this.updateCandidate=result;
-        if(automatic) this.host.versionFeedback.show("update",result.latestVersion);
+        if(!this.#manualCheckRequested) this.host.versionFeedback.show("update",result.latestVersion);
         else { this.host.hideActionNotice(); this.openUpdateDialog(result); }
       } else if(result.status==="ahead") {
         this.updateCheckSummary=`This build (v${result.currentVersion}) is newer than GitHub’s latest published release (v${result.latestVersion}).`;
-        if(!automatic) this.host.showActionNotice(this.updateCheckSummary);
+        if(this.#manualCheckRequested) this.host.showActionNotice(this.updateCheckSummary);
       } else {
         this.updateCheckSummary=`Code-Codex v${result.currentVersion} is up to date.`;
-        if(automatic) this.host.versionFeedback.show("latest");
+        if(!this.#manualCheckRequested) this.host.versionFeedback.show("latest");
         else this.host.showActionNotice(this.updateCheckSummary);
       }
     } catch(error) {
@@ -105,7 +147,7 @@ async checkStartupVersion(): Promise<void> {
       this.updateCheckPresentation="error";
       this.updateCheckSummary=updateCheckError(error);
       this.event("renderer","version check","failed",{ automatic,code: errorCode(error),...runtimeErrorDetails(error) });
-      if(automatic) this.host.versionFeedback.show("error");
+      if(!this.#manualCheckRequested) this.host.versionFeedback.show("error");
       else this.host.showActionNotice(this.updateCheckSummary,"error");
     } finally {
       if(operation===this.updateCheckOperation) {
@@ -117,6 +159,7 @@ async checkStartupVersion(): Promise<void> {
   openUpdateDialog(result: UpdateCheckResult): void {
     this.host.closePreviewMarket(false);
     this.updateCandidate=result;
+    this.#updateFinished=false;
     this.updateDialogOpen=true;
     this.host.updateMessage.textContent=`v${result.latestVersion} is available. You are using v${result.currentVersion}.`;
     this.host.updatePopover.hidden=false;
@@ -137,9 +180,70 @@ async checkStartupVersion(): Promise<void> {
   renderUpdateDialog(): void {
     this.host.updateLaterButton.disabled=this.updateInstallPending;
     this.host.updateInstallButton.disabled=this.updateInstallPending;
-    this.host.updateInstallButton.textContent=this.updateInstallPending? "Preparing…":"Update";
+    this.host.updateInstallButton.textContent="Update";
+    this.host.updateInstallButton.hidden=this.#updateFinished;
+    this.host.updateLaterButton.textContent=this.#updateFinished?"Close":"Later";
     this.host.updatePopover.setAttribute("aria-busy",String(this.updateInstallPending));
   }
+  handleInstallProgress(params: unknown): void {
+    const value=asRecord(params);
+    if(!this.updateInstallPending||!value||value.latestVersion!==this.updateCandidate?.latestVersion) return;
+    const {phase}=value;
+    const details=asRecord(value.details);
+    const percent=typeof details?.percent==="number"&&Number.isFinite(details.percent)
+      ? ` ${Math.max(0,Math.min(100,Math.floor(details.percent)))}%` : "";
+    const messages: Record<string,string>={
+      "checking release":"Checking the update package…",
+      "downloading":`Downloading the update${percent}…`,
+      "verifying":"Download complete. Verifying the update package…",
+      "waiting for installer window":"Package verified. Starting setup and waiting for its window…",
+      "installer window shown": "Installing the update…",
+      "files installed": "Installation complete. Reloading Code-Codex…",
+      "installer window unconfirmed":"Setup started, but its window has not been confirmed. Please wait; do not start another update.",
+    };
+    if (phase === "activation ready") {
+      this.#finishInstall(`Code-Codex v${value.latestVersion} is installed and running.`, true);
+      return;
+    }
+    if (phase === "activation unconfirmed" || phase === "installation failed") {
+      this.#finishInstall(phase === "activation unconfirmed"
+        ? "Setup ended. The running update could not be confirmed. Check Runtime Information."
+        : "The update could not be installed. Check Runtime Information.");
+      return;
+    }
+    if(typeof phase==="string"&&Object.hasOwn(messages,phase)) {
+      const stage = phase === "files installed" ? 5
+        : phase === "installer window shown" ? 4
+        : phase === "installer window unconfirmed" || phase === "waiting for installer window" ? 3
+        : phase === "verifying" ? 2 : phase === "downloading" ? 1 : 0;
+      if (stage < this.#installStage) return;
+      this.#installStage = stage;
+      this.#showInstallProgress(messages[phase]!);
+      this.event("renderer","update progress","observed",{phase,latestVersion:value.latestVersion,percent:details?.percent});
+    }
+  }
+  #showInstallProgress(message: string): void {
+    this.host.updateMessage.textContent=message;
+    if (this.#handoff) {
+      this.#handoff.message = message;
+      this.#handoff.stage = this.#installStage;
+    }
+  }
+
+  #finishInstall(message: string, activated = false): void {
+    if (this.updateDocument[updateHandoffKey] === this.#handoff) delete this.updateDocument[updateHandoffKey];
+    this.#handoff = undefined;
+    this.updateInstallPending = false;
+    this.#updateFinished = activated;
+    this.updateCheckSummary = message;
+    this.#showInstallProgress(message);
+    this.renderUpdateDialog();
+    this.host.renderStatus();
+    this.event("renderer", "update progress", activated ? "ready" : "unconfirmed", {
+      latestVersion: this.updateCandidate?.latestVersion,
+    });
+  }
+
   async installUpdate(): Promise<void> {
     const candidate=this.updateCandidate;
     const bridge=this.host.bridge;
@@ -147,9 +251,14 @@ async checkStartupVersion(): Promise<void> {
 
     const operation=this.updateCheckOperation;
     this.updateInstallPending=true;
+    this.#installStage = 0;
+    this.#updateFinished = false;
+    this.#handoff = { candidate, message: "", stage: 0 };
+    this.updateDocument[updateHandoffKey] = this.#handoff;
+    this.host.hideActionNotice();
     this.renderUpdateDialog();
     this.host.renderStatus();
-    this.host.showActionProgress(`Downloading and verifying Code-Codex v${candidate.latestVersion}…`);
+    this.#showInstallProgress(`Downloading and verifying Code-Codex v${candidate.latestVersion}…`);
     try {
       const result=normalizeUpdateInstallResult(await bridge.request<unknown>("explorer.update.install",{
         latestVersion: candidate.latestVersion,
@@ -158,26 +267,19 @@ async checkStartupVersion(): Promise<void> {
       if(result.latestVersion!==candidate.latestVersion||!result.launched) {
         throw new ExplorerBridgeError({ code: "INVALID_REQUEST",message: "The update installer response was not valid." });
       }
-      this.updateInstallPending=false;
-      this.closeUpdateDialog(false);
-      this.updateCheckSummary=result.windowReady
-        ? `Code-Codex v${result.latestVersion} setup window is visible. Finish installation there.`
-        :`Code-Codex v${result.latestVersion} setup started, but its window has not been confirmed. Do not start another update; check setup or Runtime Information.`;
-      if(result.windowReady) this.host.showActionNotice(this.updateCheckSummary);
-      else this.host.showActionProgress(this.updateCheckSummary);
+      if (!this.updateInstallPending) return;
+      const phase = result.windowReady ? "installer window shown" : "installer window unconfirmed";
+      this.handleInstallProgress({ latestVersion: result.latestVersion, phase });
+      if (!result.tracking) {
+        this.updateInstallPending = false;
+        this.renderUpdateDialog();
+        this.host.renderStatus();
+      }
     } catch(error) {
       recordCaughtRuntimeError("#installUpdate",error);
 
       if(operation!==this.updateCheckOperation||!this.host.connected||bridge!==this.host.bridge) return;
-      this.updateCheckSummary=updateInstallError(error);
-      this.host.updateMessage.textContent=this.updateCheckSummary;
-      this.host.showActionNotice(this.updateCheckSummary,"error");
-    } finally {
-      if(operation===this.updateCheckOperation) {
-        this.updateInstallPending=false;
-        this.renderUpdateDialog();
-        this.host.renderStatus();
-      }
+      this.#finishInstall(updateInstallError(error));
     }
   }
 }
