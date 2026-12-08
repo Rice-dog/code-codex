@@ -874,7 +874,7 @@
       "inputs": {
         "src/native-paint-markers.ts": "1fce96c7c182badc9f04628f7fc59fcb5157562b32a39ed35af00d66a8537b02",
         "src/surface-opacity-runtime.ts": "5d01df3c1e7d40c001026daa47d5fe247a77bcd3e742fb6a17c5aae9b0e24900",
-        "scripts/utility-packages.mjs": "427f1cc253ed6e7dd916c9db8463d0453182599042098cd52b06ec5d197bb93f",
+        "scripts/utility-packages.mjs": "fd7637b051029748c0174c68a8b2336f5a07eb724e2255e6e4c99f2b2b8c284e",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
         "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
@@ -909,7 +909,7 @@
       },
       "inputs": {
         "src/transparent-background-runtime.ts": "4f81e1bbeb974038b7822c12bc50c794ba5187c931b531b4eb7b4cc1604896a4",
-        "scripts/utility-packages.mjs": "427f1cc253ed6e7dd916c9db8463d0453182599042098cd52b06ec5d197bb93f",
+        "scripts/utility-packages.mjs": "fd7637b051029748c0174c68a8b2336f5a07eb724e2255e6e4c99f2b2b8c284e",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
         "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
@@ -944,7 +944,7 @@
       },
       "inputs": {
         "src/git-history-runtime.ts": "33bce36ef26e64b457520c7c2ddebcbd91d6d9b911f37349686fd1e5f28ba7a6",
-        "scripts/utility-packages.mjs": "427f1cc253ed6e7dd916c9db8463d0453182599042098cd52b06ec5d197bb93f",
+        "scripts/utility-packages.mjs": "fd7637b051029748c0174c68a8b2336f5a07eb724e2255e6e4c99f2b2b8c284e",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
         "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
@@ -2660,7 +2660,7 @@
         "src/features/accounts/native-adapter.ts": "41de50d32f0b9905a29cd95eb9e9ad3688954c2e9268495e35c8c336d9c21ca1",
         "src/features/accounts/primary-status.ts": "c3596b21eaa077626459f836668d48263616bd1d7b4d81388c5e464ec8bbc764",
         "src/multi-account-runtime.ts": "5015bbc3f62a27398484520c31bf222feaa367113cf5e6f5ad34907759e1254b",
-        "scripts/utility-packages.mjs": "427f1cc253ed6e7dd916c9db8463d0453182599042098cd52b06ec5d197bb93f",
+        "scripts/utility-packages.mjs": "fd7637b051029748c0174c68a8b2336f5a07eb724e2255e6e4c99f2b2b8c284e",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
         "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
@@ -2929,24 +2929,25 @@
     {
       "descriptor": {
         "id": "white-cat-companion",
-        "name": "White Cat Companion",
-        "category": "developer-tools",
+        "name": "Pixel Companions",
+        "category": "appearance",
         "api": 1,
         "version": "0.2.1",
         "releaseTag": "plugin-assets-2026-12-08",
         "asset": "CodeCodex-plugin-white-cat-companion-0.2.1.js",
         "relativePath": "CodeCodex-plugin-white-cat-companion-0.2.1.js",
-        "size": 7109,
-        "sha256": "96f093d7457beffcec96484d056e845f186676ab1cc9aef778f19ca83db9a726",
+        "size": 9937,
+        "sha256": "423136d334e20eeef7c4a4c0de78969f9a2f61c78391f96ca2260ef4e14f87eb",
         "resources": [],
         "capabilities": [
-          "developer-tools"
+          "appearance"
         ],
         "source": "https://github.com/Rice-dog/code-codex"
       },
       "inputs": {
-        "src/white-cat-runtime.js": "7447eb55e7b6481a71adfc82ff9d6fcf9a9fe9e44441e80d215a057e035cea39",
-        "scripts/utility-packages.mjs": "427f1cc253ed6e7dd916c9db8463d0453182599042098cd52b06ec5d197bb93f",
+        "src/effects/pixel-companions/characters.js": "42a6ddd58862b99fcab1b7a44c42128af7cda3d23afec6530db44486a0ed6dd0",
+        "src/white-cat-runtime.js": "ac0e54f8cd42c26703fd50f41863ae6c5108e618cb3dadaae59bedfe0f63e654",
+        "scripts/utility-packages.mjs": "fd7637b051029748c0174c68a8b2336f5a07eb724e2255e6e4c99f2b2b8c284e",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
         "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
@@ -2956,10 +2957,10 @@
       },
       "inputFormat": "lf-v1",
       "buildMetadata": {
-        "definition": "ac7ebbe9d1bb037c5a621aa28731590edd7dae73e3ca65d655acc2addee53ad2",
+        "definition": "246d81c0b2a8a783bae137e8e369cd7681b8541eaab10f64a09abca4befb8970",
         "compiler": "0.25.12"
       },
-      "artifactRoot": "releases/plugins/developer-tools/white-cat-companion"
+      "artifactRoot": "releases/plugins/appearance/white-cat-companion"
     }
   ],
   "pendingPublicationAssets": [
@@ -3044,8 +3045,8 @@
       "id": "white-cat-companion",
       "tag": "plugin-assets-2026-12-08",
       "name": "CodeCodex-plugin-white-cat-companion-0.2.1.js",
-      "size": 7109,
-      "sha256": "96f093d7457beffcec96484d056e845f186676ab1cc9aef778f19ca83db9a726"
+      "size": 9937,
+      "sha256": "423136d334e20eeef7c4a4c0de78969f9a2f61c78391f96ca2260ef4e14f87eb"
     }
   ]
 }

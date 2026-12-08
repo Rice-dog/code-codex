@@ -18,7 +18,7 @@ interface Download {
   operation: ReturnType<typeof beginRuntimeOperation>;
 }
 export function appearancePackageKey(id: string): string {
-  return 'code-codex.'+(id==='surface-opacity'||id==='transparent-background'
+  return 'code-codex.'+(id==='surface-opacity'||id==='transparent-background'||id==='white-cat-companion'
     ? id : id==='codex-startup-transition' ? 'startup-transition' : `${cardIds[id]??id}-background`);
 }
 const text=(node:HTMLElement,value:string)=>{if(node.textContent!==value)node.textContent=value;};

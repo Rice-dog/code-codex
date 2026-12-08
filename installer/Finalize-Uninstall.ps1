@@ -297,7 +297,7 @@ $script:RemovalUiText = @'
   "ui surface opacity": "界面透明度",
   "transparent background": "透明背景",
   "video preview": "视频预览",
-  "white cat companion": "像素白猫",
+  "pixel companions": "像素伙伴",
   "access to the download service was denied. check your network or proxy settings. if it persists, report it to the developer.": "下载服务拒绝了访问，请检查网络或代理设置。若持续失败，请反馈给开发者。",
   "this plugin is already downloading. wait for it to finish, or cancel and retry.": "这个插件正在下载，请等待完成，或取消后重试。",
   "download cancelled. you can download it again at any time.": "下载已取消，可随时重新下载。",

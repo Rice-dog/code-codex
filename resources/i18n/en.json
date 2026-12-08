@@ -290,7 +290,7 @@
   "plugin.name.surface-opacity": "UI Surface Opacity",
   "plugin.name.transparent-background": "Transparent Background",
   "plugin.name.video-preview": "Video Preview",
-  "plugin.name.white-cat-companion": "White Cat Companion",
+  "plugin.name.white-cat-companion": "Pixel Companions",
   "plugins.downloadError.access": "Access to the download service was denied. Check your network or proxy settings. If it persists, report it to the developer.",
   "plugins.downloadError.busy": "This plugin is already downloading. Wait for it to finish, or cancel and retry.",
   "plugins.downloadError.cancelled": "Download cancelled. You can download it again at any time.",

@@ -1,4 +1,4 @@
-import { WHITE_CAT_ID, WhiteCatCompanion, whiteCatCardMarkup } from '../features/white-cat-companion';
+import { WHITE_CAT_ID, WhiteCatCompanion, whiteCatCardMarkup, pixelCompanionPanelMarkup } from '../features/white-cat-companion';
 import { BACKGROUND_HANDOFF_ATTRIBUTE, BACKGROUND_HANDOFF_COLOR } from '../components/styles/background-surfaces';
 import {LanRemotePlugin,lanRemoteCardMarkup,lanRemotePanelMarkup} from '../lan-remote';
 import {ShallowOceanSettingsController,shallowOceanCardMarkup,shallowOceanPanelMarkup} from '../features/plugin-settings/shallow-ocean';
@@ -179,6 +179,7 @@ export class CodeCodexElement extends HTMLElement {
       if(!this.#settingsPanelsValue){
         const panels=new PanelCoordinator();
         panels.register('lan-remote',focus=>this.#lanRemote.close(focus));
+        panels.register(WHITE_CAT_ID,focus=>this.#whiteCat.close(focus));
         panels.register('shallow-ocean',focus=>this.#shallowOceanSettings.close(focus));
         panels.register('ascii-tiles',focus=>this.#asciiTilesSettings.close(focus));
         panels.register('spectral-drape',focus=>this.#spectralDrapeSettings.close(focus));
@@ -644,13 +645,13 @@ export class CodeCodexElement extends HTMLElement {
                 <button class="preview-market-category" type="button" role="tab" aria-selected="false" aria-controls="cle-developer-tools-section" data-preview-market-category="developer-tools">Tools</button>
               </div>
               <section class="preview-market-section" id="cle-appearance-section" role="tabpanel" data-preview-market-section="appearance">
-                <div class="preview-market-section-list"><article class="preview-extension appearance-extension" data-appearance-plugin="code-codex.custom-background-background"><span class="preview-extension-icon" aria-hidden="true">${icons.preview}</span><div class="preview-extension-copy"><div class="preview-extension-title-row"><h4 data-plugin-name>Custom Background</h4><span class="preview-extension-status custom-background-status">Disabled</span></div></div><div class="preview-extension-actions"><button type="button" class="preview-extension-action custom-background-enable" aria-pressed="false">Enable</button><button type="button" class="particle-settings-trigger custom-background-settings" aria-label="Configure Custom Background" aria-haspopup="dialog" aria-controls="cle-custom-background-settings" aria-expanded="false">${icons.sliders}</button></div></article>${lunarEarthriseCardMarkup()}${liquidAsciiCardMarkup()}${spectralDrapeCardMarkup()}${shallowOceanCardMarkup()}${asciiTilesCardMarkup()}${surfaceOpacityCardMarkup()}${transparentBackgroundCardMarkup()}${particleBackgroundCardMarkup()}${blackHoleBackgroundCardMarkup()}${glowHorizonBackgroundCardMarkup()}${heavenlyCloudBackgroundCardMarkup()}${auroraIonosphereBackgroundCardMarkup()}${milkyWayBackgroundCardMarkup()}${mountainCardMarkup()}${cloudTrainCardMarkup()}${pixelSculptCardMarkup()}${blinkingSquaresCardMarkup()}${startupTransitionCardMarkup()}</div>
+                <div class="preview-market-section-list"><article class="preview-extension appearance-extension" data-appearance-plugin="code-codex.custom-background-background"><span class="preview-extension-icon" aria-hidden="true">${icons.preview}</span><div class="preview-extension-copy"><div class="preview-extension-title-row"><h4 data-plugin-name>Custom Background</h4><span class="preview-extension-status custom-background-status">Disabled</span></div></div><div class="preview-extension-actions"><button type="button" class="preview-extension-action custom-background-enable" aria-pressed="false">Enable</button><button type="button" class="particle-settings-trigger custom-background-settings" aria-label="Configure Custom Background" aria-haspopup="dialog" aria-controls="cle-custom-background-settings" aria-expanded="false">${icons.sliders}</button></div></article>${lunarEarthriseCardMarkup()}${liquidAsciiCardMarkup()}${spectralDrapeCardMarkup()}${shallowOceanCardMarkup()}${asciiTilesCardMarkup()}${surfaceOpacityCardMarkup()}${transparentBackgroundCardMarkup()}${particleBackgroundCardMarkup()}${blackHoleBackgroundCardMarkup()}${glowHorizonBackgroundCardMarkup()}${heavenlyCloudBackgroundCardMarkup()}${auroraIonosphereBackgroundCardMarkup()}${milkyWayBackgroundCardMarkup()}${mountainCardMarkup()}${cloudTrainCardMarkup()}${pixelSculptCardMarkup()}${blinkingSquaresCardMarkup()}${startupTransitionCardMarkup()}${whiteCatCardMarkup()}</div>
               </section>
               <section class="preview-market-section" id="cle-file-preview-section" role="tabpanel" data-preview-market-section="file-preview" hidden>
                 <div class="preview-market-section-list">${PREVIEWER_DEFINITIONS.map(previewerCardMarkup).join("")}</div>
               </section>
               <section class="preview-market-section" id="cle-developer-tools-section" role="tabpanel" data-preview-market-section="developer-tools" hidden>
-                <div class="preview-market-section-list">${gitHistoryCardMarkup()}${whiteCatCardMarkup()}${multiAccountCardMarkup()}${lanRemoteCardMarkup()}</div>
+                <div class="preview-market-section-list">${gitHistoryCardMarkup()}${multiAccountCardMarkup()}${lanRemoteCardMarkup()}</div>
               </section>
             </div>
           </div>
@@ -680,7 +681,7 @@ export class CodeCodexElement extends HTMLElement {
       ${pixelSculptPanelMarkup()}
       ${blinkingSquaresPanelMarkup()}
       ${startupTransitionPanelMarkup()}
-      ${lunarEarthrisePanelMarkup()}${liquidAsciiPanelMarkup()}${spectralDrapePanelMarkup()}${shallowOceanPanelMarkup()}${asciiTilesPanelMarkup()}${surfaceOpacityPanelMarkup(bilingualLabelMarkup)}${multiAccountPanelMarkup()}${lanRemotePanelMarkup()}
+      ${lunarEarthrisePanelMarkup()}${liquidAsciiPanelMarkup()}${spectralDrapePanelMarkup()}${shallowOceanPanelMarkup()}${asciiTilesPanelMarkup()}${surfaceOpacityPanelMarkup(bilingualLabelMarkup)}${multiAccountPanelMarkup()}${lanRemotePanelMarkup()}${pixelCompanionPanelMarkup()}
       <button class="collapsed-tab" type="button" title="Open Code-Codex" aria-label="Open Code-Codex">${icons.collapse}</button>
       <div class="sr-only live-region" aria-live="polite" aria-atomic="true"></div>
     `;
@@ -724,7 +725,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#previewMarketPopover = this.#required<HTMLElement>(".preview-market-popover");
         this.#previewMarketList = this.#required<HTMLElement>(".preview-market-list");
         this.#previewMarketCloseButton = this.#required<HTMLButtonElement>(".preview-market-close");
-        this.#whiteCat = new WhiteCatCompanion(this.#shadow);
+        this.#whiteCat = new WhiteCatCompanion(this.#shadow, () => this.#settingsPanels.closeOthers(WHITE_CAT_ID));
         this.#gitHistoryOpenButton = this.#required<HTMLButtonElement>(".git-history-open");
         this.#githistorySettings.gitHistoryPanel = this.#required<HTMLElement>(".git-history-panel");
         this.#gitHistoryResizeHandle = this.#required<HTMLElement>(".git-history-resize-handle");
@@ -2206,6 +2207,7 @@ export class CodeCodexElement extends HTMLElement {
             delete preview.dataset.theme;
     }
     #onWindowResize = (): void => {
+        this.#whiteCat.position();
         if (this.#shadow.querySelector(".custom-background-panel:popover-open"))
             return;
         if (this.#shadow.querySelector("#cle-startupTransition-settings")?.matches(":popover-open")) {
@@ -2240,7 +2242,7 @@ export class CodeCodexElement extends HTMLElement {
         if (this.#liquidAsciiSettings.containsEvent(event))return;
         if (this.#lunarEarthriseSettings.containsEvent(event))return;
         if (this.#shallowOceanSettings.containsEvent(event))return;
-        if(this.#lanRemote.containsEvent(event))return;
+        if(this.#lanRemote.containsEvent(event)||this.#whiteCat.containsEvent(event))return;
         if(this.#multiAccount.containsEvent(event))return;
         if (this.#surfaceOpacity.containsEvent(event))
             return;
@@ -2333,6 +2335,7 @@ export class CodeCodexElement extends HTMLElement {
     #onWindowKeyDown = (event: KeyboardEvent): void => {
         if (event.key !== "Escape")
             return;
+        if(this.#whiteCat.open){event.preventDefault();event.stopImmediatePropagation();this.#whiteCat.close(true);return;}
         if(this.#lanRemote.open){event.preventDefault();event.stopImmediatePropagation();this.#lanRemote.close(true);return;}
         if (this.#shallowOceanSettings.open) {
             event.preventDefault();
@@ -3363,6 +3366,7 @@ export class CodeCodexElement extends HTMLElement {
         }
         this.#previewMarketList.scrollTop = 0;
         if (category !== "appearance") {
+            this.#whiteCat.close();
             this.#asciiTilesSettings.close();
             this.#spectralDrapeSettings.close();
             this.#liquidAsciiSettings.close();
@@ -3399,6 +3403,7 @@ export class CodeCodexElement extends HTMLElement {
         list.scrollTop = Math.max(0, Math.min(top, list.scrollHeight - list.clientHeight));
     }
     #closePreviewMarket(restoreFocus: boolean): void {
+        this.#whiteCat.close();
         this.#backgroundPackageMarket?.closeHoverPreview();
         this.#shortcutIntent++;
         this.#customBackground?.close();

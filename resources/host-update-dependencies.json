@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 152,
+  "revision": 160,
   "rules": [
     {
       "id": "plugin-background-hover-preview",
@@ -1081,10 +1081,11 @@
     },
     {
       "id": "white-cat-companion",
-      "feature": "White Cat Companion on the active Codex composer",
+      "feature": "Pixel Companions on the active Codex composer",
       "sources": [
         "packages/explorer-ui/src/features/white-cat-companion.ts",
-        "packages/explorer-ui/src/white-cat-runtime.js"
+        "packages/explorer-ui/src/white-cat-runtime.js",
+        "packages/explorer-ui/src/effects/pixel-companions/characters.js"
       ],
       "tests": [
         "scripts/test-white-cat-companion.mjs"
@@ -1099,15 +1100,16 @@
       ],
       "paths": [],
       "checks": [
-        "A single active positioned composer surface hosts the cat outside the editor and send hit areas. Inactive, missing and ambiguous composer surfaces remain untouched.",
+        "A single active visible composer surface anchors the cat with or without a rendered text editor, including voice input. A legacy composer can qualify through its editor. Inactive, missing and ambiguous anchors remain untouched.",
         "A successful local turn/completed notification for the active thread plays the tail animation once; failed, interrupted, duplicate and other-thread notifications do not.",
-        "A held pointer moves the companion in two dimensions within the active conversation, clear of the composer, and a stationary hover triggers one nuzzle without clicking.",
-        "Disabling the card removes the mounted sprite and releases the native notification lease."
+        "A long press displays a distinct lifted pose until release or cancellation. The pointer moves a partner horizontally only, and each settled sprite's bottom pixels meet the input frame's upper edge. A task completed while held celebrates on release.",
+        "The same input frame anchors default and moved partners, including when callouts appear or disappear and during composer resize. An overlapping partner can be slid to reveal a callout control. Editor and send hit targets remain available.",
+        "Appearance provides independently pressed CCat, Crab, and Blue Whale cards with English names in every locale. Partners share one input frame and completion subscription, occupying distinct 38px or 48px slots that repack when vacated. Verify the crab's mirrored idle outline and each creature's click animation."
       ],
       "automatedChecks": ["package.inventory", "host.composer"],
       "manualReason": "A real successful task requires an active signed-in conversation and deliberately submitting a task.",
       "manualSteps": [
-        "Enable White Cat Companion in the market, drag within the current conversation and verify the composer and Send hit regions, then complete a benign task in a disposable conversation."
+        "Select all three portraits in Appearance, verify simultaneous positions, drag one horizontally while a callout is visible, dismiss the callout and verify the input edge and remaining row, then complete a benign task in a disposable conversation."
       ],
       "area": "Workspace and navigation / Composer"
     },

@@ -290,7 +290,7 @@
   "plugin.name.surface-opacity": "界面透明度",
   "plugin.name.transparent-background": "透明背景",
   "plugin.name.video-preview": "视频预览",
-  "plugin.name.white-cat-companion": "像素白猫",
+  "plugin.name.white-cat-companion": "像素伙伴",
   "plugins.downloadError.access": "下载服务拒绝了访问，请检查网络或代理设置。若持续失败，请反馈给开发者。",
   "plugins.downloadError.busy": "这个插件正在下载，请等待完成，或取消后重试。",
   "plugins.downloadError.cancelled": "下载已取消，可随时重新下载。",

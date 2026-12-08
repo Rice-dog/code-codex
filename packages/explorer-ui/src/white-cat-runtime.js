@@ -1,5 +1,7 @@
 'use strict';
 
+import { creatureClicks, paintCompanion, paintSleepMark } from './effects/pixel-companions/characters.js';
+
 const original = [
   '........................',
   '....oo............oo....',
@@ -27,6 +29,13 @@ const original = [
   '.....oooo......oooo.....',
 ];
 const colors = { o: '#242b35', d: '#53606e', w: '#fff6e7', s: '#d9cec0', b: '#2bc4e8' };
+const hangingPaws = [
+  '......ooosobbosooo......',
+  '.....owwoobbsoowwo......',
+  '.....owwoossoowwo......',
+  '.....owwoo..oowwo.......',
+  '......ooo.....ooo.......',
+];
 const sequences = {
   blink: [['blink', 115]],
   shake: [['shakeLeft', 65], ['shakeRight', 60], ['shakeLeft', 55], ['shakeRightSoft', 55], ['shakeLeftSoft', 55]],
@@ -41,10 +50,10 @@ const tail = {
 };
 const closedEyes = [7, 15];
 const shakeAngles = { shakeLeft: -.2, shakeRight: .2, shakeLeftSoft: -.08, shakeRightSoft: .12 };
-const z = [[0,0],[1,0],[2,0],[1,1],[0,2],[1,2],[2,2]];
 
 function paint(ctx, frame, glanceOffset) {
-  const offsetX = 5, offsetY = 4;
+  const held = frame === 'held';
+  const offsetX = 5, offsetY = held ? 2 : 4;
   const dot = (x, y, shade) => {
     ctx.fillStyle = colors[shade];
     ctx.fillRect(offsetX + x, offsetY + y, 1, 1);
@@ -80,23 +89,24 @@ function paint(ctx, frame, glanceOffset) {
     const loweredHead = sleeping && y < 19 + headDrop;
     const fromY = shaking ? Math.min(18, Math.round(-(x - 12) * sin + (y - 16) * cos + 16))
       : loweredHead ? y - headDrop : y;
-    let shade = original[fromY]?.[fromX];
+    let shade = (held && y >= 19 ? hangingPaws[y - 19] : original[fromY])?.[fromX];
     if (loweredHead && y >= 19 && (!shade || shade === '.')) shade = original[y][x];
     if (!shade || shade === '.') continue;
     if ((blink || sleeping || glance) && closedEyes.some(eye => Math.abs(fromX - eye) <= 2)
         && (fromY === 12 || fromY === 13)) shade = 'w';
     dot(x, y, shade);
   }
-  if (sleeping) {
+  if (held) {
+    for (const x of closedEyes) {
+      dot(x, 11, 'o'); dot(x - 1, 12, 'o'); dot(x + 1, 12, 'o'); dot(x, 13, 'o');
+    }
+    dot(11, 15, 'o'); dot(12, 15, 'o'); dot(11, 16, 'o'); dot(12, 16, 's');
+  } else if (sleeping) {
     for (const x of closedEyes) {
       dot(x - 2, 12 + headDrop, 'o'); dot(x - 1, 13 + headDrop, 'o'); dot(x, 13 + headDrop, 'o');
       dot(x + 1, 13 + headDrop, 'o'); dot(x + 2, 12 + headDrop, 'o');
     }
-    ctx.globalAlpha = .58;
-    for (const [left, top] of [[24, 8], [28, 6], [32, 4]]) {
-      z.forEach(([x, y]) => { dot(left + x, top + y, 'd'); });
-    }
-    ctx.globalAlpha = 1;
+    paintSleepMark(ctx);
   } else if (blink) {
     for (const x of closedEyes) for (let dx = -1; dx <= 1; dx++) dot(x + dx, 13, 'o');
   } else if (glance) {
@@ -112,16 +122,20 @@ function mount(anchor, options = {}) {
   const view = ownerDocument.defaultView;
   const host = ownerDocument.createElement('span');
   host.dataset.whiteCatCompanion = '';
+  const character = options.character ?? 'cat';
+  host.dataset.pixelCompanion = character;
+  if (options.dock) host.dataset.inDock = '';
   const shadow = host.attachShadow({ mode: 'open' });
   shadow.innerHTML = `<style>
-    :host{--cat-size:48px;position:absolute;right:20px;bottom:calc(100% - var(--cat-size) / 6);display:block;pointer-events:none;inline-size:var(--cat-size);block-size:var(--cat-size);z-index:1}
-    :host([data-moved]){position:fixed;right:auto;bottom:auto;z-index:20}
+    :host{--cat-size:48px;position:absolute;right:20px;bottom:100%;display:block;pointer-events:none;inline-size:var(--cat-size);block-size:var(--cat-size);z-index:1}
+    :host([data-pixel-companion="cat"]){--cat-size:38px}
+    :host([data-in-dock]){position:relative;inset:auto;flex:none}
+    :host([data-moved]){right:auto;z-index:2}
     button{pointer-events:none;position:relative;appearance:none;background:transparent;border:0;padding:0;display:block;width:100%;height:100%;cursor:grab;touch-action:none}
     button:focus-visible{outline:2px solid #2bc4e8;outline-offset:2px;border-radius:7px}
-    button::before{content:'';position:absolute;inset:0 0 calc(var(--cat-size) / 6) 0;pointer-events:auto}
-    :host([data-moved]) button::before{bottom:0}
+    button::before{content:'';position:absolute;inset:0;pointer-events:auto}
     :host([data-grabbed]) button{cursor:grabbing}
-    canvas{position:absolute;left:-10px;top:-8px;width:80px;height:64px;image-rendering:pixelated;pointer-events:none}
+    canvas{position:absolute;left:calc(var(--cat-size) * -5 / 24);top:calc(var(--cat-size) / -6);width:calc(var(--cat-size) * 5 / 3);height:calc(var(--cat-size) * 4 / 3);image-rendering:pixelated;pointer-events:none}
   </style><button type="button"><canvas width="40" height="32" aria-hidden="true"></canvas></button>`;
   const button = shadow.querySelector('button');
   button.setAttribute('aria-label', options.label ?? '白猫伙伴，点击甩头，悬停抬眼，长按拖动');
@@ -134,13 +148,14 @@ function mount(anchor, options = {}) {
   const gestureDelay = options.gestureDelay ?? 500;
   let state = 'rest';
   let animation, nextBlink, sleep, press, hover;
-  let pointer, position, limits, resizeObserver, pointerSession;
+  let pointer, position, pointerSession;
   let consumed = false;
   let glanceOffset = 0;
 
   function draw(frame) {
     host.dataset.frame = frame;
-    paint(context, frame, glanceOffset);
+    if (character === 'cat') paint(context, frame, glanceOffset);
+    else paintCompanion(context, character, frame, glanceOffset);
   }
 
   function setState(next) {
@@ -158,12 +173,16 @@ function mount(anchor, options = {}) {
 
   function play(next) {
     if (lifetime.signal.aborted || ownerDocument.hidden) return;
+    if (pointer?.armed && next !== 'held') {
+      if (next === 'complete') pointer.completed = true;
+      return;
+    }
     clearTimeout(animation);
     clearTimeout(nextBlink);
     setState(next);
-    if (next === 'sleep') {
+    if (next === 'sleep' || next === 'held') {
       clearTimeout(sleep);
-      draw('sleep');
+      draw(next);
       return;
     }
     if (next === 'rest') {
@@ -171,7 +190,8 @@ function mount(anchor, options = {}) {
       scheduleRest();
       return;
     }
-    const sequence = sequences[next];
+    const sequence = next === 'shake' && character !== 'cat'
+      ? creatureClicks[character === 'claude' ? 'crab' : 'whale'] : sequences[next];
     function step(index) {
       const item = sequence[index];
       if (!item) { play('rest'); return; }
@@ -183,63 +203,48 @@ function mount(anchor, options = {}) {
   }
 
   function activity() {
-    if (lifetime.signal.aborted || ownerDocument.hidden) return;
+    if (lifetime.signal.aborted || ownerDocument.hidden || pointer?.armed) return;
     if (state === 'sleep') play('rest');
     clearTimeout(sleep);
     sleep = setTimeout(() => play('sleep'), sleepDelay);
   }
 
-  function readLimits() {
-    const dock = anchor.getBoundingClientRect();
-    const area = options.area?.getBoundingClientRect();
-    const left = Math.max(0, area?.left ?? dock.left);
-    const top = Math.max(0, area?.top ?? 0);
-    const right = Math.min(view.innerWidth, area?.right ?? dock.right);
-    const bottom = Math.min(view.innerHeight, area?.bottom ?? dock.top, dock.top);
-    return { left, top, right: Math.max(left, right - host.offsetWidth),
-      bottom: Math.max(top, bottom - host.offsetHeight) };
+  function place(x) {
+    position = Math.max(0, Math.min(x, anchor.clientWidth - host.offsetWidth));
+    host.style.left = `${position}px`;
   }
 
-  function place(x, y) {
-    position = {
-      x: Math.max(limits.left, Math.min(x, limits.right)),
-      y: Math.max(limits.top, Math.min(y, limits.bottom)),
-    };
-    host.style.left = position.x + 'px';
-    host.style.top = position.y + 'px';
-  }
-
-  function fit() {
-    limits = readLimits();
-    place(position.x, position.y);
-  }
+  const resizeObserver = new view.ResizeObserver(() => place(position));
 
   function startMoving() {
-    const body = ownerDocument.body;
+    host.removeAttribute('data-in-dock');
     host.dataset.moved = '';
-    if (typeof body.moveBefore === 'function') body.moveBefore(host, null);
-    else body.append(host);
-    button.setPointerCapture(pointer.id);
-    limits = readLimits();
-    resizeObserver = new view.ResizeObserver(fit);
+    if (host.parentElement !== anchor) {
+      if (typeof anchor.moveBefore === 'function') anchor.moveBefore(host, null);
+      else anchor.append(host);
+      button.setPointerCapture(pointer.id);
+    }
     resizeObserver.observe(anchor);
-    if (options.area) resizeObserver.observe(options.area);
-    view.addEventListener('resize', fit, listenerOptions);
   }
 
   function clearPress() {
     clearTimeout(press);
     pointerSession?.abort();
     pointerSession = undefined;
+    const released = pointer;
     pointer = undefined;
     delete host.dataset.grabbed;
+    if (released?.armed) {
+      play(released.completed ? 'complete' : 'rest');
+      activity();
+    }
   }
 
   function move(event) {
-    if (!pointer?.armed || event.pointerId !== pointer.id
-        || (event.clientX === pointer.x && event.clientY === pointer.y && !position)) return;
-    if (!position) startMoving();
-    place(event.clientX - pointer.offsetX, event.clientY - pointer.offsetY);
+    if (!pointer?.armed || event.pointerId !== pointer.id || event.clientX === pointer.x) return;
+    pointer.x = event.clientX;
+    if (position === undefined) startMoving();
+    place(event.clientX - anchor.getBoundingClientRect().left - pointer.offsetX);
   }
 
   function end(event) {
@@ -263,8 +268,7 @@ function mount(anchor, options = {}) {
     if (event.button !== 0 || pointer) return;
     clearTimeout(hover);
     const rect = host.getBoundingClientRect();
-    pointer = { id: event.pointerId, x: event.clientX, y: event.clientY,
-      offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top, armed: false };
+    pointer = { id: event.pointerId, x: event.clientX, offsetX: event.clientX - rect.left, armed: false };
     consumed = false;
     button.setPointerCapture(pointer.id);
     pointerSession = new view.AbortController();
@@ -276,6 +280,7 @@ function mount(anchor, options = {}) {
     press = setTimeout(() => {
       pointer.armed = consumed = true;
       host.dataset.grabbed = '';
+      play('held');
     }, gestureDelay);
   }, listenerOptions);
   button.addEventListener('click', event => {
@@ -301,7 +306,7 @@ function mount(anchor, options = {}) {
   ownerDocument.addEventListener('visibilitychange', syncVisibility, listenerOptions);
   visibility.addEventListener('change', syncVisibility, listenerOptions);
 
-  anchor.append(host);
+  (options.dock ?? anchor).append(host);
   play('rest');
   activity();
   function dispose() {
@@ -312,10 +317,16 @@ function mount(anchor, options = {}) {
     clearTimeout(sleep);
     clearTimeout(hover);
     clearPress();
-    resizeObserver?.disconnect();
+    resizeObserver.disconnect();
     host.remove();
   }
   return { play, activity, dispose };
 }
 
-export { mount };
+function preview(canvas, character) {
+  const ctx = canvas.getContext('2d');
+  if (character === 'cat') paint(ctx, 'rest', 0);
+  else paintCompanion(ctx, character, 'rest', 0);
+}
+
+export { mount, preview };

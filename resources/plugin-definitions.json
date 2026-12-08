@@ -170,13 +170,13 @@
     },
     {
       "id": "white-cat-companion",
-      "name": "White Cat Companion",
-      "category": "developer-tools",
+      "name": "Pixel Companions",
+      "category": "appearance",
       "api": 1,
       "version": "0.2.1",
       "releaseTag": "plugin-assets-2026-12-08",
       "capabilities": [
-        "developer-tools"
+        "appearance"
       ]
     },
     {
