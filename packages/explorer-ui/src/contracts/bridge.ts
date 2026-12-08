@@ -141,6 +141,7 @@ declare global {
     __codeCodexRuntimeOwner?: {
       version: string;
       tagName: string;
+      verifiedPluginVersions?: () => string[];
       inject: () => HTMLElement|null;
     };
     electronBridge?: CodexElectronBridge;

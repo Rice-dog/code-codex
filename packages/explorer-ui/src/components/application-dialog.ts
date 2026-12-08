@@ -10,12 +10,19 @@ export class ApplicationDialog {
     return this.open(titleKey, messageKey, acceptKey);
   }
 
+  async confirmWithCheckbox(titleKey: string, messageKey: string, acceptKey: string, checkboxKey: string) {
+    const choice = { label: checkboxKey, checked: false };
+    const accepted = await this.open(titleKey, messageKey, acceptKey, undefined, choice);
+    return { accepted, checked: accepted && choice.checked };
+  }
+
   welcome(image: string, consume: () => Promise<boolean>, onQuickTour: () => void): Promise<boolean> {
     return this.open('welcome.title', 'welcome.description', 'welcome.start', { image, consume, onQuickTour });
   }
 
   private open(titleKey: string, messageKey: string, acceptKey: string,
-    welcome?: { image: string; consume: () => Promise<boolean>; onQuickTour: () => void }): Promise<boolean> {
+    welcome?: { image: string; consume: () => Promise<boolean>; onQuickTour: () => void },
+    choice?: { label: string; checked: boolean }): Promise<boolean> {
     this.dispose();
     const previous = document.activeElement;
     const dialog = document.createElement('dialog');
@@ -58,6 +65,8 @@ export class ApplicationDialog {
       :host{display:block;color:var(--code-codex-dialog-text)}
       h2{margin:0 0 12px;font-size:17px;font-weight:600;line-height:1.4}p{margin:0;white-space:pre-line;overflow-wrap:anywhere}
       footer{display:flex;justify-content:flex-end;gap:12px;margin-top:32px}
+      .checkbox{display:flex;align-items:center;gap:8px;margin-top:16px;width:max-content;max-width:100%}
+      .checkbox input{margin:0;accent-color:var(--code-codex-dialog-focus)}
       button{box-sizing:border-box;min-width:78px;min-height:34px;padding:6px 18px;border:1px solid var(--code-codex-dialog-border);border-radius:999px;background:var(--code-codex-dialog-surface);color:var(--code-codex-dialog-text);font:600 14px/20px -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;cursor:pointer}
       button[data-accept]{background:var(--code-codex-dialog-action);color:var(--code-codex-dialog-actionText);border-color:transparent}
       button:focus-visible{outline:2px solid var(--code-codex-dialog-focus);outline-offset:3px}
@@ -77,6 +86,16 @@ export class ApplicationDialog {
     const message = root.querySelector('p')!;
     const accept = root.querySelector<HTMLButtonElement>('[data-accept]')!;
     const cancel = root.querySelector<HTMLButtonElement>('[data-cancel]')!;
+    const checkboxLabel = choice ? document.createElement('span') : undefined;
+    if (choice && checkboxLabel) {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.addEventListener('change', () => { choice.checked = input.checked; });
+      label.className = 'checkbox';
+      label.append(input, checkboxLabel);
+      message.after(label);
+    }
     let quickTour: HTMLButtonElement | undefined;
     if (welcome) {
       cancel.innerHTML = icons.close;
@@ -102,6 +121,7 @@ export class ApplicationDialog {
       if (quickTour) quickTour.textContent = t('welcome.quickTour');
       if (welcome) cancel.setAttribute('aria-label', t('welcome.close'));
       else cancel.textContent = t('dialog.cancel');
+      if (choice && checkboxLabel) checkboxLabel.textContent = t(choice.label);
       dialog.lang = getLocale();
     };
     render();

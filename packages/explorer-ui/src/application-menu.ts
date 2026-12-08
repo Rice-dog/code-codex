@@ -1,10 +1,13 @@
 import { getLocale, selectLanguage, subscribeLanguage, translate, t } from './i18n';
 import { icons } from './icons';
 import {nativeMenuCheckSvg} from './components/menu-check';
+import { ApplicationDialog } from './components/application-dialog';
 import type { LoginStartupActions } from './contracts/login-startup';
 import { LoginStartupController } from './features/startup/login-startup';
 import { APPLICATION_MENU_ITEMS } from './contracts/application-menu-items';
 import { quickTourSideSpace } from './quick-tour';
+
+interface CompatibilityPreference { enabled: boolean; skipPrompt: boolean }
 
 interface ApplicationMenuActions extends LoginStartupActions {
   isExplorerVisible(): boolean;
@@ -15,8 +18,9 @@ interface ApplicationMenuActions extends LoginStartupActions {
   checkForUpdates(): Promise<boolean>;
   openRuntimeInformation(): void;
   openInstallationFolder(): void;
-  hostUpdateStatus?(): Promise<{latest?:{type?:string;counts?:{pluginDependency?:number;needsReview?:number}};scan?:{status?:string};analysis?:{status?:string;message?:string;manualRetryRequired?:boolean};validation?:{status?:string;counts?:{issues?:number;manualGroups?:number};checkCounts?:{passed?:number;issues?:number;manual?:number};evidenceCounts?:{passed?:number;issues?:number;manual?:number}}}> ;
-  retryHostUpdates?(): Promise<{scheduled:boolean}>;
+  setHostCompatibility?(preference: CompatibilityPreference): Promise<CompatibilityPreference>;
+  hostUpdateStatus?(): Promise<{preference?:CompatibilityPreference;latest?:{type?:string;counts?:{pluginDependency?:number;needsReview?:number}};scan?:{status?:string};analysis?:{status?:string;message?:string;manualRetryRequired?:boolean};validation?:{status?:string;problemCount?:number;counts?:{issues?:number;manualGroups?:number};checkCounts?:{passed?:number;issues?:number;manual?:number};evidenceCounts?:{passed?:number;issues?:number;manual?:number}}}> ;
+  retryHostUpdates?(): Promise<{scheduled:boolean;status?:string;latest?:Awaited<ReturnType<NonNullable<ApplicationMenuActions["hostUpdateStatus"]>>>}>;
   openHostUpdates?(): Promise<{opened:boolean}>;
   restartCodeCodex(): Promise<{ scheduled: boolean; confirmation: string }>;
   confirmRestartCodeCodex(confirmation: string): Promise<unknown>;
@@ -103,7 +107,7 @@ ${MENU_POPUP_SELECTOR} > :is(button, a) {
   cursor: pointer;
   transition: none;
 }
-${MENU_POPUP_SELECTOR} > :is(button, a):hover,
+${MENU_POPUP_SELECTOR} > :is(button:not(:disabled), a):hover,
 ${MENU_POPUP_SELECTOR} > :is(button, a):focus-visible {
   background: var(--color-background-primary-ghost-hover, rgba(26, 28, 31, .053));
   outline: none;
@@ -130,10 +134,22 @@ ${MENU_POPUP_SELECTOR} > [data-code-codex-login-startup] {
   gap: 16px;
 }
 [data-code-codex-menu-check] { display:inline-flex; align-items:center; flex:none; width:17px; height:17px; margin-inline-start:auto; }
-[data-code-codex-application-menu-popup] > button[role="menuitemradio"] { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+[data-code-codex-application-menu-popup] > button:is([role="menuitemradio"],[role="menuitemcheckbox"]) { display:flex; align-items:center; justify-content:space-between; gap:16px; }
 [data-code-codex-menu-check][hidden] { display: none; }
-[role="menuitemradio"][aria-checked="false"] > [data-code-codex-menu-check] { visibility: hidden; }
+[aria-checked="false"] > [data-code-codex-menu-check] { visibility: hidden; }
 ${MENU_POPUP_SELECTOR} > button:disabled { opacity: .6; cursor: default; }
+${MENU_POPUP_SELECTOR} > button[data-code-codex-host-updates-retry][aria-busy="true"] {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:progress;
+}
+${MENU_POPUP_SELECTOR} > button[data-code-codex-host-updates-retry][aria-busy="true"]::after {
+  content:"";width:12px;height:12px;box-sizing:border-box;flex:none;
+  border:1.5px solid currentColor;border-inline-end-color:transparent;border-radius:50%;
+  animation:code-codex-host-recheck-spin .8s linear infinite;
+}
+@keyframes code-codex-host-recheck-spin { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce) {
+  ${MENU_POPUP_SELECTOR} > button[data-code-codex-host-updates-retry][aria-busy="true"]::after {animation:none;}
+}
 /* A fresh read blocks writes without flashing the normal menu foreground. */
 ${MENU_POPUP_SELECTOR} > button:disabled[data-code-codex-startup-read="true"] { opacity: 1; }
 [data-code-codex-submenu-chevron] {
@@ -234,6 +250,29 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
   updateItem.textContent = "Check for Updates…";
   const hostUpdatesItem=document.createElement('button');hostUpdatesItem.type='button';hostUpdatesItem.tabIndex=-1;hostUpdatesItem.setAttribute('role','menuitem');hostUpdatesItem.dataset.codeCodexHostUpdates='true';
   const retryUpdatesItem=document.createElement('button');retryUpdatesItem.type='button';retryUpdatesItem.tabIndex=-1;retryUpdatesItem.setAttribute('role','menuitem');retryUpdatesItem.dataset.codeCodexHostUpdatesRetry='true';
+  const compatibilityToggle = document.createElement('button');
+  compatibilityToggle.type = 'button';
+  compatibilityToggle.tabIndex = -1;
+  compatibilityToggle.setAttribute('role', 'menuitemcheckbox');
+  const compatibilityLabel = document.createElement('span');
+  const compatibilityCheck = document.createElement('span');
+  compatibilityCheck.dataset.codeCodexMenuCheck = 'true';
+  compatibilityCheck.setAttribute('aria-hidden', 'true');
+  compatibilityCheck.innerHTML = nativeMenuCheckSvg;
+  compatibilityToggle.append(compatibilityLabel, compatibilityCheck);
+  const compatibilityDialog = new ApplicationDialog();
+  let preference: CompatibilityPreference | undefined;
+  let changingCompatibility = false;
+  let retryingCompatibility = false;
+  let openingHostReport = false;
+  const renderCompatibility = () => {
+    const enabled = preference?.enabled === true;
+    compatibilityLabel.textContent = t('menu.hostUpdatesEnable');
+    compatibilityToggle.setAttribute('aria-checked', String(enabled));
+    compatibilityToggle.disabled = changingCompatibility || !preference;
+    hostUpdatesItem.disabled = !enabled || openingHostReport;
+    retryUpdatesItem.disabled = !enabled || retryingCompatibility;
+  };
   const installationItem = document.createElement("button");
   installationItem.type = "button";
   installationItem.setAttribute("role", "menuitem");
@@ -288,7 +327,7 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
   languagePopup.style.width = '160px';
   const compatibility = createSubmenu('compatibility');
   compatibility.item.dataset.codeCodexCompatibilityTrigger = 'true';
-  compatibility.panel.append(hostUpdatesItem, retryUpdatesItem);
+  compatibility.panel.append(compatibilityToggle, hostUpdatesItem, retryUpdatesItem);
   const languageOptions=([['zh-CN','中文（简体）'],['en','English']] as const).map(([locale,label])=>{
     const button=document.createElement('button');button.type='button';button.tabIndex=-1;
     button.setAttribute('role','menuitemradio');button.dataset.locale=locale;
@@ -335,14 +374,14 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
   const items: HTMLElement[] = [treeItem, marketItem, quickTourItem, feedbackItem, runtimeItem, installationItem, compatibility.item, language.item, updateItem, repositoryItem, loginStartupItem, restartItem, uninstallItem];
   for (const [name, group] of [
     ['main', items],
-    ['compatibility', [hostUpdatesItem, retryUpdatesItem]],
+    ['compatibility', [compatibilityToggle, hostUpdatesItem, retryUpdatesItem]],
     ['language', languageOptions],
   ] as const) {
     group.forEach((item, index) => { item.dataset.codeCodexMenuItem = APPLICATION_MENU_ITEMS[name][index]!; });
   }
   const submenus = [
     { ...language, options: languageOptions, key: 'menu.language' },
-    { ...compatibility, options: [hostUpdatesItem, retryUpdatesItem], key: 'menu.hostCompatibility' },
+    { ...compatibility, options: [compatibilityToggle, hostUpdatesItem, retryUpdatesItem], key: 'menu.hostCompatibility' },
   ] as const;
   type Submenu = typeof submenus[number];
   let activeSubmenu: Submenu | undefined;
@@ -366,7 +405,7 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
     const validation = hostStatus?.validation;
     let suffix = hasChanges ? String(priority) : '';
     if (validation && ['passed', 'manual_required', 'issues_found'].includes(validation.status ?? '')) {
-      const issues = Math.max(validation.counts?.issues ?? 0, (validation.checkCounts?.issues ?? 0)+(validation.evidenceCounts?.issues ?? 0));
+      const issues = validation.problemCount ?? (validation.checkCounts?.issues ?? 0)+(validation.evidenceCounts?.issues ?? 0);
       const manual = validation.counts?.manualGroups ?? 0;
       suffix = issues || manual ? t('menu.hostValidationSummary', { issues, manual }) : t('menu.hostValidationPassed');
     }
@@ -374,6 +413,7 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
   };
   const updateText=()=>{
     loginStartup.render();
+    renderCompatibility();
     treeItem.textContent=t(actions.isExplorerVisible()?'menu.hideTree':'menu.showTree');
     quickTourItem.textContent = t('welcome.quickTour');
     feedbackItem.textContent = t('menu.problemFeedback');
@@ -467,6 +507,8 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
     void actions.hostUpdateStatus?.().then(value=>{
       if(signal.aborted||popup.hidden||statusEpoch!==hostStatusEpoch)return;
       hostStatus = value;
+      preference = value.preference ?? {enabled: false, skipPrompt: false};
+      renderCompatibility();
       renderHostReport();
       positionSubmenus();
       const validation = value.validation;
@@ -605,8 +647,59 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
   }, { signal });
   runtimeItem.addEventListener("click", () => { close(); actions.openRuntimeInformation(); }, { signal });
   installationItem.addEventListener("click", () => { close(); actions.openInstallationFolder(); }, { signal });
-  retryUpdatesItem.addEventListener('click',()=>{if(retryUpdatesItem.disabled)return;close();retryUpdatesItem.disabled=true;void actions.retryHostUpdates?.().catch(error=>window.alert(`Starting the official update scan failed.\n${String(error)}`)).finally(()=>{retryUpdatesItem.disabled=false;});},{signal});
-  hostUpdatesItem.addEventListener('click',()=>{if(hostUpdatesItem.disabled)return;close();hostUpdatesItem.disabled=true;void actions.openHostUpdates?.().catch(error=>window.alert(`Opening the official update report failed.\n${String(error)}`)).finally(()=>{hostUpdatesItem.disabled=false;});},{signal});
+  compatibilityToggle.addEventListener('click', async () => {
+    if (!preference || changingCompatibility || !actions.setHostCompatibility) return;
+    const enabled = !preference.enabled;
+    let skipPrompt = preference.skipPrompt;
+    changingCompatibility = true;
+    renderCompatibility();
+    try {
+      if (enabled && !skipPrompt) {
+        close(true);
+        const result = await compatibilityDialog.confirmWithCheckbox(
+          'menu.hostUpdatesEnable', 'menu.hostUpdatesEnableDescription',
+          'menu.hostUpdatesEnableConfirm', 'menu.hostUpdatesSkipPrompt');
+        if (!result.accepted || signal.aborted) return;
+        skipPrompt = result.checked;
+      }
+      preference = await actions.setHostCompatibility({ enabled, skipPrompt });
+      if (popup.hidden) {
+        open();
+        openSub(submenus[1]);
+      }
+    } catch (error) {
+      if (!signal.aborted) window.alert(`Saving the compatibility preference failed. ${String(error)}`);
+    } finally {
+      changingCompatibility = false;
+      renderCompatibility();
+    }
+  }, { signal });
+  retryUpdatesItem.addEventListener('click',()=>{
+    if(retryUpdatesItem.disabled||!actions.retryHostUpdates)return;
+    retryingCompatibility = true;
+    renderCompatibility();
+    retryUpdatesItem.setAttribute('aria-busy','true');
+    void actions.retryHostUpdates().then(result=>{
+      if(signal.aborted||popup.hidden)return;
+      if(result.latest){hostStatus=result.latest;renderHostReport();}
+      const status=result.status;
+      retryUpdatesItem.title=status?`Compatibility recheck: ${status}.`:'';
+    }).catch(error=>{
+      if(!signal.aborted&&!popup.hidden)retryUpdatesItem.title=`Compatibility recheck failed. ${String(error)}`;
+    }).finally(()=>{
+      retryingCompatibility = false;
+      renderCompatibility();
+      retryUpdatesItem.removeAttribute('aria-busy');
+    });
+  },{signal});
+  hostUpdatesItem.addEventListener('click', () => {
+    if (hostUpdatesItem.disabled || popup.hidden || !actions.openHostUpdates) return;
+    openingHostReport = true;
+    renderCompatibility();
+    close();
+    void actions.openHostUpdates().catch(error => window.alert(`Opening the official update report failed.\n${String(error)}`))
+      .finally(() => { openingHostReport = false; renderCompatibility(); });
+  }, { signal });
   restartItem.addEventListener('click', () => {
     if(restartPhase)return;
     restartPhase='preparing';
@@ -693,6 +786,7 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
     },
     dispose: () => {
       controller.abort();
+      compatibilityDialog.dispose();
       nativeStateObserver.disconnect();
       loginStartup.dispose();
       unsubscribe();

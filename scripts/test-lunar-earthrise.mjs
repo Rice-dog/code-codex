@@ -185,6 +185,22 @@ try {
     assert.ok(clip.length>4500&&clip.length<240*1024,'preview WebM size');
     writeFileSync(resolve(root,'resources/market-previews/lunar-earthrise.webm'),clip);
     report.clipBytes=clip.length;
+  } else {
+    const drawSizes = `[...document.querySelectorAll('[data-lunar-earthrise-original] canvas')].map(canvas=>[canvas.width,canvas.height])`;
+    const nextPaint = 'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))';
+    await browser.command('Emulation.setDeviceMetricsOverride', {width:640,height:360,deviceScaleFactor:1.5,mobile:false});
+    await evaluate('renderer.setSettings({...params,dpr:undefined})');
+    await evaluate(nextPaint);
+    assert.deepEqual(await evaluate(drawSizes), [[800,450],[800,450]]);
+    await evaluate('renderer.setSettings({...params,dpr:0.5})');
+    await evaluate(nextPaint);
+    assert.deepEqual(await evaluate(drawSizes), [[320,180],[320,180]]);
+    await evaluate(`window.retiredContexts=[...document.querySelectorAll('[data-lunar-earthrise-original] canvas')].map(canvas=>canvas.getContext('webgl2'))`);
+    await evaluate('renderer.dispose()');
+    await evaluate(nextPaint);
+    await check('Retired lunar contexts report lost and release both drawing buffers',
+      evaluate('retiredContexts.length===2 && retiredContexts.every(gl=>gl?.isContextLost() && gl.drawingBufferWidth===0 && gl.drawingBufferHeight===0)'));
+    report.checks.push('Desktop default 1.25 and minimum 0.50 produce the correct actual sizes for both canvases');
   }
   await evaluate("renderer.dispose()");
   await delay(150);

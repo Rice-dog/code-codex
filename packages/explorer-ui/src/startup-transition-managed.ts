@@ -1,0 +1,120 @@
+import { setStartupBackgroundHold } from './background-startup-hold';
+import { runtimeEvent } from './runtime-events';
+import { settingsForStartupVideo, startupTransitionModule } from './startup-transition-plugin';
+import { startupPlaybackVideoId, type StartupTransitionSettings } from './startup-transition-settings';
+import type { StartupTransitionController } from './startup-transition';
+
+export interface StartupPresentation {
+  managed?: true;
+  expiresAt: number;
+  committed: boolean;
+  prepare?: () => string;
+  reveal?: () => string;
+}
+
+/** The window owner decides when playback becomes visible. Decode can complete without rAF. */
+export async function startManagedStartup(
+  player: NonNullable<ReturnType<typeof startupTransitionModule>>,
+  settings: StartupTransitionSettings,
+  lease: StartupPresentation,
+): Promise<StartupTransitionController | undefined> {
+  const background = settings.source === 'background';
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+  let url: string | undefined;
+  let controller: StartupTransitionController | undefined;
+  setStartupBackgroundHold(true);
+  try {
+    if (!background) runtimeEvent('startup-animation','video lookup','started',{source:'video'});
+    const video = background ? null : await player.loadStartupVideo(startupPlaybackVideoId(settings));
+    if (Date.now() >= lease.expiresAt) return undefined;
+    if (!background && !video) {
+      runtimeEvent('startup-animation','video lookup','failed',{reason:'no stored video'});
+      return undefined;
+    }
+    if (video) {
+      settings = settingsForStartupVideo(settings,video.id,video.duration);
+      url = URL.createObjectURL(video.blob);
+      runtimeEvent('startup-animation','video lookup','passed',{bytes:video.blob.size,duration:video.duration,
+        clipStart:settings.clipStart,clipEnd:settings.clipEnd,playbackRate:settings.playbackRate});
+    }
+    controller = player.mountStartupTransition({target:document.body,fullScreen:true,
+      ...(background ? {backgroundId:settings.backgroundId,clipStart:0,clipEnd:4,minimumVisiblePercent:100,
+        fadeDurationMs:settings.backgroundFadeSeconds*1000} : {videoSrc:url!,
+        clipStart:Math.min(settings.clipStart,Math.max(0,video!.duration-.1)),clipEnd:Math.min(settings.clipEnd,video!.duration),
+        playbackRate:settings.playbackRate,videoBrightness:settings.videoBrightness,videoFit:settings.videoFit,
+        minimumVisiblePercent:settings.minimumVisiblePercent,fadePercent:settings.fadePercent}),
+      onComplete:()=>{
+        if (url) URL.revokeObjectURL(url);
+        delete lease.prepare;
+        delete lease.reveal;
+        setStartupBackgroundHold(false);
+      },
+    });
+    const active = controller;
+    (window as unknown as Record<symbol,unknown>)[Symbol.for('code-codex:startup-transition:controller:v1')] = active;
+    const root = document.querySelector('.code-codex-startup-host[popover]')?.shadowRoot;
+    const overlay = root?.querySelector('.codex-startup');
+    const media = root?.querySelector('video');
+    let poster: HTMLCanvasElement | undefined;
+    let prepared = false;
+    let backgroundReady = false;
+    if (background) void active.mediaReady.then(()=>{backgroundReady=true;});
+    // Reuse the existing element; keep its first frame in place until the native window is revealed.
+    const pauseUntilReveal = () => { if (!lease.committed) media?.pause(); };
+    if (media) { media.autoplay=false; media.addEventListener('play',pauseUntilReveal); }
+    lease.prepare = () => {
+      if (active.phase === 'complete' || !overlay?.isConnected) return 'player-ended';
+      if (lease.committed) return 'revealed';
+      if (Date.now() >= lease.expiresAt) return 'expired';
+      if (prepared) return 'frame-ready';
+      if (background) {
+        if (!backgroundReady || !overlay.classList.contains('codex-startup--has-video')) return 'background-preparing';
+      } else {
+        if (!media || media.error) return 'video-unavailable';
+        if (media.seeking || media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !media.videoWidth) return 'video-decoding';
+        const frame = document.createElement('canvas');
+        const context = frame.getContext('2d');
+        if (!context) return 'frame-unavailable';
+        frame.width = media.videoWidth;
+        frame.height = media.videoHeight;
+        context.drawImage(media,0,0);
+        const {objectFit,filter} = getComputedStyle(media);
+        frame.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none';
+        frame.style.objectFit = objectFit;
+        frame.style.filter = filter;
+        media.parentElement!.append(frame);
+        poster = frame;
+        // The cached player can reach its loading timer before loadeddata on an occluded window.
+        overlay.classList.add('codex-startup--has-video');
+      }
+      prepared = true;
+      runtimeEvent('startup-animation','first media frame','prepared for composition',{
+        source:settings.source,readyState:media?.readyState,currentTime:media?.currentTime,width:media?.videoWidth,height:media?.videoHeight,
+      });
+      return 'frame-ready';
+    };
+    lease.reveal = () => {
+      if (lease.committed) return 'revealed';
+      if (!prepared || Date.now() >= lease.expiresAt || active.phase === 'complete') return 'not-ready';
+      lease.committed = true;
+      media?.removeEventListener('play',pauseUntilReveal);
+      if (media) void media.play().then(()=>{
+        if (typeof media.requestVideoFrameCallback === 'function') media.requestVideoFrameCallback(()=>poster?.remove());
+        else poster?.remove();
+      },()=>{
+        runtimeEvent('startup-animation','video play','failed',{reason:'play promise rejected after native reveal'});
+        active.dispose();
+      });
+      active.markRevealed();
+      player.monitorStartupReadiness(active);
+      runtimeEvent('startup-animation','first media frame','committed for reveal',{source:settings.source});
+      return 'revealed';
+    };
+    return active;
+  } finally {
+    if (!controller) {
+      if (url) URL.revokeObjectURL(url);
+      setStartupBackgroundHold(false);
+    }
+  }
+}

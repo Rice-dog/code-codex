@@ -81,7 +81,7 @@ export const RANGES = Object.freeze({
   cursorStrobe: [6, 60, 1],
   cursorClickPulse: [0, 2.5, 0.02],
   parallaxStrength: [0, 1.0, 0.01],
-  dpr: [1.0, 2.5, 0.05],
+  dpr: [0.5, 2.5, 0.05],
   stationScale: [0, 6.0, 0.02],
   stationOrbitSpeed: [0, 2.5, 0.02],
   stationOffsetX: [-0.46, 0.46, 0.005],

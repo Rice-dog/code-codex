@@ -9,6 +9,42 @@ pub(super) fn failure(stage:&str)->AccountError {
     AccountError::new("ACCOUNT_OFFICIAL_CONTEXT",format!("ACCOUNT_OFFICIAL_CONTEXT: Native official context could not be restored. stage={stage}; original archive unchanged; no upstream request sent. Verify the conversation before retrying."))
 }
 
+pub(super) fn checkpoint_contract_ok() -> bool {
+    fn run() -> Result<bool> {
+        use super::context_handoff::Handoff;
+        use std::io::Write;
+        let root = tempfile::tempdir().map_err(|_| failure("fixture-temp"))?;
+        let directory = root.path().join("sessions");
+        std::fs::create_dir(&directory).map_err(|_| failure("fixture-directory"))?;
+        let path = directory.join("rollout-compat-fixture.jsonl");
+        let compact = |cipher: &str| json!({"type":"compacted","payload":{"replacement_history":[
+            {"type":"compaction","encrypted_content":cipher}]}});
+        let mut archive = std::fs::File::create(&path).map_err(|_| failure("fixture-open"))?;
+        let meta = json!({"type":"session_meta","payload":{"id":"compat-fixture"}});
+        writeln!(archive, "{meta}\n{}", compact("NATIVE_CHECKPOINT")).map_err(|_| failure("fixture-write"))?;
+        let select = |api| Handoff::for_route(root.path().into(), path.clone(), "compat-fixture".into(), root.path(), api);
+        select(true)?.commit()?;
+        let progress = json!({"type":"response_item","payload":{"role":"assistant","type":"message","content":"READABLE_PROGRESS"}});
+        writeln!(archive, "{progress}\n{}", compact("FOREIGN_CHECKPOINT")).map_err(|_| failure("fixture-write"))?;
+        drop(archive);
+        let mut official = select(false)?;
+        official.commit()?;
+        let read = || std::fs::read(&path).map_err(|_| failure("fixture-read"));
+        let original = read()?;
+        let make_request = |cipher: &str| json!({"context_management":[{"type":"compaction"}],"input":[
+            {"type":"compaction","encrypted_content":cipher},{"type":"message","role":"user","content":"fixture"}]});
+        let mut request = make_request("FOREIGN_CHECKPOINT");
+        let outcome = official.project(&mut request)?;
+        let encoded = request.to_string();
+        Ok(outcome["officialCheckpointRestored"] == true && encoded.contains("NATIVE_CHECKPOINT")
+            && encoded.contains("READABLE_PROGRESS") && !encoded.contains("FOREIGN_CHECKPOINT")
+            && request.get("context_management").is_some()
+            && official.project(&mut make_request("UNKNOWN_CHECKPOINT")).is_err()
+            && read()? == original)
+    }
+    run().unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

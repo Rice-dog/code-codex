@@ -5293,7 +5293,7 @@ void main() {
 
     // 2x hardware MSAA in stationRT + zero layout thrashing keeps Crystal Palace silky smooth at 60+ FPS!
     const baseDpr = Math.max(1.25, window.devicePixelRatio || 1);
-    const dpr = Math.min(1.90, baseDpr * Math.max(0.92, opts.dpr / 1.60));
+    const dpr = Math.min(opts.dpr, 1.90, baseDpr * Math.max(0.92, opts.dpr / 1.60));
     const w = cachedRectW;
     const h = cachedRectH;
 
@@ -5893,6 +5893,7 @@ void main() {
       lunarMaskRT.dispose();
       envRT.dispose();
       renderer.dispose();
+      if (!canvas.isConnected) renderer.forceContextLoss();
     },
   };
 }

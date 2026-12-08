@@ -3,7 +3,7 @@
 use super::{AccountError, Result, credentials};
 use std::{io::Write, path::Path};
 
-const MANAGED: &str =
+pub(super) const MANAGED: &str =
     "# Code-Codex managed native account route retention\nthread_unload_delay_secs = 0\n";
 const LIMIT: u64 = 1024 * 1024;
 

@@ -93,22 +93,62 @@ pub fn appearance_module_hints(executable: Option<&Path>) -> serde_json::Value {
 
 /// Read only the installed main HTML and its numeric module entry, never all chunks.
 pub(crate) fn read_numbered_host_runtimes(path:&Path)->Result<Vec<String>, &'static str>{
-    use std::io::{Read,Seek,SeekFrom};
-    let meta=path.symlink_metadata().map_err(|_|"bundle-open")?;
-    if !meta.is_file()||meta.file_type().is_symlink(){return Err("bundle-file");}
+    let (mut file,header,header_size,file_size)=renderer_archive(path)?;
+    read_numbered_runtime_entries(&mut file,&header,header_size,file_size)
+}
+pub(crate) fn renderer_archive(path:&Path)->Result<(std::fs::File,serde_json::Value,u64,u64),&'static str>{
+    use std::io::Read;
+    let metadata=path.symlink_metadata().map_err(|_|"bundle-open")?;
+    if !metadata.is_file()||metadata.file_type().is_symlink(){return Err("bundle-file");}
     let mut file=std::fs::File::open(path).map_err(|_|"bundle-open")?;
-    let mut raw=[0u8;16];file.read_exact(&mut raw).map_err(|_|"bundle-header-read")?;
+    let (header,header_size)=read_asar_header(&mut file,metadata.len())?;
+    Ok((file,header,header_size,metadata.len()))
+}
+pub(crate) fn read_asar_header(file:&mut std::fs::File,length:u64)->Result<(serde_json::Value,u64),&'static str>{
+    use std::io::{Read,Seek,SeekFrom};
+    file.seek(SeekFrom::Start(0)).map_err(|_|"bundle-header-read")?;
+    let mut raw=[0;16];
+    file.read_exact(&mut raw).map_err(|_|"bundle-header-read")?;
     let header_size=u32::from_le_bytes(raw[4..8].try_into().unwrap()) as u64;
     let json_size=u32::from_le_bytes(raw[12..16].try_into().unwrap()) as usize;
-    if json_size==0||json_size>16*1024*1024||header_size>16*1024*1024+16||header_size<json_size as u64+8||8+header_size>meta.len(){return Err("bundle-header-budget");}
-    let mut data=vec![0u8;json_size];file.read_exact(&mut data).map_err(|_|"bundle-header-read")?;
-    let header:serde_json::Value=serde_json::from_slice(&data).map_err(|_|"bundle-header-json")?;
+    if json_size==0||json_size>32*1024*1024||header_size>32*1024*1024+16||header_size<json_size as u64+8||8+header_size>length{return Err("bundle-header-budget");}
+    let mut data=vec![0;json_size];
+    file.read_exact(&mut data).map_err(|_|"bundle-header-read")?;
+    let header=serde_json::from_slice(&data).map_err(|_|"bundle-header-json")?;
+    Ok((header,header_size))
+}
+fn script_attribute<'a>(tag:&'a str,wanted:&str)->Option<&'a str>{
+    let mut rest=tag;
+    while !rest.trim_start().is_empty(){
+        rest=rest.trim_start();
+        let end=rest.find(|c:char|c.is_ascii_whitespace()||c=='=').unwrap_or(rest.len());
+        let (name,suffix)=rest.split_at(end);
+        rest=suffix.trim_start();
+        let Some(raw)=rest.strip_prefix('=') else{continue;};
+        let raw=raw.trim_start();
+        let first=raw.chars().next()?;
+        let (value,suffix)=if matches!(first,'"'|'\''){
+            let quoted=&raw[first.len_utf8()..];
+            let end=quoted.find(first)?;
+            (&quoted[..end], &quoted[end+first.len_utf8()..])
+        } else {
+            raw.split_at(raw.find(char::is_whitespace).unwrap_or(raw.len()))
+        };
+        if name.eq_ignore_ascii_case(wanted){return Some(value);}
+        rest=suffix;
+    }
+    None
+}
+pub(crate) fn read_numbered_runtime_entries(
+    file:&mut std::fs::File,header:&serde_json::Value,header_size:u64,file_size:u64
+)->Result<Vec<String>,&'static str>{
+    use std::io::{Read,Seek,SeekFrom};
     let web=&header["files"]["webview"]["files"];
     let mut read=|entry:&serde_json::Value,budget:u64|->Result<String,&'static str>{
         let size=entry["size"].as_u64().filter(|v|*v>0&&*v<=budget).ok_or("module-entry-size")?;
         let offset=entry["offset"].as_str().and_then(|v|v.parse::<u64>().ok()).ok_or("module-entry-offset")?;
         let start=8u64.checked_add(header_size).and_then(|v|v.checked_add(offset)).ok_or("module-entry-bound")?;
-        if start.checked_add(size).is_none_or(|v|v>meta.len())||entry["unpacked"]==true||!entry["link"].is_null(){return Err("module-entry-bound");}
+        if start.checked_add(size).is_none_or(|v|v>file_size)||entry["unpacked"]==true||!entry["link"].is_null(){return Err("module-entry-bound");}
         file.seek(SeekFrom::Start(start)).map_err(|_|"module-entry-read")?;
         let mut bytes=vec![0u8;size as usize];file.read_exact(&mut bytes).map_err(|_|"module-entry-read")?;
         String::from_utf8(bytes).map_err(|_|"module-entry-utf8")
@@ -118,8 +158,8 @@ pub(crate) fn read_numbered_host_runtimes(path:&Path)->Result<Vec<String>, &'sta
     for tag in html.split("<script").skip(1){
         scripts+=1;if scripts>32{return Err("entry-script-budget");}
         let tag=tag.split('>').next().ok_or("entry-script-tag")?;
-        if !tag.contains("type=\"module\"")&&!tag.contains("type='module'"){continue;}
-        let src=if let Some(v)=tag.split("src=\"").nth(1){v.split('"').next()}else{tag.split("src='").nth(1).and_then(|v|v.split('\'').next())};
+        if script_attribute(tag,"type")!=Some("module"){continue;}
+        let src=script_attribute(tag,"src");
         let Some(name)=src.and_then(|v|v.strip_prefix("/assets/").or_else(||v.strip_prefix("./assets/")))else{continue};
         let parts:Vec<_>=name.split('.').collect();
         if name.len()>160||parts.len()!=3||parts[0].is_empty()||!parts[0].bytes().all(|b|b.is_ascii_digit())||parts[1].is_empty()||!parts[1].bytes().all(|b|b.is_ascii_alphanumeric()||b"_-".contains(&b))||parts[2]!="js"{continue;}
@@ -131,16 +171,7 @@ pub(crate) fn read_numbered_host_runtimes(path:&Path)->Result<Vec<String>, &'sta
 }
 
 fn read_appearance_modules(path:&Path)->Result<serde_json::Value,&'static str> {
-    use std::io::Read;
-    let metadata=path.symlink_metadata().map_err(|_|"bundle-metadata")?;
-    if !metadata.is_file()||metadata.file_type().is_symlink(){return Err("bundle-regular-file");}
-    let mut file=std::fs::File::open(path).map_err(|_|"bundle-open")?;
-    let mut bytes=[0u8;16];file.read_exact(&mut bytes).map_err(|_|"bundle-header")?;
-    let header_size=u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as u64;
-    let size=u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
-    if size==0||size>16*1024*1024||header_size>16*1024*1024+16||header_size<size as u64+8||8+header_size>metadata.len(){return Err("bundle-header-budget");}
-    let mut data=vec![0u8;size];file.read_exact(&mut data).map_err(|_|"bundle-header-read")?;
-    let header:serde_json::Value=serde_json::from_slice(&data).map_err(|_|"bundle-header-json")?;
+    let (mut file,header,header_size,file_size)=renderer_archive(path)?;
     let entries=header["files"]["webview"]["files"]["assets"]["files"].as_object().ok_or("bundle-assets")?;
     let mut initial=Vec::new();let mut appearance=Vec::new();
     for (name,entry) in entries {
@@ -151,10 +182,10 @@ fn read_appearance_modules(path:&Path)->Result<serde_json::Value,&'static str> {
         let offset=entry["offset"].as_str().and_then(|v|v.parse::<u64>().ok()).ok_or("module-entry-offset")?;
         let size=entry["size"].as_u64().filter(|n|*n>0&&*n<=40*1024*1024).ok_or("module-entry-size")?;
         let end=8u64.checked_add(header_size).and_then(|n|n.checked_add(offset)).and_then(|n|n.checked_add(size)).ok_or("module-entry-bound")?;
-        if end>metadata.len()||entry["unpacked"]==true||!entry["link"].is_null(){return Err("module-entry-bound");}
+        if end>file_size||entry["unpacked"]==true||!entry["link"].is_null(){return Err("module-entry-bound");}
         group.push(format!("./assets/{name}"));
     }
-    Ok(serde_json::json!({"schema":1,"initial":initial,"appearance":appearance,"runtimes":read_numbered_host_runtimes(path)?,"stage":"module-inventory"}))
+    Ok(serde_json::json!({"schema":1,"initial":initial,"appearance":appearance,"runtimes":read_numbered_runtime_entries(&mut file,&header,header_size,file_size)?,"stage":"module-inventory"}))
 }
 
 #[derive(Debug, Clone)]

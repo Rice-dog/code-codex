@@ -1288,6 +1288,9 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
       canvas.removeEventListener("webglcontextlost", handleContextLost);
       canvas.removeEventListener("webglcontextrestored", handleContextRestored);
       cleanupGpuResources();
+      // A detached canvas will never resume. Keep effect replays on a live
+      // canvas compatible with React's development Strict Mode.
+      if (!canvas.isConnected) gl.getExtension("WEBGL_lose_context")?.loseContext();
     };
   }, []);
 

@@ -103,6 +103,9 @@ enum Commands {
         #[arg(long, conflicts_with_all=["register","unregister","force"])] validate: bool,
         /// Explicit launch-owned loopback endpoint for read-only host checks.
         #[arg(long, requires="validate")] port: Option<u16>,
+        /// Attach the outcome of an actual dedicated Edge call to this validation.
+        #[arg(long, value_enum, requires_all=["validate","port"])]
+        edge_observation: Option<host_updates::validation::EdgeObservation>,
         #[arg(long, conflicts_with="unregister")] register: bool,
         #[arg(long)] unregister: bool,
     },
@@ -358,8 +361,8 @@ async fn application_main() -> ExitCode {
     if let Some(Commands::StartupRecoveryWindow { pid, created_ms, image, close, after_official_update }) = &cli.command {
         return startup_conflict::window_operation(*pid, *created_ms, image, *close, *after_official_update);
     }
-    if let Some(Commands::HostUpdates { force, register, unregister, validate, port }) = &cli.command {
-        let result = if *validate {host_updates::validation::run(port.map(cdp_client::CdpEndpoint::loopback), true, None).await} else if *register || *unregister { if *register {Err(std::io::Error::other("HOST_UPDATE_STARTUP_ONLY: Periodic registration was retired. Use startup observation or --force."))}else{host_updates::scheduler::configure(false)} } else { host_updates::run(*force) };
+    if let Some(Commands::HostUpdates { force, register, unregister, validate, port, edge_observation }) = &cli.command {
+        let result = if *validate {host_updates::validation::run_with_edge_observation(port.map(cdp_client::CdpEndpoint::loopback), true, None, *edge_observation).await} else if *register || *unregister { if *register {Err(std::io::Error::other("HOST_UPDATE_STARTUP_ONLY: Periodic registration was retired. Use startup observation or --force."))}else{host_updates::scheduler::configure(false)} } else { host_updates::run(*force) };
         return match result {Ok(value)=>{println!("{value}");ExitCode::SUCCESS},Err(error)=>{eprintln!("HOST_UPDATE_CHECK: {error}");ExitCode::from(23)}};
     }
     initialize_logging(cli.log_format);
@@ -1308,7 +1311,7 @@ mod test_imports {
     };
     pub(super) use crate::process_guard::{
         AttachedProcess, CodexProcessGuard, PortReservation, ProcessGuardError,
-        discover_listener_port, is_executable_running, launched_process_state,
+        is_executable_running, launched_process_state,
         verify_listener_executable, verify_listener_owner,
     };
     pub(super) use crate::startup_diagnostics::StartupDiagnostic;

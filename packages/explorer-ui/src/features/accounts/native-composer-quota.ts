@@ -80,24 +80,31 @@ export function composerQuotaSubscriptions(anchor:HTMLButtonElement,cap:Capabili
   const conversation=composers[0]!.value.conversationId??null;
   const hooks:Native[]=[];for(let h=fiber.memoizedState,i=0;h&&i<2048;h=h.next,i++)hooks.push(h);
   if(hooks.length===2048)throw unavailable('hook-budget');
+  const subscriptions=hooks.flatMap(h=>{
+   const memo=h.memoizedState,snapshot=Array.isArray(memo)?memo[0]:undefined,deps=Array.isArray(memo)?memo[1]:undefined;
+   if(!snapshot||typeof snapshot.getSnapshot!=='function'||typeof snapshot.subscribe!=='function'||typeof snapshot.prepare!=='function'||!Array.isArray(deps))return [];
+   const holder=deps[1]===undefined&&(deps.length===2||deps.length===3&&typeof deps[2]==='boolean')?deps[0]:undefined;
+   return [{snapshot,deps,atom:holder?.atom??deps[1],store:holder?.store??deps[0]}];
+  });
+  const stores=new Set(subscriptions.map(({store})=>store).filter(store=>typeof store?.get==='function'));
   const targets=cap.gates.map(({ref,gate})=>{
-   const nodes=[...new Set(contexts.map(c=>c.get(ref.scope.id)).filter(Boolean))];if(nodes.length!==1)throw unavailable('scope');
-   const node=nodes[0]!,context=contexts.find(c=>c.get(ref.scope.id)===node)!;
+   const nodes=[...new Set(contexts.map(c=>c.get(ref.scope.id)).filter(Boolean))];
+   // A renderer can provide the same scope in an inactive context. The mounted
+   // composer's subscription dependencies identify the store it actually uses.
+   const owned=nodes.length>1?nodes.filter(node=>stores.has(node!.store)):nodes;
+   if(owned.length!==1)throw unavailable('scope');
+   const node=owned[0]!,context=contexts.find(c=>c.get(ref.scope.id)===node)!;
    const member=families(ref)?ref.resolve(node,context,'local'):ref;
    const atom=member.resolve(node,context);const value=node.store?.get(atom);
    if(gate==='usageStatus'?!usageStatus(value):typeof value!=='boolean')throw unavailable('gate-type');
    return {atom,gate};
   });
   const found: Array<{snapshot:Native;gate:Gate}> = [];
-  for(const h of hooks) {
-   const memo=h.memoizedState,snapshot=Array.isArray(memo)?memo[0]:undefined,deps=Array.isArray(memo)?memo[1]:undefined;
-   if(!snapshot||typeof snapshot.getSnapshot!=='function'||typeof snapshot.subscribe!=='function'||typeof snapshot.prepare!=='function'||!Array.isArray(deps))continue;
+  for(const {snapshot,deps,atom,store} of subscriptions) {
    const value=snapshot.getSnapshot();
    if(typeof value!=='boolean'&&!usageStatus(value))continue;
    const compatible=targets.filter(t=>t.gate==='usageStatus'?typeof value==='string':typeof value==='boolean');
    const reads=new Set(deps);
-   const holder=deps[1]===undefined&&(deps.length===2||deps.length===3&&typeof deps[2]==='boolean')?deps[0]:undefined;
-   const atom=holder?.atom??deps[1],store=holder?.store??deps[0];
    if(atom&&typeof store?.get==='function'){
     reads.add(atom);
     if(typeof atom.read==='function'&&!compatible.some(t=>t.atom===atom)){

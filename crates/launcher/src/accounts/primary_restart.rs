@@ -6,6 +6,8 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 const MAX_QUEUE_MS: u64 = 120_000;
+const MANAGED_KEYRING: &str =
+    "# Code-Codex managed primary credential storage\ncli_auth_credentials_store = \"keyring\"\n";
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -75,8 +77,8 @@ fn digest(home: &Path, include_config: bool) -> Result<String> {
 
 fn verify_store(official: &Path, backup: &Path, target: &Path) -> Result<()> {
     let incompatible = || error(
-        "ACCOUNT_PRIMARY_STORAGE",
-        "These accounts use different native credential stores. Sign in to the target through the official account menu.",
+        "ACCOUNT_PRIMARY_STORE_MISMATCH",
+        "The active native startup cannot transfer the target account's credential storage format.",
     );
     let backup_store = credentials::storage_mode(backup)?;
     let target_store = credentials::storage_mode(target)?;
@@ -99,6 +101,72 @@ fn verify_store(official: &Path, backup: &Path, target: &Path) -> Result<()> {
         {
             return Err(incompatible());
         }
+    }
+    Ok(())
+}
+
+fn reconnect_config(home: &Path, target: &Path) -> Result<Option<String>> {
+    let bytes = file_bytes(home, "config.toml", 1024 * 1024)?.unwrap_or_default();
+    let original = String::from_utf8(bytes).map_err(|_| error("ACCOUNT_PRIMARY_STORAGE", "The official credential storage setting could not be read."))?;
+    let native_unload = crate::accounts::native_unload_config::MANAGED;
+    let (prefix, rest) = original.strip_prefix(native_unload).map_or(("", original.as_str()), |rest| (native_unload, rest));
+    let rest = rest.strip_prefix(MANAGED_KEYRING).unwrap_or(rest);
+    let user_config = format!("{prefix}{rest}");
+    let config: toml::Value = toml::from_str(&user_config).map_err(|_| error("ACCOUNT_PRIMARY_STORAGE", "The official credential storage setting could not be read."))?;
+    let target_store = credentials::storage_mode(target)?;
+    let next = match config.get("cli_auth_credentials_store").and_then(toml::Value::as_str) {
+        Some(mode) if mode == target_store || mode == "auto" => user_config,
+        Some(_) => return Err(error("ACCOUNT_PRIMARY_STORE_MISMATCH", "The selected account conflicts with the configured official credential store.")),
+        None if target_store == "keyring" => format!("{prefix}{MANAGED_KEYRING}{rest}"),
+        None => user_config,
+    };
+    Ok((next != original).then_some(next))
+}
+
+/// Prepare the native profile once, before the official lifecycle takes over.
+pub(super) async fn prepare_reconnect(
+    root: &Path,
+    pending: &mut Pending,
+    target: &Path,
+    backup: &Path,
+    current: &impl Fn() -> bool,
+) -> Result<()> {
+    use std::io::Write;
+
+    let official = credentials::official_home()?;
+    let config = reconnect_config(&official, target)?;
+    let original_digest = digest(&official, true)?;
+    let _lease = retention::home_lease(root, target)?;
+    let worker = Worker::spawn(target).await?;
+    let verified = credentials::managed(&worker, &pending.target_email).await;
+    worker.stop_checked().await?;
+    verified?;
+    let staged = if let Some(config) = config {
+        let mut file = tempfile::NamedTempFile::new_in(&official).map_err(|_| error("ACCOUNT_PRIMARY_STORAGE", "The official credential storage setting could not be staged."))?;
+        if let Ok(metadata) = std::fs::metadata(official.join("config.toml")) {
+            file.as_file().set_permissions(metadata.permissions()).map_err(|_| error("ACCOUNT_PRIMARY_STORAGE", "The official credential storage permissions could not be preserved."))?;
+        }
+        file.write_all(config.as_bytes()).and_then(|()| file.as_file().sync_all()).map_err(|_| error("ACCOUNT_PRIMARY_STORAGE", "The official credential storage setting could not be staged."))?;
+        Some(file)
+    } else {
+        None
+    };
+    if !current() || digest(&official, true)? != original_digest {
+        return Err(error("ACCOUNT_PRIMARY_STALE", "The active profile changed while preparing the switch."));
+    }
+    pending.authorization_requested = true;
+    update(root, pending, Some("internal-switch"))?;
+    let commit = (|| {
+        credentials::replace_managed(target, &official)?;
+        if let Some(file) = staged {
+            file.persist(official.join("config.toml")).map_err(|_| error("ACCOUNT_PRIMARY_STORAGE", "The official credential storage setting could not be saved."))?;
+        }
+        Ok(())
+    })();
+    if let Err(issue) = commit {
+        credentials::replace_managed(backup, &official).map_err(|_| error("ACCOUNT_PRIMARY_OUTCOME_UNKNOWN", "The native profile write and its rollback both failed."))?;
+        pending.authorization_requested = false;
+        return Err(issue);
     }
     Ok(())
 }

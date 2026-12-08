@@ -90,6 +90,8 @@ pub(crate) struct Package {
     pub mime_type: String,
     #[serde(default)]
     pub dependencies: Vec<String>,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
 }
 fn appearance_category() -> String {
     "appearance".into()
@@ -161,6 +163,10 @@ fn error(code: &str, message: impl Into<String>) -> BridgeError {
 }
 pub(crate) fn catalog() -> Result<Vec<Package>, BridgeError> {
     parse_catalog(CATALOG)
+}
+pub(crate) fn compatibility_background_packages() -> usize {
+    catalog().map_or(0, |packages| packages.into_iter().filter(|package|
+        package.capabilities.iter().any(|capability| capability == "background")).count())
 }
 fn parse_catalog(source: &str) -> Result<Vec<Package>, BridgeError> {
     let packages: Vec<Package> = serde_json::from_str(source).map_err(|parse| {
@@ -973,7 +979,7 @@ async fn run_install(id: &str, cancel: &CancellationToken) -> DownloadResult {
         crate::runtime_log::Operation::start("plugin-package", "download", json!({"id":id}));
     let result = install_inner(id, cancel, &operation).await;
     match &result {
-        Ok(value)=>operation.finish("passed",json!({"id":id,"cached":value.get("cached").and_then(Value::as_bool).unwrap_or(false)})),
+        Ok(value)=>operation.finish("passed",json!({"id":id,"version":value.get("version"),"cached":value.get("cached").and_then(Value::as_bool).unwrap_or(false)})),
         Err(e)=>operation.finish(if e.code=="PLUGIN_CANCELLED" {"cancelled"}else{"failed"},json!({"id":id,"code":e.code,"reason":e.message})),
     }
     result

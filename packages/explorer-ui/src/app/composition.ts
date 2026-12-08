@@ -12,6 +12,7 @@ import {discoverSharedDispatcher} from '../../../../resources/account-host-capab
 import {runtimeEvent} from '../runtime-events';
 
 const activationKey = 'code-codex:committed-activation-epoch:v1';
+const accountHandoffKey = Symbol.for('code-codex:account-handoff-observation:v1');
 function newerActivationCommitted(epoch: number | undefined): boolean {
   if (epoch === undefined) return false;
   try { return Number(window.sessionStorage.getItem(activationKey)) > epoch; }
@@ -34,21 +35,33 @@ export function startApplication(): void {
   if(prior?.version===version&&prior.binding===getBootstrapConfig().binding)return;
   if(prior){const a=prior.version.split('.').map(Number),b=version.split('.').map(Number);let comparison=0;for(let i=0;i<3;i++){if(a[i]!==b[i]){comparison=a[i]!>b[i]!?1:-1;break;}}if(comparison>0)return;prior.cancel();}
   let cancelled=false,timer:ReturnType<typeof setTimeout>|undefined,finishAccounts:(()=>Promise<void>)|undefined;
+  const previousAccount = Reflect.get(window,Symbol.for('code-codex:accounts-capability:v1'))?.request?.runtimeVersion;
+  const recordHandoff=(state:'waiting'|'retrying-error'|'committed'|'disabled',code?:string)=>{
+    if(cancelled)return;
+    const prior = Reflect.get(window,accountHandoffKey);
+    if(prior?.binding===binding&&prior.state===state&&prior.code===code)return;
+    Reflect.set(window,accountHandoffKey,{binding,from:previousAccount,to:version,state,code});
+    if(state==='waiting'||state==='retrying-error')window.dispatchEvent(new Event('code-codex:account-handoff-observed'));
+  };
   globals[key]={version,binding:getBootstrapConfig().binding,cancel(){cancelled=true;clearTimeout(timer);}};
   const attempt=async(count:number):Promise<void>=>{
     if(cancelled||documentBindingRetired(binding)||newerActivationCommitted(activationEpoch))return;
     try{
       // Publish the UI once. Existing retries apply only to account execution
       // ownership; they must not recreate its bridge or wait to show the tree.
-      if(!finishAccounts){finishAccounts=await startOwnedApplication(()=>!cancelled);if(!finishAccounts)return;}
+      if(!finishAccounts){
+        finishAccounts=await startOwnedApplication(()=>!cancelled,()=>recordHandoff(MULTI_ACCOUNT_AVAILABLE?'committed':'disabled'));
+        if(!finishAccounts)return;
+        recordHandoff('waiting');
+      }
       await finishAccounts();return;
     }
-    catch(error){const value=(error as {code?:unknown})?.code,code=typeof value==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(value)?value:String(error).match(/ACCOUNT_[A-Z_]+/)?.[0];const waiting=code==='ACCOUNT_UPGRADE_ACTIVE'||code==='ACCOUNT_HANDOFF_YIELDED';runtimeEvent('startup','document handoff','deferred',{code:'CC-START-ACCOUNTS-UPGRADE-001',errorCode:code,attempt:count,retryMs:3000,reason:String(error),endpointAvailable:waiting,taskSent:false});if(!waiting)console.warn('CC-START-ACCOUNTS-UPGRADE-001: Activation is waiting for a verified connection and idle account runtime.',error);}
+    catch(error){const value=(error as {code?:unknown})?.code,code=typeof value==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(value)?value:String(error).match(/ACCOUNT_[A-Z_]+/)?.[0];const waiting=code==='ACCOUNT_UPGRADE_ACTIVE'||code==='ACCOUNT_HANDOFF_YIELDED';if(finishAccounts)recordHandoff(waiting?'waiting':'retrying-error',code);runtimeEvent('startup','document handoff','deferred',{code:'CC-START-ACCOUNTS-UPGRADE-001',errorCode:code,attempt:count,retryMs:3000,reason:String(error),endpointAvailable:waiting,taskSent:false});if(!waiting)console.warn('CC-START-ACCOUNTS-UPGRADE-001: Activation is waiting for a verified connection and idle account runtime.',error);}
     if(!cancelled)timer=setTimeout(()=>void attempt(count+1),3000);
   };
   void attempt(1);
 }
-async function startOwnedApplication(current:()=>boolean): Promise<(()=>Promise<void>)|undefined> {
+async function startOwnedApplication(current:()=>boolean,commitAccounts:()=>void): Promise<(()=>Promise<void>)|undefined> {
   const bootstrap=getBootstrapConfig();
   if(!bootstrap.token) {
     installInjector();
@@ -95,6 +108,7 @@ async function startOwnedApplication(current:()=>boolean): Promise<(()=>Promise<
         suspendSessionGuard();suspendAccounts();
       }
       releaseRetainedAccountConnection();
+      commitAccounts();
       window.dispatchEvent(new Event('code-codex:account-handoff-committed'));
     }catch(error){
       // The UI already owns this bridge. Keep it on a deferred account handoff;

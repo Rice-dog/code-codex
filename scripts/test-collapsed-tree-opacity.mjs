@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import {build} from '../packages/explorer-ui/node_modules/esbuild/lib/main.js';
-import {mkdirSync,writeFileSync} from 'node:fs';
+import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {launchFixture} from './browser-fixture.mjs';
 const out=resolve('artifacts/collapsed-tree-opacity');mkdirSync(out,{recursive:true});
-const compiled=await build({stdin:{contents:`export {style0} from './components/styles/tokens-and-host';export {style6} from './components/styles/git-history';export {SURFACE_OPACITY_TREE_CSS} from './surface-opacity-runtime';export {inspectCollapsedTreePaint} from './host-update-probes';`,resolveDir:resolve('packages/explorer-ui/src')},bundle:true,format:'iife',globalName:'rail',write:false});
+const {version}=JSON.parse(readFileSync(resolve('packages/explorer-ui/package.json'),'utf8'));
+const compiled=await build({stdin:{contents:`export {style0} from './components/styles/tokens-and-host';export {style6} from './components/styles/git-history';export {SURFACE_OPACITY_TREE_CSS} from './surface-opacity-runtime';export {inspectCollapsedTreePaint} from './host-update-probes';`,resolveDir:resolve('packages/explorer-ui/src')},bundle:true,format:'iife',globalName:'rail',define:{__CODE_CODEX_VERSION__:JSON.stringify(version)},write:false});
 writeFileSync(resolve(out,'production.js'),compiled.outputFiles[0].text);
 writeFileSync(resolve(out,'fixture.html'),`<!doctype html><style>body{background:teal}.outside{background:black}</style><div class="outside">Outside</div><script src="production.js"></script><script>
 customElements.define('test-tree',class extends HTMLElement{constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<style></style><div class="frame">Tree</div><button class="collapsed-tab" aria-label="Open Code-Codex"><svg width="16" height="16"></svg></button>';}});

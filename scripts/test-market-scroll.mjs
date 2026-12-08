@@ -5,7 +5,8 @@ import {createRequire} from 'node:module';import {resolve} from 'node:path';
 import {launchFixture,delay} from './browser-fixture.mjs';
 const out=resolve('artifacts/market-scroll');mkdirSync(out,{recursive:true});
 const {build}=createRequire(resolve('packages/explorer-ui/package.json'))('esbuild');
-await build({stdin:{contents:"export {style4} from './components/styles/status-and-market';export {inspectMarketScroll} from './host-update-probes';",loader:'ts',resolveDir:resolve('packages/explorer-ui/src')},bundle:true,format:'iife',globalName:'fixture',outfile:resolve(out,'fixture.js')});
+const {version}=JSON.parse(readFileSync(resolve('packages/explorer-ui/package.json'),'utf8'));
+await build({stdin:{contents:"export {style4} from './components/styles/status-and-market';export {inspectMarketScroll} from './host-update-probes';",loader:'ts',resolveDir:resolve('packages/explorer-ui/src')},bundle:true,format:'iife',globalName:'fixture',define:{__CODE_CODEX_VERSION__:JSON.stringify(version)},outfile:resolve(out,'fixture.js')});
 const server=createServer((q,r)=>{r.setHeader('Content-Type',q.url.endsWith('.js')?'text/javascript':'text/html');r.end(q.url==='/fixture.js'?readFileSync(resolve(out,'fixture.js')):'<html><script src="/fixture.js"></script><body><div data-code-codex-owned="true"></div><script>const root=document.querySelector("[data-code-codex-owned]").attachShadow({mode:"open"});root.innerHTML=`<style>${fixture.style4}</style><div class="preview-market-list" style="width:300px" data-preview-market-category="developer-tools">${[1,2,3].map(i=>`<article style="height:140px;min-height:140px;border:1px solid"><button>Tool ${i}</button></article>`).join("")}</div>`;window.list=root.querySelector(".preview-market-list");</script></body></html>');});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const b=await launchFixture(`http://127.0.0.1:${server.address().port}`),checks=[];
 try{

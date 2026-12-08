@@ -16,7 +16,7 @@ export const DEFAULTS = {
   bloomStrength: 1.3,
   cursorGlitch: 0.94,
   cursorRadius: 0.65,
-  dpr: 2.5,
+  dpr: 1.25,
   stationScale: 0,
   stationOrbitSpeed: 0.02,
   stationOffsetX: -0.46,

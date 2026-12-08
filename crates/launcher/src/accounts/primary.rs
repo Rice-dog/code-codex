@@ -21,9 +21,10 @@ struct Pending {source_owner:String,target_email:String,login_id:String,state:St
  #[serde(default)] started_at_ms:u64,#[serde(default)] updated_at_ms:u64,
  #[serde(default)] error_code:Option<String>,#[serde(default)] former_primary_preserved:bool,
  #[serde(default)] authorization_requested:bool,
+ #[serde(default)] renderer_port:Option<u16>,
  #[serde(default, skip_serializing_if = "Option::is_none")] restart: Option<restart::Handoff>}
 impl Pending {
- fn new(owner:&host::Owner,target:String)->Self{let at=now();Self{source_owner:owner.id.clone(),target_email:target,login_id:String::new(),state:"pending".into(),operation_id:super::nonce(),stage:"idle-check".into(),started_at_ms:at,updated_at_ms:at,error_code:None,former_primary_preserved:false,authorization_requested:false,restart:None}}
+ fn new(owner:&host::Owner,target:String)->Self{let at=now();Self{source_owner:owner.id.clone(),target_email:target,login_id:String::new(),state:"pending".into(),operation_id:super::nonce(),stage:"idle-check".into(),started_at_ms:at,updated_at_ms:at,error_code:None,former_primary_preserved:false,authorization_requested:false,renderer_port:None,restart:None}}
 }
 struct StartingFence {root:PathBuf,operation_id:String}
 impl Drop for StartingFence {
@@ -31,14 +32,28 @@ impl Drop for StartingFence {
 }
 fn path(root:&Path)->Result<PathBuf>{Ok(root.parent().ok_or_else(||AccountError::protocol("Account parent unavailable."))?.join("primary-switch.json"))}
 fn read(root:&Path)->Result<Option<Pending>>{
- let p=path(root)?;if !p.exists(){return Ok(None)}
+ read_receipt(&path(root)?)
+}
+fn read_receipt(p:&Path)->Result<Option<Pending>>{
+ if !p.exists(){return Ok(None)}
  let v=crate::renderer_storage::read_json(&p,16384).map_err(|_|AccountError::new("ACCOUNT_PRIMARY_STORAGE","Primary switch state could not be read."))?;
  let value:Pending=serde_json::from_value(v).map_err(|_|AccountError::new("ACCOUNT_PRIMARY_STORAGE","Primary switch state has an invalid schema."))?;
  if value.source_owner.len()!=64||!value.source_owner.bytes().all(|b|b.is_ascii_hexdigit())||value.target_email.len()>320||value.login_id.len()>256||value.operation_id.len()>32||!value.operation_id.bytes().all(|b|b.is_ascii_hexdigit())||value.stage.len()>64||!value.stage.bytes().all(|b|b.is_ascii_lowercase()||b==b'-')||value.error_code.as_ref().is_some_and(|s|s.len()>100||!s.bytes().all(|b|b.is_ascii_uppercase()||b==b'_'))||!matches!(value.state.as_str(),"pending"|"completed"|"cancelled"|"mismatch"|"failed"|"interrupted"){return Err(AccountError::protocol("Primary switch state failed validation."))}
  Ok(Some(value))
 }
 fn write(root:&Path,p:&Pending)->Result<()>{crate::renderer_storage::atomic(&path(root)?,&json!(p)).map_err(|_|AccountError::new("ACCOUNT_PRIMARY_STORAGE","Primary switch state could not be saved."))}
-fn event(p:&Pending,outcome:&str){crate::runtime_log::record("accounts","account.primary",outcome,json!({"operationId":p.operation_id,"stage":p.stage,"state":p.state,"elapsedMs":if p.started_at_ms==0{0}else{p.updated_at_ms.saturating_sub(p.started_at_ms)},"errorCode":p.error_code,"formerPrimaryPreserved":p.former_primary_preserved,"loginDispatched":p.authorization_requested,"authorizationRequested":p.authorization_requested,"taskSent":false,"credentialsExposed":false}));}
+fn event(p:&Pending,outcome:&str){crate::runtime_log::record("accounts","account.primary",outcome,json!({"operationId":p.operation_id,"rendererPort":p.renderer_port,"stage":p.stage,"state":p.state,"elapsedMs":if p.started_at_ms==0{0}else{p.updated_at_ms.saturating_sub(p.started_at_ms)},"errorCode":p.error_code,"formerPrimaryPreserved":p.former_primary_preserved,"loginDispatched":p.authorization_requested,"authorizationRequested":p.authorization_requested,"taskSent":false,"credentialsExposed":false}));}
+
+pub(crate) fn promotion_receipt() -> Result<Option<Value>> {
+ let data = workspace_service::application_paths::data_root()
+  .map_err(|_| AccountError::new("ACCOUNT_PRIMARY_STORAGE", "Could not resolve the primary-account receipt."))?;
+ Ok(read_receipt(&data.join("accounts/primary-switch.json"))?.map(|p| json!({
+  "operationId": p.operation_id, "rendererPort": p.renderer_port, "startedAtMs": p.started_at_ms,
+  "stage": p.stage, "state": p.state, "errorCode": p.error_code,
+  "formerPrimaryPreserved": p.former_primary_preserved, "authorizationRequested": p.authorization_requested,
+  "elapsedMs": p.updated_at_ms.saturating_sub(p.started_at_ms)
+ })))
+}
 fn update(root:&Path,p:&mut Pending,stage:Option<&str>)->Result<()>{
  let _lock=STATE_IO.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
  if !read(root)?.is_some_and(|v|v.operation_id==p.operation_id&&matches!(v.state.as_str(),"pending"|"interrupted")){return Err(AccountError::new("ACCOUNT_PRIMARY_STALE","The primary-account operation was replaced or ended. No authorization was replayed."))}
@@ -99,6 +114,9 @@ pub(super) fn guard(root:&Path,owner:&host::Owner,action:&str)->Result<()> {
 async fn official(endpoint:CdpEndpoint,params:Value)->Result<Value>{
  response(official_value(endpoint,params).await?)
 }
+pub(crate) async fn official_threads_idle(endpoint:CdpEndpoint)->bool{
+ official(endpoint,json!({"mode":"check"})).await.is_ok_and(|value|value["idle"]==true)
+}
 async fn official_value(endpoint:CdpEndpoint,params:Value)->Result<Value>{
  let source=include_str!("primary_host.js").replace("__PROFILE__",&host::profile().to_string()).replace("__PARAMS__",&params.to_string());
  host::evaluate_budget(endpoint,&source,Duration::from_secs(20)).await
@@ -146,6 +164,7 @@ pub(super) async fn request(service:&AccountService,endpoint:CdpEndpoint,owner:&
  let id=super::text(p,"connectionId")?.to_owned();
  let target={let all=tokio::time::timeout(Duration::from_secs(15),service.state.lock()).await.map_err(|_|AccountError::new("ACCOUNT_REQUEST_BUSY","Primary switch could not read the account registry. stage=target-selection; authorizationRequested=false."))?;all.get(&owner.id).and_then(|s|s.registry.connections.iter().find(|c|c.id==id&&c.api.is_none())).and_then(|c|c.email.clone()).ok_or_else(||AccountError::new("ACCOUNT_CONNECTION","The selected authorized account is unavailable. stage=target-selection; authorizationRequested=false."))?};
  let mut saved=Pending::new(owner,target);
+ saved.renderer_port=Some(endpoint.port());
  {let _lock=STATE_IO.lock().unwrap_or_else(std::sync::PoisonError::into_inner);if read(&root)?.is_some_and(|v|v.state=="pending"){return Err(AccountError::new("ACCOUNT_PRIMARY_PENDING","A primary-account operation is already pending. No authorization was replayed."))}write(&root,&saved)?;event(&saved,"started");}
  let _starting_fence=StartingFence{root:root.clone(),operation_id:saved.operation_id.clone()};
  let outcome:Result<Value>=async {
@@ -159,7 +178,12 @@ pub(super) async fn request(service:&AccountService,endpoint:CdpEndpoint,owner:&
   },
   Err(error)=>return Err(error),
  };
- official(endpoint,json!({"mode":"check"})).await?;
+ let native_check=official(endpoint,json!({"mode":"check"})).await?;
+ let route=if transport.is_some(){"broker"}else if native_check["nativeReconnect"]==true{"native-reconnect"}else{"restart-queue"};
+ crate::runtime_log::record("accounts","account.primary.route","selected",json!({
+  "operationId":saved.operation_id,"rendererPort":endpoint.port(),"route":route,
+  "checkedThreads":native_check["checkedThreads"],"nativeReconnect":native_check["nativeReconnect"]
+ }));
  update(&root,&mut saved,Some("route-restore"))?;
  let _route_lock=super::native_route::restore(service,endpoint,owner).await?;
  if !current()||host::observe(endpoint).await?.id!=owner.id{return Err(AccountError::new("ACCOUNT_OWNER_CHANGED","The primary identity changed before authorization started."))}
@@ -199,6 +223,31 @@ pub(super) async fn request(service:&AccountService,endpoint:CdpEndpoint,owner:&
  let worker={let mut all=service.state.lock().await;all.get_mut(&owner.id).and_then(|state|state.workers.remove(&id))};
  if let Some(worker)=worker{worker.stop_checked().await?;}
  let Some(transport)=transport else {
+   if native_check["nativeReconnect"]==true {
+    saved.stage="native-profile-prepare".into();
+    restart::prepare_reconnect(&root,&mut saved,&source,&backup_home,current).await?;
+    // The official desktop can rebuild its renderer during account change.
+    // Its next native account observation reconciles this same operation.
+    let receipt=official_value(endpoint,json!({"mode":"reconnect","email":saved.target_email})).await;
+    if let Ok(value)=&receipt {
+     if value["completed"]==true {
+      saved.state="completed".into();update(&root,&mut saved,Some("identity-confirm"))?;
+      return Ok(json!({"completed":true,"pending":false,"targetEmail":selected.email,"authorizationRequired":false}));
+     }
+     if value["completed"]==false {saved.stage="identity-confirm".into();
+      return Err(AccountError::new("ACCOUNT_PRIMARY_IDENTITY_MISMATCH","The restarted native connection did not confirm the selected account."));
+     }
+    }
+    crate::runtime_log::record("accounts","account.primary.reconnect","receipt-unconfirmed",json!({
+     "operationId":saved.operation_id,"rendererPort":endpoint.port(),
+     "hostStage":receipt.as_ref().ok().and_then(|v|v["failure"]["stage"].as_str()).filter(|v|matches!(*v,"primary-manager"|"manager-ready"|"native-reconnect"|"reconnect-manager-ready"|"identity-confirm")),
+     "errorCode":receipt.as_ref().err().map(|e|e.code.as_str()).or_else(||receipt.as_ref().ok().and_then(|v|v["failure"]["code"].as_str()).filter(|v|v.starts_with("ACCOUNT_")&&v.bytes().all(|b|b.is_ascii_uppercase()||b==b'_'))),
+     "rpcCode":receipt.as_ref().ok().and_then(|v|v["failure"]["rpcCode"].as_i64())
+    }));
+    saved.state="interrupted".into();saved.error_code=Some("ACCOUNT_PRIMARY_OUTCOME_UNKNOWN".into());update(&root,&mut saved,None)?;
+    return Ok(json!({"completed":false,"pending":true,"authorizationRequired":false}));
+   }
+   saved.stage="restart-profile-prepare".into();
    restart::queue(&root,&mut saved,&id,&source,&backup_id,&backup_home,current).await?;
   return Ok(json!({"completed":false,"pending":true,"restartRequired":true,"authorizationRequired":false}));
  };

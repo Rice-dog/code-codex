@@ -47,6 +47,19 @@ pub(super) fn fingerprint(value: &str) -> String {
     format!("{:x}", Sha256::digest(value.as_bytes()))
 }
 
+pub(super) fn prefix_contract_ok() -> bool {
+    let original = json!({"instructions":"fixture-instructions", "tools":[{"name":"fixture-tool"}],
+        "input":[{"role":"user","content":"x".repeat(17 * 1024)}]});
+    let Some(first) = cache_prefix(&original) else { return false; };
+    let mut changed = original.clone();
+    changed["instructions"] = json!("other-instructions");
+    let full = cache_prefix(&changed);
+    changed["previous_response_id"] = json!("fixture-delta");
+    first["checkpoints"].as_array().is_some_and(|marks| marks.len() == 1)
+        && full.is_some_and(|value| value["fullFingerprint"] != first["fullFingerprint"])
+        && !first.to_string().contains("fixture-tool") && cache_prefix(&changed).is_none()
+}
+
 /// Exact failed-item lookup from this request's already-computed recovery index.
 /// The current route index is comparison evidence, never a retry or recovery rule.
 pub(super) fn rejected_input(value:&Value, request:Option<&std::collections::HashMap<String,String>>, current:Option<&std::collections::HashMap<String,String>>)->Option<Value> {

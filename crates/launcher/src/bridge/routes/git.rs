@@ -131,6 +131,23 @@ pub(super) fn nul_fields(bytes: &[u8]) -> Vec<&str> {
         .collect()
 }
 
+pub(super) fn history_contract_ok() -> bool {
+    let hash = "0123456789abcdef0123456789abcdef01234567";
+    let list = [hash, "0123456", "测试作者", "2026-12-07T12:00:00+00:00", "Subject"];
+    let mut detail = list.to_vec();
+    detail.push("Body\n");
+    parse_git_history(list.join("\0").as_bytes()).is_ok_and(|commits| {
+        matches!(commits.as_slice(), [commit] if commit.hash == hash && commit.author == list[2]
+            && commit.authored_at == list[3] && commit.subject == list[4])
+    }) && parse_git_history(b"").is_ok_and(|commits| commits.is_empty())
+        && parse_git_history(b"invalid").is_err()
+        && parse_git_commit_metadata(detail.join("\0").as_bytes()).is_ok_and(|commit| commit.5 == "Body")
+        && parse_git_changed_files(b"R100\0before.txt\0after.txt\0M\0markup.md\0").is_ok_and(|files| {
+            matches!(files.as_slice(), [rename, modified] if rename.old_path.as_deref() == Some("before.txt")
+                && rename.path == "after.txt" && modified.status == "M" && modified.path == "markup.md")
+        }) && parse_git_changed_files(b"M\0../outside\0").is_err()
+}
+
 pub(super) async fn collect_bounded<R>(mut reader: R, limit: usize) -> io::Result<BoundedGitOutput>
 where
     R: tokio::io::AsyncRead + Unpin,

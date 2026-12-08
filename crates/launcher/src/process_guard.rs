@@ -1709,7 +1709,7 @@ impl AttachedProcess {
         self.running()
     }
 
-    fn running(&self) -> Result<(), ProcessGuardError> {
+    pub(crate) fn running(&self) -> Result<(), ProcessGuardError> {
         #[cfg(windows)]
         match process_handle_exit_code(&self.handle) {
             Ok(None) => Ok(()),

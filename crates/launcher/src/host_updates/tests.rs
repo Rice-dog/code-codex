@@ -25,6 +25,25 @@ fn equal_version_startup_never_scans_or_rewrites_baseline_even_after_a_day() {
     assert!(!dir.path().join("attempts.json").exists());
 }
 #[test]
+fn unchanged_version_admits_changed_complete_package_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = snapshot();
+    commit(dir.path(), &original, None).unwrap();
+    let mut replacement = original.clone();
+    replacement.package = format!("{}-replacement", original.package);
+    let result = version_gate::check_package(
+        dir.path(), Some(&original), &replacement.version, &replacement.package, &[], false, None,
+        || Ok(replacement.clone()),
+    ).unwrap();
+    assert_eq!(result["status"], "complete");
+    assert_eq!(read_json(&dir.path().join("baseline.json")).unwrap()["package"], replacement.package);
+    let same = version_gate::check_package(
+        dir.path(), Some(&replacement), &replacement.version, &replacement.package, &[], false, None,
+        || panic!("identical complete package must not read its files"),
+    ).unwrap();
+    assert_eq!(same["scanned"], false);
+}
+#[test]
 fn successful_new_version_saves_report_then_automatically_promotes_baseline() {
     let dir = tempfile::tempdir().unwrap();
     let a = snapshot();
@@ -210,12 +229,14 @@ fn entry(body: &str, kind: &str, deps: &[&str]) -> Entry {
         size: body.len() as u64,
         sha256: hash(body.as_bytes()),
         kind: kind.into(),
+        dependency_evidence: BTreeMap::new(),
         dependencies: deps.iter().map(|s| s.to_string()).collect(),
         stamp: "1".into(),
     }
 }
 fn snapshot() -> Snapshot {
     Snapshot {
+        renderer_modules: None,
         registry_hash: "fixture".into(),
         runtimes: vec![],
         schema: 1,
@@ -228,6 +249,20 @@ fn snapshot() -> Snapshot {
         entries: BTreeMap::new(),
         issues: vec![],
     }
+}
+#[test]
+fn active_runtime_matches_process_image_not_the_newest_registration_or_a_similar_root() {
+    let packages=[
+        runtime::RuntimePackage{package:"old".into(),version:"1.0.0.0".into(),root:"C:\\Packages\\Runtime_1".into()},
+        runtime::RuntimePackage{package:"new".into(),version:"2.0.0.0".into(),root:"C:\\Packages\\Runtime_2".into()},
+    ];
+    let matches=runtime::observed_packages(&packages,&[
+        (1,PathBuf::from("c:\\PACKAGES\\Runtime_1\\node.exe")),
+        (2,PathBuf::from("C:\\Packages\\Runtime_10\\node.exe")),
+    ]);
+    assert_eq!(matches.len(),1);
+    assert_eq!(matches[0]["package"],"old");
+    assert_eq!(matches[0]["image"],"node.exe");
 }
 #[test]
 #[ignore = "Explicit startup-only version observation on installed official package; no file traversal or inference."]

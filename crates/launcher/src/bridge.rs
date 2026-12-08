@@ -4150,6 +4150,8 @@ use platform_windows_window::{
 #[path = "bridge/routes/git.rs"]
 mod routes_git;
 
+pub(crate) fn git_history_contract_ok() -> bool { routes_git::history_contract_ok() }
+
 use routes_git::{
     collect_bounded, git_output_too_large_error, nul_fields, parse_git_changed_files,
     parse_git_commit_metadata, parse_git_history, run_git_readonly, valid_git_hash,

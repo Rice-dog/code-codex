@@ -1,5 +1,6 @@
 import {BACKGROUND_SURFACE_ATTRIBUTES} from './components/styles/background-surfaces';
 import {MAIN_SURFACE_SELECTOR} from './adapters/codex-26.715';
+import {NATIVE_MODAL_SELECTED_DOT,NATIVE_SELECTED_DOT} from './host/native-dot-view';
 
 export const NATIVE_WORKSPACE_SELECTOR =
   ':is([data-app-shell-workspace="true"],[data-app-shell-workspace-row="true"])';
@@ -20,6 +21,50 @@ export const NATIVE_SECONDARY_STICKY_HEADER = `${MAIN_SURFACE_SELECTOR} [data-ap
 export const NATIVE_SECONDARY_TOP_FADE = `${MAIN_SURFACE_SELECTOR} ${NATIVE_SECONDARY_LAYOUT} .pointer-events-none.absolute.top-0[class*="--app-shell-content-fade"]`;
 export const NATIVE_SECONDARY_CONTENT_BACKING = `${MAIN_SURFACE_SELECTOR} [data-app-shell-main-content-layout="full-bleed"] [data-app-shell-focus-area="main"] main.bg-surface.flex.h-full`;
 export const NATIVE_SECONDARY_PAINT_SCOPE = `:is(${BACKGROUND_SURFACE_ATTRIBUTES.map(attribute=>`[${attribute}]`).join(',')},[data-code-codex-transparent-background])`;
+export const NATIVE_DOT_TRANSCRIPT = `${MAIN_SURFACE_SELECTOR} [data-app-shell-focus-area="main"] .messaging-root.messaging-embedded:not(.messaging-root *,[data-app-shell-active-page="false"] *,[inert] *,[hidden] *,[aria-hidden="true"] *)`;
+export const NATIVE_DOT_BACKINGS = `:is(${NATIVE_DOT_TRANSCRIPT}, ${NATIVE_DOT_TRANSCRIPT} :is(.messaging-root.messaging-embedded, .thread-pane))`;
+const dotComposerFade = `${NATIVE_DOT_TRANSCRIPT} [data-codex-composer-root] > .pointer-events-none:is([class^="transcriptBackdrop-"],[class*=" transcriptBackdrop-"])`;
+export const NATIVE_DOT_COMPOSER_PAINT = `:is(${dotComposerFade}, ${dotComposerFade} > .pointer-events-none[aria-hidden="true"])`;
+export const NATIVE_DOT_COMPOSER_INSET = `${NATIVE_DOT_TRANSCRIPT} .composer-wrap:has([data-codex-composer-root])`;
+export const NATIVE_DOT_PROFILE_PAINT = `${MAIN_SURFACE_SELECTOR} [class~="group/orbit-profile"]:has(> [data-orbit-profile-trigger]) .isolate > span.pointer-events-none.absolute.bg-surface[aria-hidden="true"]`;
+const profileTrigger = `${MAIN_SURFACE_SELECTOR} [data-orbit-profile-trigger][aria-expanded="true"]:not([data-app-shell-active-page="false"] *)`;
+const editorDialog = '.codex-dialog.bg-surface[role="dialog"][aria-modal="true"][data-state="open"]';
+const editorOverlay = '.codex-dialog-overlay[data-state="open"]';
+const characterOption = '[role="group"] > button[aria-pressed]';
+export const NATIVE_DOT_EDITOR = `${editorDialog}:has(${characterOption})`;
+export const NATIVE_DOT_EDITOR_SCRIM = `${editorOverlay}:has(${editorDialog} ${characterOption})`;
+const editingDot = `:has(${profileTrigger}):has(${editorOverlay} ${editorDialog} ${characterOption})`;
+export const NATIVE_DOT_PAINT_SCOPE = `html${NATIVE_SECONDARY_PAINT_SCOPE}:is(:has(${NATIVE_SELECTED_DOT}),:has(${NATIVE_MODAL_SELECTED_DOT})${editingDot})`;
+const dotBackground = `${NATIVE_DOT_PAINT_SCOPE} body`;
+const dotEditor = `${NATIVE_DOT_PAINT_SCOPE}${editingDot} body`;
+export const NATIVE_DOT_CUSTOMIZE = '[data-orbit-profile] [data-summary-panel-variant="dynamic-isle"][data-summary-panel-density]';
+const dotActivity = '[data-summary-panel-variant="summary"][data-summary-panel-density]';
+const dotBrowser = 'aside[data-app-shell-focus-area="right-panel"]';
+export const NATIVE_DOT_BROWSER_BACKING = `${dotBrowser} [role="tabpanel"] .bg-surface.flex.size-full.flex-col:has(> [data-codex-cloud-computer])`;
+export const NATIVE_DOT_TOOL_DECORATION = `:is(${NATIVE_DOT_CUSTOMIZE},${dotActivity}) :is(header.sticky.bg-surface-elevated-secondary,.pointer-events-none.sticky.bg-surface-elevated-secondary,.pointer-events-none.from-surface-elevated-secondary)`;
+// Dot can open with no mounted file tree or workspace stylesheet.
+export const NATIVE_DOT_BACKGROUND_CSS = `
+${[NATIVE_DOT_BACKINGS, NATIVE_DOT_COMPOSER_PAINT, NATIVE_DOT_PROFILE_PAINT, NATIVE_DOT_BROWSER_BACKING, NATIVE_DOT_TOOL_DECORATION].flatMap(selector =>
+  ['', '::before', '::after'].map(pseudo => `${dotBackground} ${selector}${pseudo}`)).join(',\n')} {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+${dotBackground} ${NATIVE_DOT_PROFILE_PAINT} {
+  --tw-shadow: 0 0 transparent !important;
+}
+${dotBackground} ${NATIVE_DOT_COMPOSER_INSET} {
+  border-bottom-color: transparent !important;
+}
+${dotBackground} ${NATIVE_DOT_CUSTOMIZE},
+${dotEditor} ${NATIVE_DOT_EDITOR} {
+  background-color: rgba(16,17,20,var(--code-codex-mask-utility,.66)) !important;
+  background-image: none !important;
+}
+${dotEditor} ${NATIVE_DOT_EDITOR_SCRIM} {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+`;
 const EDGE_SCROLL_LAYOUT = '[data-app-shell-main-content-layout="thread-edge-scroll"]';
 export const CONVERSATION_TRANSPARENCY_SELECTOR =
   ':is([data-code-codex-ui-mask-active],[data-code-codex-transparent-background])';

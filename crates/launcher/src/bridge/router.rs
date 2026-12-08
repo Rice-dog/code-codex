@@ -106,9 +106,25 @@ impl BridgeHandler for NativeBridge {
                     #[cfg(not(windows))]
                     { Err(BridgeError::new("UNSUPPORTED","Opening the installation folder is unavailable on this platform.")) }
                 }
-                "explorer.host.updates.retry" => {if !request.params.as_object().is_some_and(serde_json::Map::is_empty){return Err(BridgeError::invalid_request())}self.ensure_epoch(epoch)?;Ok(crate::host_updates::retry())},
+                "explorer.host.updates.retry" => {if !request.params.as_object().is_some_and(serde_json::Map::is_empty){return Err(BridgeError::invalid_request())}self.ensure_epoch(epoch)?;crate::host_updates::retry().await.map_err(|e|BridgeError::new("HOST_UPDATE_RECHECK",e.to_string()))},
+                "explorer.host.updates.preference" => {
+                    self.ensure_epoch(epoch)?;
+                    let preference = serde_json::from_value(request.params).map_err(|_| BridgeError::invalid_request())?;
+                    crate::host_updates::set_preference(preference).map(|value|json!(value))
+                        .map_err(|e|BridgeError::new("HOST_UPDATE_PREFERENCE",e.to_string()))
+                }
+                "explorer.host.updates.observe" => {
+                    let scope=request.params["scope"].as_str().filter(|scope|matches!(*scope,"account"|"market"|"live-dot"))
+                        .ok_or_else(BridgeError::invalid_request)?;
+                    self.ensure_epoch(epoch)?;
+                    if !crate::host_updates::preference().is_ok_and(|value|value.enabled) {
+                        return Ok(json!({"status":"disabled"}));
+                    }
+                    crate::host_updates::validation::observe(scope,request.params["report"].as_str()).await
+                        .map_err(|e|BridgeError::new("HOST_UPDATE_OBSERVATION",e.to_string()))
+                }
                 "explorer.host.updates.status" => {if !request.params.as_object().is_some_and(serde_json::Map::is_empty){return Err(BridgeError::invalid_request())}crate::host_updates::status().map_err(|_|BridgeError::new("HOST_UPDATE_REPORT","The local update status is unavailable."))},
-                "explorer.host.updates.open" => {if !request.params.as_object().is_some_and(serde_json::Map::is_empty){return Err(BridgeError::invalid_request())}self.ensure_epoch(epoch)?;let dir=crate::host_updates::directory().map_err(|_|BridgeError::new("HOST_UPDATE_REPORT","The local update report directory is unavailable."))?;reveal_in_file_explorer(&dir).map_err(|_|BridgeError::new("HOST_UPDATE_REPORT","The local update report directory could not be opened."))?;Ok(json!({"opened":true}))},
+                "explorer.host.updates.open" => {if !request.params.as_object().is_some_and(serde_json::Map::is_empty){return Err(BridgeError::invalid_request())}self.ensure_epoch(epoch)?;if !crate::host_updates::preference().is_ok_and(|value|value.enabled){return Ok(json!({"opened":false}));}let dir=crate::host_updates::directory().map_err(|_|BridgeError::new("HOST_UPDATE_REPORT","The local update report directory is unavailable."))?;reveal_in_file_explorer(&dir).map_err(|_|BridgeError::new("HOST_UPDATE_REPORT","The local update report directory could not be opened."))?;Ok(json!({"opened":true}))},
                 "explorer.official.update.prepare" => self.official_update_prepare(request.params,epoch).await,
                 "explorer.installation.restart" => self.installation_restart(request.params, epoch).await,
                 "explorer.installation.restart.confirm" => self.installation_restart_confirm(request.params, epoch),

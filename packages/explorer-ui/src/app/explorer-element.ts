@@ -1,3 +1,4 @@
+import { WHITE_CAT_ID, WhiteCatCompanion, whiteCatCardMarkup } from '../features/white-cat-companion';
 import { BACKGROUND_HANDOFF_ATTRIBUTE, BACKGROUND_HANDOFF_COLOR } from '../components/styles/background-surfaces';
 import {LanRemotePlugin,lanRemoteCardMarkup,lanRemotePanelMarkup} from '../lan-remote';
 import {ShallowOceanSettingsController,shallowOceanCardMarkup,shallowOceanPanelMarkup} from '../features/plugin-settings/shallow-ocean';
@@ -63,6 +64,7 @@ import { asRecord,errorCode,isTransientBootstrapError,normalizeChange,normalizeC
 import { ACTION_NOTICE_DURATION_MS,APPEARANCE_PLUGIN_IDS,APPEARANCE_PLUGIN_SETTINGS_KEY,AURORA_IONOSPHERE_BACKGROUND_PLUGIN_ID,AURORA_IONOSPHERE_NUMERIC_CONTROL_DEFINITIONS,BLACK_HOLE_BACKGROUND_PLUGIN_ID,BLACK_HOLE_BACKGROUND_PRESETS,BLACK_HOLE_NUMERIC_CONTROL_DEFINITIONS,BLINKING_SQUARES_BACKGROUND_PLUGIN_ID,BOOTSTRAP_RETRY_DELAY_MS,CLOUD_TRAIN_BACKGROUND_PLUGIN_ID,DEFAULT_SETTINGS,FORCED_COLORS_QUERY,GLOW_HORIZON_BACKGROUND_PLUGIN_ID,GLOW_HORIZON_NUMERIC_CONTROL_DEFINITIONS,HEAVENLY_CLOUD_BACKGROUND_PLUGIN_ID,HEAVENLY_CLOUD_NUMERIC_CONTROL_DEFINITIONS,MAX_WIDTH,MILKY_WAY_BACKGROUND_PLUGIN_ID,MIN_WIDTH,MOUNTAIN_BACKGROUND_PLUGIN_ID,PAGE_SIZE,PARTICLE_BACKGROUND_PLUGIN_ID,PARTICLE_IMAGE_TRANSFORM_CONTROL_DEFINITIONS,PARTICLE_NUMERIC_CONTROL_DEFINITIONS,PIXEL_SCULPT_BACKGROUND_PLUGIN_ID,PREVIEWER_DEFINITIONS,PREVIEWER_IDS,PREVIEWER_SETTINGS_KEY,REDUCED_TRANSPARENCY_QUERY,SETTINGS_KEY,TRANSPARENT_BACKGROUND_ATTRIBUTE,TRANSPARENT_BACKGROUND_HEALTH_INTERVAL_MS,TRANSPARENT_BACKGROUND_PLUGIN_ID } from "../core/configuration/explorer";
 import { MAIN_PREVIEW_TAG } from "../core/preview/configuration";
 import { readParticleThemeLease,transferParticleThemeLease } from "../host/appearance/theme-lease";
+import {readCodexAppearanceTheme,writeCodexAppearanceTheme} from "../host/appearance/appearance-actions";
 import { WindowTransparencyResult,transparencyActionError,validateTransparencyResult } from "../host/native-surfaces/window-result";
 import { localizeOwnedUi,parameterLanguage,subscribeLanguage } from "../i18n";
 import { icons } from "../icons";
@@ -226,6 +228,10 @@ export class CodeCodexElement extends HTMLElement {
           },
           reconcileNative:()=>this.#reconcilePersistedWindowTransparency(),
           transferTheme:id=>{const target=entries.find(entry=>entry.id===id)?.id;const lease=readParticleThemeLease();if(lease?.owner&&target&&lease.owner!==target)transferParticleThemeLease(lease.owner,target);},
+          observed:(id,stage,outcome)=>{
+            const version=PLUGIN_PACKAGES.find(info=>info.id===id)?.version;
+            if(version) runtimeEvent('background',stage,outcome,{id,version});
+          },
           committed:()=>{
             if(entries.some(entry=>entry.runtime.enabled)){
               this.#enabledAppearancePlugins.delete(TRANSPARENT_BACKGROUND_PLUGIN_ID);
@@ -454,6 +460,7 @@ export class CodeCodexElement extends HTMLElement {
     readonly #previewMarketPopover: HTMLElement;
     readonly #previewMarketList: HTMLElement;
     readonly #previewMarketCloseButton: HTMLButtonElement;
+    readonly #whiteCat: WhiteCatCompanion;
     readonly #gitHistoryOpenButton: HTMLButtonElement;
     readonly #gitHistoryResizeHandle: HTMLElement;
     readonly #gitHistoryCloseButton: HTMLButtonElement;
@@ -643,7 +650,7 @@ export class CodeCodexElement extends HTMLElement {
                 <div class="preview-market-section-list">${PREVIEWER_DEFINITIONS.map(previewerCardMarkup).join("")}</div>
               </section>
               <section class="preview-market-section" id="cle-developer-tools-section" role="tabpanel" data-preview-market-section="developer-tools" hidden>
-                <div class="preview-market-section-list">${gitHistoryCardMarkup()}${multiAccountCardMarkup()}${lanRemoteCardMarkup()}</div>
+                <div class="preview-market-section-list">${gitHistoryCardMarkup()}${whiteCatCardMarkup()}${multiAccountCardMarkup()}${lanRemoteCardMarkup()}</div>
               </section>
             </div>
           </div>
@@ -717,6 +724,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#previewMarketPopover = this.#required<HTMLElement>(".preview-market-popover");
         this.#previewMarketList = this.#required<HTMLElement>(".preview-market-list");
         this.#previewMarketCloseButton = this.#required<HTMLButtonElement>(".preview-market-close");
+        this.#whiteCat = new WhiteCatCompanion(this.#shadow);
         this.#gitHistoryOpenButton = this.#required<HTMLButtonElement>(".git-history-open");
         this.#githistorySettings.gitHistoryPanel = this.#required<HTMLElement>(".git-history-panel");
         this.#gitHistoryResizeHandle = this.#required<HTMLElement>(".git-history-resize-handle");
@@ -1184,6 +1192,7 @@ export class CodeCodexElement extends HTMLElement {
         });
     }
     #disposeDisconnected(): void {
+        this.#whiteCat.dispose();
         if (this.#customBackgroundClick)
             this.#shadow.removeEventListener('click', this.#customBackgroundClick, true);
         this.#customBackgroundClick = undefined;
@@ -1318,6 +1327,69 @@ export class CodeCodexElement extends HTMLElement {
             requestAnimationFrame(() => this.#treeShell.focus());
         }
     }
+    openCompatibilityPreview(index: number, path: string): void {
+        const row = this.#treeinteractionSettings.rows[index];
+        if (row?.kind === "node" && row.node?.relativePath === path
+            && /[.](txt|json|toml)$/i.test(path) && this.dataset.placement === "inline") {
+            this.#previewWorkspace.openPreviewTab(row);
+        }
+    }
+
+    async checkCompatibilityAppearance(kind: "settings" | "background", inspect?: () => void | Promise<void>): Promise<{status:"passed"|"issue"|"manual";detail:string}> {
+        const id = GLOW_HORIZON_BACKGROUND_PLUGIN_ID;
+        const root = this.ownerDocument.documentElement;
+        const layer = () => this.ownerDocument.querySelector("[data-code-codex-glow-horizon-layer]");
+        if (!this.#connected || this.#backgroundActions.busy || readParticleThemeLease()
+            || this.#enabledAppearancePlugins.size || root.hasAttribute(TRANSPARENT_BACKGROUND_ATTRIBUTE)
+            || root.hasAttribute("data-code-codex-custom-background")) {
+            return {status:"manual", detail:"An idle window without an active background is required for a reversible appearance check."};
+        }
+        const original = await readCodexAppearanceTheme().catch(() => undefined);
+        if (!original) return {status:"manual", detail:"The official Appearance preference could not be read."};
+        if (kind === "settings") {
+            const target = original === "dark" ? "light" : "dark";
+            let changed = false;
+            let restored = false;
+            try {
+                await writeCodexAppearanceTheme(target);
+                changed = await readCodexAppearanceTheme() === target;
+            } catch {
+                // A failed write may still have reached the official settings service.
+            } finally {
+                try {
+                    const current = await readCodexAppearanceTheme();
+                    if (current === target) await writeCodexAppearanceTheme(original);
+                    restored = await readCodexAppearanceTheme() === original;
+                } catch {}
+            }
+            return restored && changed
+                ? {status:"passed", detail:"The official Appearance preference changed and was read back after restoration."}
+                : {status:"issue", detail:restored ? "The official Appearance change was not confirmed." : "Restoration of the official Appearance preference was not confirmed."};
+        }
+        const card = this.#shadow.querySelector(`[data-appearance-plugin="${id}"][data-package-installed="true"][data-package-pending="false"]`);
+        if (!card || layer()) return {status:"manual", detail:"An installed, inactive Glow Horizon package is required."};
+        const saved = localStorage.getItem(APPEARANCE_PLUGIN_SETTINGS_KEY);
+        let rendered = false;
+        try {
+            await this.#backgroundActions.toggle(id);
+            rendered = this.#enabledAppearancePlugins.has(id) && Boolean(layer());
+            if (rendered) await inspect?.();
+        } finally {
+            if (this.#enabledAppearancePlugins.has(id)) await this.#backgroundActions.toggle(id);
+        }
+        const stopped = !this.#enabledAppearancePlugins.size && !layer();
+        const themeRestored = stopped && await readCodexAppearanceTheme().catch(() => undefined) === original;
+        const current = localStorage.getItem(APPEARANCE_PLUGIN_SETTINGS_KEY);
+        if (themeRestored && current === "[]" && saved !== current) {
+            if (saved === null) localStorage.removeItem(APPEARANCE_PLUGIN_SETTINGS_KEY);
+            else localStorage.setItem(APPEARANCE_PLUGIN_SETTINGS_KEY, saved);
+        }
+        const restored = themeRestored && localStorage.getItem(APPEARANCE_PLUGIN_SETTINGS_KEY) === saved;
+        return rendered && restored
+            ? {status:"passed", detail:"The installed background rendered, released its layer, and restored the official theme."}
+            : {status:"issue", detail:restored ? "The installed background did not render." : "Restoration of the background or official theme was not confirmed."};
+    }
+
     openPreviewMarket(): void {
         if (!this.#previewMarketOpen)
             this.#togglePreviewMarket();
@@ -2742,7 +2814,7 @@ export class CodeCodexElement extends HTMLElement {
     }
     #setState(state: ExplorerViewState, detail = ""): void {
         if (this.#state !== state)
-            runtimeEvent("renderer", "file tree state", state, { previous: this.#state, version: window.__codeCodexRuntimeOwner?.version, visible: this.isConnected && !this.hasAttribute('data-home-view-hidden'), bridgeAvailable: this.#workspaceSession.bridge?.available === true });
+            runtimeEvent("renderer", "file tree state", state, { previous: this.#state, version: window.__codeCodexRuntimeOwner?.version, buildId: this.localName.match(/-b([a-f0-9]{12})$/)?.[1], visible: this.isConnected && !this.hasAttribute('data-home-view-hidden'), bridgeAvailable: this.#workspaceSession.bridge?.available === true });
         if (state !== "ready")
             this.#externalDrop.clearDragState();
         if ((state === "error" || state === "incompatible" || state === "no-project") && this.#previewWorkspace.tabStore.items.length) {
@@ -3254,6 +3326,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#previewMarketButton.setAttribute("aria-expanded", "true");
         this.#renderPreviewMarket();
         this.#selectPreviewMarketCategory("appearance", false);
+        window.dispatchEvent(new Event("code-codex:update-market-opened"));
         queueMicrotask(() => {
             if (this.#previewMarketOpen)
                 this.#previewMarketCloseButton.focus();
@@ -3377,7 +3450,7 @@ export class CodeCodexElement extends HTMLElement {
             return;
         if (id.endsWith('-preview'))
             this.#enabledPreviewers.delete(`code-codex.${id}`);
-        else if (id !== 'surface-opacity' && id !== 'codex-startup-transition' && id !== 'git-history' && id !== 'lan-remote') {
+        else if (id !== 'surface-opacity' && id !== 'codex-startup-transition' && id !== 'git-history' && id !== 'lan-remote' && id !== WHITE_CAT_ID) {
             this.#enabledAppearancePlugins.delete(id === 'transparent-background' ? 'code-codex.transparent-background' : `code-codex.${id === 'mountain' ? 'layered-mountain' : id}-background`);
         }
     }
@@ -3398,6 +3471,7 @@ export class CodeCodexElement extends HTMLElement {
         if (this.#packagePreferenceEnabled('code-codex.surface-opacity.v1')) ids.add('surface-opacity');
         if (this.#packagePreferenceEnabled('code-codex:custom-background:v1')) ids.add('custom-background');
         if (MULTI_ACCOUNT_AVAILABLE && localStorage.getItem('code-codex:multi-account-enabled:v1') === 'true') ids.add('multi-account');
+        if (this.#whiteCat.enabled) ids.add(WHITE_CAT_ID);
         const startup = readStartupTransitionSettings();
         if (startup.enabled) {
             ids.add('codex-startup-transition');
@@ -3412,6 +3486,8 @@ export class CodeCodexElement extends HTMLElement {
         } else if (id === 'codex-startup-transition') {
             await ensurePluginPackage(id);
             if (this.#canUseAppearanceBridge(bridge)) this.#startupSettings.renderStartupTransition();
+        } else if (id === WHITE_CAT_ID) {
+            await this.#whiteCat.restore();
         } else if (id === 'surface-opacity' || id === 'multi-account') {
             // Their existing package-loaded listeners attach and restore the stored settings.
             await ensurePluginPackage(id);
@@ -3436,6 +3512,7 @@ export class CodeCodexElement extends HTMLElement {
             enabled: () => this.#enabledPackageIds(),
             attempted: this.#automaticPackageAttempts,
             ready: id => this.#resumeUpdatedPackage(id, bridge),
+            restoreInstalled: id => id === WHITE_CAT_ID,
         });
         this.#installCustomBackground();
     }
@@ -3510,6 +3587,7 @@ export class CodeCodexElement extends HTMLElement {
         }
     }
     #renderPreviewMarket(): void {
+        this.#whiteCat.render();
         this.#asciiTilesSettings.render();
         this.#spectralDrapeSettings.render();
         this.#liquidAsciiSettings.render();

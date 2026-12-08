@@ -2,12 +2,13 @@ import { BACKGROUND_HANDOFF_ATTRIBUTE, BACKGROUND_HANDOFF_COLOR } from './compon
 import {recordCaughtRuntimeError} from './runtime-operations';
 import {installOfficialUpdateHandoff} from './official-update-handoff';
 import {nativeSettingsBackgroundCss} from './native-background-surfaces';
-import {NATIVE_WORKSPACE_BACKGROUND_CSS} from './native-workspace-background';
+import {NATIVE_DOT_BACKGROUND_CSS, NATIVE_WORKSPACE_BACKGROUND_CSS} from './native-workspace-background';
 import {NativePaintTargets} from './native-paint-targets';
 import {NATIVE_COMPOSER_BACKDROP_CSS} from './native-composer-backdrop';
 import {NATIVE_SIDE_PANEL_OPACITY_CSS} from './native-side-panel-opacity';
 import {NATIVE_PREVIEW_RESERVATION_CSS} from './host/native-preview-titlebar';
 import { optionalPluginExport } from './utility-plugin-facade';
+import { isPluginPackageLoaded, PLUGIN_PACKAGES } from './plugin-runtime';
 import { monitorStartupReadiness } from './startup-readiness';
 import { disposeWelcome, openWelcomeFromMenu, reconcileFirstRunWelcome } from './first-run-welcome';
 import { disposeQuickTour, openQuickTour } from './quick-tour';
@@ -139,6 +140,7 @@ ${OWNED_EXPLORER_SELECTOR}[data-placement="inline"][data-mount-strategy="known:m
 
 const PARTICLE_SURFACE_ROOT = `html:is([${PARTICLE_BACKGROUND_ATTRIBUTE}],[${BACKGROUND_HANDOFF_ATTRIBUTE}])`;
 const PARTICLE_BACKGROUND_CSS = `
+${NATIVE_DOT_BACKGROUND_CSS}
 ${PARTICLE_SURFACE_ROOT} {
   background-color: var(${PARTICLE_BACKGROUND_COLOR_PROPERTY}, var(${BACKGROUND_HANDOFF_COLOR}, #000)) !important;
   --code-codex-particle-ui-surface: rgba(11, 12, 15, .58);
@@ -354,6 +356,7 @@ function claimRuntimeOwnership(): boolean {
   window.__codeCodexRuntimeOwner = {
     version: UI_VERSION,
     tagName: EXPLORER_TAG,
+    verifiedPluginVersions: () => PLUGIN_PACKAGES.filter(info=>isPluginPackageLoaded(info.id)).map(info=>info.id+"@"+info.version),
     inject: injectExplorer,
   };
   return true;
@@ -568,7 +571,8 @@ const applicationMenuActions = {
     return requestApplicationMenu<import('./contracts/login-startup').LoginStartupStatus>('explorer.login.startup.set', { enabled });
   },
   retryHostUpdates: () => requestApplicationMenu<{scheduled:boolean}>('explorer.host.updates.retry'),
-  hostUpdateStatus: () => requestApplicationMenu<{latest?:{type?:string;counts?:{pluginDependency?:number;needsReview?:number}};scan?:{status?:string};analysis?:{status?:string;message?:string;manualRetryRequired?:boolean}}>('explorer.host.updates.status'),
+  hostUpdateStatus: () => requestApplicationMenu<Awaited<ReturnType<NonNullable<Parameters<typeof reconcileApplicationMenu>[0]['hostUpdateStatus']>>>>('explorer.host.updates.status'),
+  setHostCompatibility: (preference: {enabled:boolean;skipPrompt:boolean}) => requestApplicationMenu<typeof preference>('explorer.host.updates.preference', { ...preference }),
   openHostUpdates: () => requestApplicationMenu<{opened:boolean}>('explorer.host.updates.open'),
   restartCodeCodex: () => requestApplicationMenu<{ scheduled: boolean; confirmation: string }>('explorer.installation.restart'),
   confirmRestartCodeCodex: (confirmation: string) => requestApplicationMenu('explorer.installation.restart.confirm', { confirmation }),

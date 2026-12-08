@@ -355,7 +355,7 @@ try {
                         $script:ActivationReport.outcome=$event.details.reason;$script:ActivationReport.code=$event.details.code;break
                     }
                     if ($event.source -eq 'renderer' -and $event.action -eq 'file tree state' -and $event.outcome -in @('ready','empty','no-project') -and $event.details.version -eq $Version -and $event.details.visible -eq $true -and $event.details.bridgeAvailable -eq $true) {
-                        $script:ActivationReport.outcome='ready';$script:ActivationReport.code='CC-INSTALL-ACTIVATE-005';$script:ActivationReport.rendererState=$event.outcome;break
+                        $script:ActivationReport.outcome='ready';$script:ActivationReport.code='CC-INSTALL-ACTIVATE-005';$script:ActivationReport.rendererState=$event.outcome;$script:ActivationReport.buildId=$event.details.buildId;break
                     }
                 }
             }

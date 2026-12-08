@@ -7,7 +7,6 @@ import {NativeAccountAdapter} from './features/accounts/native-adapter';
 import {hostProfileQuotaRead} from './features/accounts/host-assets';
 import {AccountUsageStore} from './features/accounts/quota';
 import {ACCOUNT_ENABLED_KEY,ACCOUNT_AUTO_CONTINUE_KEY,ACCOUNT_UI_CHANGED,type AccountsInfo} from './features/accounts/contracts';
-import {ApplicationDialog} from './components/application-dialog';
 import {runtimeEvent} from './runtime-events';
 import {primaryStatusText} from './features/accounts/primary-status';
 import {accountActionMessage,logAccountError} from './features/accounts/error-presentation';
@@ -36,7 +35,6 @@ export class MultiAccountPlugin {
  #primaryStatus:PrimarySwitch|null|undefined;
  #primaryOwner?:string;
  #primaryReadFailed=false;
- #dialog=new ApplicationDialog();
  #list:AccountList|undefined;
  #apiEditor:ApiConnectionEditor|undefined;
  #refreshing=false;
@@ -48,7 +46,7 @@ export class MultiAccountPlugin {
  #panelResize:ResizeObserver|undefined;
  constructor(private readonly shadow:ShadowRoot,private readonly notice:(message:string)=>void){}
  #el<T extends HTMLElement=HTMLElement>(selector:string):T{return this.shadow.querySelector<T>(selector)!;}
- #error=(error:unknown)=>{if(!this.#abort||String(error).includes('ACCOUNT_QUERY_STALE'))return;logAccountError('settings-action',error);session().error=error instanceof Error?error.message:String(error);this.render();};
+ #error=(error:unknown)=>{const code=accountErrorCode(error);if(!this.#abort||code==='ACCOUNT_QUERY_STALE')return;logAccountError('settings-action',error);session().error=code;this.render();};
  #accountNotice=(message:string)=>{if(message)logAccountError('runtime-notice',message);session().error=message||undefined;emit();};
  #current(epoch:number,generation:number):boolean{return !!this.#abort&&!this.#abort.signal.aborted&&epoch===this.#epoch&&generation===(session().generation??0);}
  #check(epoch:number,generation:number):void{if(!this.#current(epoch,generation))throw Error('ACCOUNT_QUERY_STALE: The account query belongs to a retired controller or login session. No state was committed.');}
@@ -277,7 +275,6 @@ export class MultiAccountPlugin {
   const check=()=>{this.#check(epoch,generation);if(session().adapter!==adapter)throw Error('ACCOUNT_QUERY_STALE: The queried account runtime was replaced.');};
   try{let feedback:AccountCheckResult|undefined;
    if(action==='primary.start'){
-    if(!await this.#dialog.confirm(t('accounts.primaryTitle')+' · '+(info.connections.find(c=>c.id===id)?.email??''),'accounts.primaryConfirm'))return;
     check();
     // Cached turn activity can outlive a response. The native handoff owns
     // the authoritative idle check across both official and plugin tasks.
@@ -290,11 +287,11 @@ export class MultiAccountPlugin {
     this.#primaryReadFailed=false;
     this.render();
     const target=info.connections.find(c=>c.id===id)?.email;
-    let result:{completed?:boolean;targetEmail?:string};
+    let result:{completed?:boolean;pending?:boolean;targetEmail?:string};
     try{result=await requestAccounts({action:'primary.promote',owner:info.owner.id,connectionId:id});}
     catch(error){
-      const code=String(error).match(/\bACCOUNT_[A-Z_]+\b/)?.[0];
-      if(code&&!['ACCOUNT_PRIMARY_OUTCOME_UNKNOWN','ACCOUNT_QUERY_STALE','ACCOUNT_DISCONNECTED','ACCOUNT_STALE_SESSION','ACCOUNT_OWNER_CHANGED'].includes(code))throw error;
+      const code=accountErrorCode(error);
+      if(!['ACCOUNT_PRIMARY_OUTCOME_UNKNOWN','ACCOUNT_QUERY_STALE','ACCOUNT_DISCONNECTED','ACCOUNT_STALE_SESSION','ACCOUNT_OWNER_CHANGED','ACCOUNT_STREAM_UNCLASSIFIED'].includes(code))throw error;
       const progress=await requestAccounts<PrimarySwitch|null>({action:'primary.progress',owner:info.owner.id}).catch(()=>null);
       if(target&&progress?.state==='completed'&&progress.targetEmail===target&&this.#isCurrentPrimaryProgress(progress)){
        result={completed:true,targetEmail:target};
@@ -317,6 +314,7 @@ export class MultiAccountPlugin {
      this.#primaryStatus=email?{state:'completed',targetEmail:email}:{state:'completed'};
      this.render();
     }
+    if(result.pending){this.#primaryStartedAt=undefined;await this.#readPrimary();return;}
     await this.#refresh(true).catch(()=>{});
     return;
    }
@@ -385,8 +383,8 @@ export class MultiAccountPlugin {
   panel.style.top=Math.max(12,Math.min(innerHeight-height-12,anchor.top))+'px';
  }
  close():void{if(this.#primaryStatus?.state!=='pending')this.#primaryStatus=undefined;this.#watchPrimary(false);this.#panelQuota?.store.suspend(true);this.#list?.close();const panel=this.#el('.accounts-panel');if(panel.matches(':popover-open'))panel.hidePopover();this.#el('.accounts-settings-trigger').setAttribute('aria-expanded','false');}
- containsEvent(event:Event):boolean{return this.#dialog.containsEvent(event)||event.composedPath().some(n=>n instanceof HTMLElement&&(n.hasAttribute('data-account-assets-dialog')||n.hasAttribute('data-account-api-editor')))||event.composedPath().includes(this.#el('.accounts-panel'))||event.composedPath().includes(this.#el('.accounts-settings-trigger'))||!!this.#list?.containsEvent(event);}
- stop():void{this.#apiEditor?.dispose();this.#dialog.dispose();this.#epoch++;this.#refreshEpoch++;this.#refreshing=false;this.#refreshJob=undefined;this.close();this.#knownInfo=undefined;this.#releasePanelQuota();this.#panelResize?.disconnect();this.#panelResize=undefined;this.#list?.dispose();this.#list=undefined;this.#abort?.abort();this.#abort=undefined;this.#unsubscribe?.();}
+ containsEvent(event:Event):boolean{return event.composedPath().some(n=>n instanceof HTMLElement&&(n.hasAttribute('data-account-assets-dialog')||n.hasAttribute('data-account-api-editor')))||event.composedPath().includes(this.#el('.accounts-panel'))||event.composedPath().includes(this.#el('.accounts-settings-trigger'))||!!this.#list?.containsEvent(event);}
+ stop():void{this.#apiEditor?.dispose();this.#epoch++;this.#refreshEpoch++;this.#refreshing=false;this.#refreshJob=undefined;this.close();this.#knownInfo=undefined;this.#releasePanelQuota();this.#panelResize?.disconnect();this.#panelResize=undefined;this.#list?.dispose();this.#list=undefined;this.#abort?.abort();this.#abort=undefined;this.#unsubscribe?.();}
  #installStyles():void{
   if(this.shadow.querySelector('[data-account-styles]'))return;
   const style=element('style');style.dataset.accountStyles='';style.textContent=accountListCss+'.accounts-global-controls{margin-top:16px;padding-top:12px;border-top:1px solid var(--cle-rule)}.accounts-connections-group{margin-bottom:0}.accounts-auto-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}.accounts-auto-row span{min-width:0}.accounts-auto-row input{appearance:none;position:relative;flex:none;margin:0;width:30px;height:17px;border:1px solid var(--cle-rule-strong);border-radius:999px;background:var(--cle-hover);cursor:pointer}.accounts-auto-row input::before{content:"";position:absolute;width:11px;height:11px;left:2px;top:2px;border-radius:50%;background:var(--cle-muted);transition:transform 120ms ease}.accounts-auto-row input:checked{background:var(--cle-signal)}.accounts-auto-row input:checked::before{transform:translateX(13px);background:#fff}.accounts-auto-row input:focus-visible{outline:2px solid var(--cle-focus);outline-offset:2px}.accounts-auto-row input:disabled{opacity:.5;cursor:default}@media(prefers-reduced-motion:reduce){.accounts-auto-row input::before{transition:none}}';this.shadow.append(style);

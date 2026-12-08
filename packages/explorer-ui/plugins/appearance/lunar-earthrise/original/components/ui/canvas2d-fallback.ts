@@ -923,9 +923,9 @@ export function startCanvas2DFallback(params: {
     currentParallax.y += (targetPy - currentParallax.y) * damp;
 
     const rect = container.getBoundingClientRect();
-    // Cap software DPR at 1.0 so per-frame pixel count stays nimble (~120k active Earth pixels = ~1.2ms/frame = 60 FPS!)
-    const w = Math.max(2, Math.round(rect.width));
-    const h = Math.max(2, Math.round(rect.height));
+    const dpr = Math.min(1, opts.dpr);
+    const w = Math.max(2, Math.round(rect.width * dpr));
+    const h = Math.max(2, Math.round(rect.height * dpr));
 
     ensureCaches(w, h, opts);
     if (!frameImgData || !lunarBake) return;

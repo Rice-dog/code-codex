@@ -3,13 +3,16 @@ import {inspectComposerBackdrop} from './native-composer-backdrop';
 import {inspectSidePanelOpacity} from './native-side-panel-opacity';
 import {nativeSettingsBackgroundCss} from './native-background-surfaces';
 import {NativePaintTargets} from './native-paint-targets';
-import {CONVERSATION_TRANSPARENCY_SELECTOR,NATIVE_CONVERSATION_TOP_FADE_SELECTOR,NATIVE_PAGE_FRAME_SELECTOR,NATIVE_TURN_CHANGE_CARD_SELECTOR,NATIVE_TURN_CHANGE_ROW_SELECTOR,NATIVE_WORKSPACE_BACKING_SELECTOR,NATIVE_WORKSPACE_SELECTOR} from './native-workspace-background';
+import {CONVERSATION_TRANSPARENCY_SELECTOR,NATIVE_CONVERSATION_TOP_FADE_SELECTOR,NATIVE_DOT_BACKINGS,NATIVE_DOT_BROWSER_BACKING,NATIVE_DOT_COMPOSER_INSET,NATIVE_DOT_COMPOSER_PAINT,NATIVE_DOT_CUSTOMIZE,NATIVE_DOT_EDITOR,NATIVE_DOT_EDITOR_SCRIM,NATIVE_DOT_PAINT_SCOPE,NATIVE_DOT_PROFILE_PAINT,NATIVE_DOT_TOOL_DECORATION,NATIVE_DOT_TRANSCRIPT,NATIVE_PAGE_FRAME_SELECTOR,NATIVE_TURN_CHANGE_CARD_SELECTOR,NATIVE_TURN_CHANGE_ROW_SELECTOR,NATIVE_WORKSPACE_BACKING_SELECTOR,NATIVE_WORKSPACE_SELECTOR} from './native-workspace-background';
 import {BACKGROUND_SURFACE_ATTRIBUTES} from './components/styles/background-surfaces';
 import {unexpectedPaint} from './host-paint-inspection';
 import {activePageElements,SPLIT_MAIN_VIEW_SELECTOR,SPLIT_MAIN_FRAME_SELECTOR} from './adapters/codex-26.715';
 import {inspectConversationToolbar, inspectSecondaryPaint, inspectSecondaryPaintCoverage, inspectToolbarPanelPaint} from './host-navigation-inspection';
 import {inspectClosedMenuIndicators} from './host-update-feature-inspection';
 import {nativeMenuCheckSvg} from './components/menu-check';
+import {NATIVE_DOT_BACKGROUND_CSS} from './native-workspace-background';
+import {isNativeDotView} from './host/native-dot-view';
+import {inspectPreviewTitlebarClearance} from './host/native-preview-titlebar';
 
 export type ProbeResult = {status:'passed'|'issue'|'manual';detail:string};
 export type UpdateCheck = ProbeResult & {id:string;scope:string;evidenceFor?:string};
@@ -22,11 +25,13 @@ const sceneTargets = [
   'host.workspace-backing-paint','host.toolbar-summary','host.toolbar-share-paint','host.toolbar-summary-paint',
   'host.toolbar-tabs-paint','host.menu-closed-indicators','host.nav-page-header','host.nav-page-edge',
   'host.nav-page-content','host.nav-region-paint','host.side-panel-paint',
+  'host.dot-tree-visibility','host.dot-background-paint','host.dot-panels-paint',
+  'host.preview-titlebar-clearance',
 ] as const;
 
 export function mountedExplorer(): HTMLElement | undefined {
   const trees = [...document.querySelectorAll<HTMLElement>(treeSelector)].filter(tree =>
-    tree.shadowRoot?.querySelector('.preview-market-popover'));
+    tree.isConnected && !tree.closest('[inert],[aria-hidden="true"]') && tree.shadowRoot?.querySelector('.preview-market-popover'));
   return trees.length === 1 ? trees[0] : undefined;
 }
 
@@ -140,11 +145,62 @@ export function inspectNativeSurfaceLayers(doc: Document, main: Element | undefi
     : {status:'manual',detail:'No visible, non-hovered turn-change file rows are mounted.'}];
 }
 
-function paintResult(nodes: Element[], label: string): ProbeResult {
+function paintResult(nodes: Element[], label: string, includeBottomBorder = false): ProbeResult {
   if (!nodes.length) return {status:'manual',detail:`No mounted ${label} to inspect.`};
-  const painted = unexpectedPaint(nodes);
+  const painted = unexpectedPaint(nodes,includeBottomBorder);
   return painted.length ? {status:'issue',detail:`Unexpected paint on ${label}: ${painted.join(' | ')}`}
     : {status:'passed',detail:`No extra paint on ${label}.`};
+}
+
+const visibleDotPaint = (node: Element) => node.getBoundingClientRect().width > 0 && node.checkVisibility({checkVisibilityCSS:true});
+
+export function inspectDotBackgroundPaint(doc: Document): ProbeResult {
+  if (!doc.documentElement.matches(NATIVE_DOT_PAINT_SCOPE)) {
+    return {status:'manual',detail:'An active background and a selected native Dot conversation are required.'};
+  }
+  const transcripts = activePageElements(doc,NATIVE_DOT_TRANSCRIPT).filter(visibleDotPaint);
+  if (transcripts.length !== 1) {
+    return {status:'manual',detail:'A unique visible native Dot transcript is required for live paint inspection.'};
+  }
+  const parts = [
+    [NATIVE_DOT_BACKINGS, 'Dot transcript backings'],
+    [NATIVE_DOT_COMPOSER_PAINT, 'Dot composer decoration'],
+    [NATIVE_DOT_PROFILE_PAINT, 'Dot profile badge backing'],
+    [NATIVE_DOT_COMPOSER_INSET, 'Dot composer bottom inset', true],
+  ] as const;
+  const results = parts.map(([selector,label,includeBottomBorder]) => paintResult(activePageElements(doc,selector).filter(visibleDotPaint),label,includeBottomBorder));
+  const issues = results.filter(result => result.status === 'issue');
+  if (issues.length) return {status:'issue',detail:issues.map(result => result.detail).join(' ')};
+  const missing = results.filter(result => result.status === 'manual');
+  if (missing.length) return {status:'manual',detail:missing.map(result => result.detail).join(' ')};
+  return {status:'passed',detail:'The native Dot transcript, composer decoration, composer bottom inset and profile badge add no unwanted paint.'};
+}
+
+export function inspectDotTree(doc: Document): ProbeResult {
+  if (!isNativeDotView(doc)) return {status:'manual',detail:'Open the native Dot conversation to check file-tree visibility.'};
+  const visible = [...doc.querySelectorAll('[data-code-codex-owned][data-placement]')]
+    .some(tree => tree.checkVisibility({checkVisibilityCSS:true}));
+  return visible
+    ? {status:'issue',detail:'The file tree is visible in the native Dot conversation.'}
+    : {status:'passed',detail:'The active native Dot conversation has no visible file tree.'};
+}
+
+export function inspectDotPanelsPaint(doc: Document): ProbeResult {
+  if (!doc.documentElement.matches(NATIVE_DOT_PAINT_SCOPE)) {
+    return {status:'manual',detail:'An active background and native Dot conversation are required.'};
+  }
+  const surfaces = activePageElements(doc,`:is(${NATIVE_DOT_CUSTOMIZE},${NATIVE_DOT_EDITOR})`).filter(visibleDotPaint);
+  const backings = activePageElements(doc,`:is(${NATIVE_DOT_TOOL_DECORATION},${NATIVE_DOT_BROWSER_BACKING},${NATIVE_DOT_EDITOR_SCRIM})`).filter(visibleDotPaint);
+  if (!surfaces.length && !backings.length) return {status:'manual',detail:'Open a native Dot panel to inspect its paint.'};
+  const paint = paintResult(backings,'Dot editor and tool decoration');
+  const win = doc.defaultView!;
+  const alpha = Number(win.getComputedStyle(doc.documentElement).getPropertyValue('--code-codex-mask-utility').trim() || '.66');
+  if (surfaces.some(node => {
+    const style = win.getComputedStyle(node);
+    const color = /^rgba?\(([^)]+)\)$/.exec(style.backgroundColor)?.[1]?.split(',').map(Number);
+    return !color || Math.abs((color[3] ?? 1)-alpha)>.005 || style.backgroundImage !== 'none';
+  })) return {status:'issue',detail:'A mounted Dot panel backing does not follow utility opacity.'};
+  return paint.status === 'issue' ? paint : {status:'passed',detail:'Mounted Dot panel surfaces follow the shared opacity without additional decorative paint.'};
 }
 
 export function inspectSettingsPaint(doc:Document): ProbeResult {
@@ -190,6 +246,43 @@ function addStyle(root:Document|ShadowRoot, text:string):void {
   style.textContent = text;
   if ('head' in root) root.head.append(style);
   else root.append(style);
+}
+
+function dotEvidence(doc:Document, stage:HTMLElement, evidence:(id:string,result:ProbeResult)=>void):void {
+  addStyle(doc,NATIVE_DOT_BACKGROUND_CSS);
+  const sample=doc.createElement('section');
+  sample.innerHTML=`<aside class="app-shell-left-panel"><button data-sidebar-cycle-item data-sidebar-destination="builtin:orbit:sample" aria-current="page">Dot</button></aside>
+    <main class="main-surface">
+      <div data-app-shell-focus-area="main"><div class="messaging-root messaging-embedded contract-paint">
+        <div class="thread-pane contract-paint"><div class="composer-wrap" style="border-bottom:16px solid black">
+          <div data-codex-composer-root><div class="pointer-events-none transcriptBackdrop-sample contract-footer contract-viewport"></div></div>
+        </div></div></div></div>
+      <div class="group/orbit-profile"><button data-orbit-profile-trigger aria-expanded="true">Dot</button><div class="isolate">
+        <span aria-hidden="true" class="pointer-events-none absolute bg-surface contract-viewport contract-paint" style="display:block;width:50px"></span>
+      </div></div>
+    </main>
+    <div class="codex-dialog-overlay contract-paint" data-state="open">
+      <div class="codex-dialog bg-surface contract-paint" role="dialog" aria-modal="true" data-state="open">
+        <div role="group"><button aria-pressed="true">Character</button></div>
+      </div>
+    </div>`;
+  const trees=[...doc.querySelectorAll<HTMLElement>('[data-code-codex-owned][data-placement]')];
+  const visibility=trees.map(tree=>tree.hidden);
+  trees.forEach(tree=>{tree.hidden=true;});
+  stage.after(sample);
+  try {
+    evidence('host.dot-tree-visibility',inspectDotTree(doc));
+    evidence('host.dot-background-paint',inspectDotBackgroundPaint(doc));
+    const overlay=sample.lastElementChild!;
+    const open=inspectDotPanelsPaint(doc);
+    overlay.remove();
+    const closed=inspectDotPanelsPaint(doc);
+    evidence('host.dot-panels-paint',open.status === 'passed' && closed.status !== 'manual'
+      ? {status:'issue',detail:'The closed Dot editor was still reported as mounted.'} : open);
+  } finally {
+    sample.remove();
+    trees.forEach((tree,index)=>{tree.hidden=visibility[index]!;});
+  }
 }
 
 function mountExplorerStyles(doc:Document, tree:HTMLElement|undefined):ShadowRoot|undefined {
@@ -302,7 +395,17 @@ export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLEle
     add('background.conversation-top-paint',()=>linked('host.conversation-top-paint',inspectConversationTopPaint(doc)));
     add('background.settings-paint',()=>linked('host.settings-paint',inspectSettingsPaint(doc)));
     if (requested.has('background.surface-transitions')) {
+      dotEvidence(doc,stage,evidence);
       const main=stage.querySelector('main')!;
+      const preview=doc.createElement('code-codex-main-preview-vsample');
+      preview.style.display='block';
+      preview.attachShadow({mode:'open'}).innerHTML='<div class="tab-strip"><button data-tab-kind="file">sample.txt</button></div>';
+      main.querySelector('header')!.after(preview);
+      const opened=inspectPreviewTitlebarClearance(doc);
+      preview.remove();
+      const closed=inspectPreviewTitlebarClearance(doc);
+      evidence('host.preview-titlebar-clearance',opened.status==='passed' && closed.status!=='manual'
+        ? {status:'issue',detail:'The closed preview was still reported as mounted.'} : opened);
       const root=doc.documentElement;
       root.style.setProperty('--code-codex-mask-changes','0');
       for (const [i,sample] of inspectNativeSurfaceLayers(doc,main).entries()) evidence(i?'host.turn-change-paint':'host.page-frame-paint',sample);

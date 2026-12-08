@@ -211,7 +211,12 @@ pub(super) async fn run(args: RunArgs) -> Result<(), AppError> {
         let params=crate::accounts::startup::parameters(&installation,endpoint,route_port,false).map_err(|e|AppError::MainInspector{operation:"startup account transport configuration",details:e.message})?;
         listener.release();Some(params)
     }else{None};
-    runtime_log::record("accounts","account.startup.configuration","prepared",json!({"requested":startup_route_requested,"qualified":startup_route_qualified,"enabled":startup_route.is_some(),"nativePrimaryRestart":native_account_restart,"networkRequested":false,"officialImageModified":false}));
+    runtime_log::record("accounts","account.startup.configuration","prepared",json!({
+        "officialVersion":installation.version,"rendererPort":port,
+        "launchStrategy":if startup_route.is_some(){"managed-cli"}else{"official-cli"},
+        "requested":startup_route_requested,"qualified":startup_route_qualified,"enabled":startup_route.is_some(),
+        "nativePrimaryRestart":native_account_restart,"networkRequested":false,"officialImageModified":false
+    }));
     if native_account_restart {
         crate::accounts::apply_primary_restart(&installation.executable).await;
     }

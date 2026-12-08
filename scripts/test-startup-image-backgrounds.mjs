@@ -185,12 +185,34 @@ try{
   const uiSettingsBefore=await evaluate('fixtureStorageSnapshot()');
   for(const id of ['particle-image','pixel-sculpt',...animatedSources]){
     const idLiteral=JSON.stringify(id);
-    await evaluate(`(()=>{const s=${shadow},source=s.querySelector('#cle-startupTransition-source'),select=s.querySelector('#cle-startupTransition-background');source.value='background';source.dispatchEvent(new Event('change',{bubbles:true}));select.value=${idLiteral};select.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    const initial=await evaluate(`(()=>{const s=${shadow},source=s.querySelector('#cle-startupTransition-source'),select=s.querySelector('#cle-startupTransition-background');source.value='background';source.dispatchEvent(new Event('change',{bubbles:true}));select.value=${idLiteral};select.dispatchEvent(new Event('change',{bubbles:true}));const layer=s.querySelector('.startupTransition-background-live');
+      if(select.value!=='lunar-earthrise')return null;
+      const frames=window.lunarPreviewFrames={initiallyHidden:getComputedStyle(layer).visibility==='hidden',firstVisible:null};
+      function sample(){
+        if(!layer.isConnected)return;
+        if(getComputedStyle(layer).visibility==='hidden'){requestAnimationFrame(sample);return;}
+        const boot=layer.querySelector('canvas[role=presentation]');
+        frames.firstVisible={boot:!!boot,fixed:boot&&getComputedStyle(boot).position==='fixed',
+          extendsPastPreview:boot&&boot.getBoundingClientRect().height>layer.getBoundingClientRect().height};
+      }
+      requestAnimationFrame(sample);
+      return frames.initiallyHidden;
+    })()`);
+    if(id==='lunar-earthrise') check('Lunar Earthrise starts with an empty preview',initial,initial===true);
     const previewReady=`window[Symbol.for('code-codex:runtime-events:v1')]?.events.some(e=>e.action==='background preview'&&e.outcome==='started'&&e.details.backgroundId===${idLiteral})`;
     for(let i=0;i<120&&!(await evaluate(previewReady));i++) await delay(50);
     const preview=await evaluate(`(()=>{const s=${shadow},live=s.querySelector('.startupTransition-background-live');return {saved:JSON.parse(localStorage.getItem('code-codex:startup-transition:v1')),open:s.querySelector('#cle-startupTransition-settings').matches(':popover-open'),canvases:live?.querySelectorAll('canvas').length??0,selected:s.querySelector('#cle-startupTransition-background').selectedOptions[0]?.disabled===false,started:!!(${previewReady}),live:!!live,errors:fixtureErrors}})()`);
     check(`${id}: downloaded source draws a settings preview and preserves selection`,preview,preview.open&&preview.live&&preview.selected&&preview.started&&preview.canvases>0&&preview.saved.backgroundId===id&&preview.saved.source==='background');
     await screenshot(`${id}-settings-preview`);
+    if(id==='lunar-earthrise') {
+      const firstFrame=await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>resolve(lunarPreviewFrames.firstVisible)))`);
+      check('Lunar Earthrise opens with the full-size boot frame before any scene',firstFrame,firstFrame?.boot&&firstFrame.fixed&&firstFrame.extendsPastPreview);
+      const previewScene=`(()=>{const layer=${shadow}.querySelector('.startupTransition-background-live');return !!layer?.querySelector('canvas:not([role=presentation])')&&!layer.querySelector('canvas[role=presentation]')&&getComputedStyle(layer).visibility==='visible';})()`;
+      for(let i=0;i<160&&!(await evaluate(previewScene));i++) await delay(50);
+      const sceneShown=await evaluate(previewScene);
+      check('Lunar Earthrise reveals its scene after the opening in the preview',sceneShown,sceneShown===true);
+      await screenshot('lunar-earthrise-settings-scene');
+    }
   }
   await evaluate(`${shadow}.querySelector('.startupTransition-close').click()`);await delay(350);
   const uiSettingsAfter=await evaluate('fixtureStorageSnapshot()');
