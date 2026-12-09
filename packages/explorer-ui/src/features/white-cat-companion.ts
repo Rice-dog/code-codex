@@ -12,16 +12,17 @@ import { runtimeErrorDetails } from '../runtime-operations';
 import { positionPluginPanel } from '../core/layout/plugin-panel';
 import { pluginIconMarkup } from '../components/plugin-icons';
 import { icons } from '../icons';
+import catalog from '../effects/pixel-companions/catalog.json';
 
 export const WHITE_CAT_ID = 'white-cat-companion';
 const enabledKey = 'code-codex:white-cat-companion-enabled:v1';
 const characterKey = 'code-codex:pixel-companion-character:v1';
-const characters = { cat: 'CCat', claude: 'Crab', deepseek: 'Blue Whale' } as const;
+const characters = catalog.characters;
 type Character = keyof typeof characters;
 const isCharacter = (value: string): value is Character => Object.hasOwn(characters, value);
 function readCharacters(value: string | null): Set<Character> {
   // Preserve the earlier single-value preference. An empty stored string means all are off.
-  return new Set((value ?? 'cat').split(',').filter(isCharacter));
+  return new Set((value ?? catalog.default).split(',').filter(isCharacter));
 }
 const composerSelector = '[data-codex-composer-root]';
 const surfaceSelector = '[data-composer-surface-variant], [data-composer-radius-variant]';
@@ -144,15 +145,13 @@ export function pixelCompanionPanelMarkup(): string {
     <style>
       .pixel-companion-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(78px,100%),1fr));gap:8px}
       .pixel-companion-gallery .particle-library-select{text-align:center;justify-items:center;padding:6px;color:var(--cle-ink)}
-      .pixel-companion-gallery canvas{width:100%;max-width:64px;height:auto;image-rendering:pixelated}
-      .pixel-companion-gallery [data-pixel-character="cat"] canvas{scale:.7916667;transform-origin:center 90%}
-      .pixel-companion-gallery [data-pixel-character]:not([data-pixel-character="cat"]) canvas{translate:0 -5px}
+      .pixel-companion-gallery canvas{width:100%;max-width:64px;height:auto;image-rendering:pixelated;scale:var(--companion-preview-scale);translate:0 var(--companion-preview-shift);transform-origin:center 90%}
       .pixel-companion-gallery .particle-library-name{font:inherit;padding:0;white-space:normal}
     </style>
     <div class="particle-settings-scroll"><div class="pixel-companion-gallery">
-      ${Object.entries(characters).map(([id, name]) => `<div class="particle-library-item">
+      ${Object.entries(characters).map(([id, { name, size, previewOffsetY }]) => `<div class="particle-library-item">
         <button type="button" class="particle-library-select" data-pixel-character="${id}" aria-pressed="false">
-          <canvas width="32" height="30" aria-hidden="true"></canvas><span class="particle-library-name">${name}</span>
+          <canvas width="32" height="30" aria-hidden="true" style="--companion-preview-scale:${size / 48};--companion-preview-shift:${previewOffsetY}px"></canvas><span class="particle-library-name">${name}</span>
         </button>
       </div>`).join('')}
     </div></div>
@@ -273,7 +272,7 @@ export class WhiteCatCompanion {
     const mount = pluginExport<Mount>(WHITE_CAT_ID, 'mount');
     for (const character of this.#characters) {
       if (this.#partners.has(character)) continue;
-      const name = characters[character];
+      const { name } = characters[character];
       this.#partners.set(character, mount(surface, {
         dock: this.#dock,
         character,

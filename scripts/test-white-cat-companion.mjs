@@ -74,8 +74,12 @@ try {
   assert.equal(await evaluate(`(${select}).parentNode.id`), 'anchor');
   await evaluate("document.querySelector('#notice').hidden=true;document.querySelector('#portal').hidden=true;document.querySelector('#anchor > textarea').hidden=false;true");
   assert.equal(await evaluate(bottom),420);
-  const rest = stills.rest = await pose();
-  const restingPixels = await pixels();
+  const [rest, restingPixels] = await evaluate(`(() => {
+    cat.play('rest');
+    const canvas = (${select}).shadowRoot.querySelector('canvas');
+    return [canvas.toDataURL(), Array.from(canvas.getContext('2d').getImageData(0,0,40,32).data)];
+  })()`);
+  stills.rest = rest;
   const restingHead = await headOutline(4);
   const restingPaws = await pixelArea(25,3);
   assert.ok(restingPaws.slice(-96).some((value,index)=>index%4===3&&value===255));

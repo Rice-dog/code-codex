@@ -1,0 +1,20 @@
+{
+  "default": "cat",
+  "characters": {
+    "cat": {
+      "name": "CCat",
+      "size": 38,
+      "previewOffsetY": 0
+    },
+    "claude": {
+      "name": "Crab",
+      "size": 48,
+      "previewOffsetY": -5
+    },
+    "deepseek": {
+      "name": "Blue Whale",
+      "size": 48,
+      "previewOffsetY": -5
+    }
+  }
+}

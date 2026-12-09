@@ -1,0 +1,14 @@
+{
+  "frames": ["rest", "blink", "shakeLeft", "shakeRight", "shakeRightSoft", "shakeLeftSoft", "glance", "glanceLeft", "glanceRight", "held", "sleep", "tailLow", "tailSide", "tailHigh"],
+  "actions": {
+    "rest": [["rest"]],
+    "blink": [["blink", 115]],
+    "click": [["shakeLeft", 65], ["shakeRight", 60], ["shakeLeft", 55], ["shakeRightSoft", 55], ["shakeLeftSoft", 55]],
+    "hover": [["glance", 420]],
+    "hoverLeft": [["glanceLeft", 420]],
+    "hoverRight": [["glanceRight", 420]],
+    "held": [["held"]],
+    "sleep": [["sleep"]],
+    "complete": [["tailLow", 105], ["tailSide", 100], ["tailHigh", 130], ["tailSide", 100], ["tailLow", 110], ["tailSide", 100], ["tailHigh", 130], ["tailLow", 110]]
+  }
+}
