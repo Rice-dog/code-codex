@@ -3,12 +3,21 @@
   "actions": {
     "rest": [["rest"]],
     "blink": [["blink", 115]],
-    "click": [["clawLeft", 105], ["clawRight", 110], ["clawBoth", 140]],
+    "click": [
+      ["clawLeft", 125], ["clawRight", 125], ["clawLeft", 125], ["clawRight", 130], ["clawBoth", 195]
+    ],
     "hover": [["glance", 420]],
     "hoverLeft": [["glanceLeft", 420]],
     "hoverRight": [["glanceRight", 420]],
     "held": [["held"]],
     "sleep": [["sleep"]],
-    "complete": [["tailLow", 105], ["tailSide", 100], ["tailHigh", 130], ["tailSide", 100], ["tailLow", 110], ["tailSide", 100], ["tailHigh", 130], ["tailLow", 110]]
+    "complete": [
+      ["tailLow", 99], ["tailSide", 94], ["tailHigh", 122], ["tailSide", 95],
+      ["tailLow", 103], ["tailSide", 94], ["tailHigh", 123], ["tailLow", 103],
+      ["tailLow", 99], ["tailSide", 94], ["tailHigh", 123], ["tailSide", 94],
+      ["tailLow", 104], ["tailSide", 94], ["tailHigh", 122], ["tailLow", 104],
+      ["tailLow", 99], ["tailSide", 94], ["tailHigh", 122], ["tailSide", 94],
+      ["tailLow", 104], ["tailSide", 94], ["tailHigh", 122], ["tailLow", 104]
+    ]
   }
 }

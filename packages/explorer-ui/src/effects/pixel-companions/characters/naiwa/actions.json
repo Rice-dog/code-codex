@@ -1,0 +1,25 @@
+{
+  "frames": [
+    "rest", "blink", "peek", "crouch", "jumpRise", "jumpWave",
+    "held", "heldTuck", "sleep", "sleepZ", "sleepFade",
+    "laughSmall", "laugh", "laughLeft", "laughRight", "landWave", "lowerHand"
+  ],
+  "actions": {
+    "rest": [["rest"]],
+    "blink": [["blink", 90]],
+    "click": [
+      ["crouch", 55], ["jumpRise", 60, -1], ["jumpWave", 90, -3],
+      ["jumpWave", 85, -1], ["landWave", 525], ["lowerHand", 85]
+    ],
+    "hover": [["peek", 450]],
+    "held": [["held", 360], ["heldTuck", 210]],
+    "sleep": [["sleep", 650], ["sleepZ", 750], ["sleepFade", 650]],
+    "complete": [
+      ["laughSmall", 90], ["laugh", 110], ["laughLeft", 150], ["laugh", 100], ["laughRight", 110],
+      ["laugh", 150], ["laughLeft", 160], ["laugh", 150], ["laughRight", 160],
+      ["laugh", 150], ["laughLeft", 160], ["laugh", 150], ["laughRight", 160],
+      ["laugh", 150], ["laughLeft", 160], ["laugh", 150], ["laughRight", 160],
+      ["laughSmall", 80]
+    ]
+  }
+}

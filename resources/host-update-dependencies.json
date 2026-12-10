@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 169,
+  "revision": 174,
   "rules": [
     {
       "id": "plugin-background-hover-preview",
@@ -1102,15 +1102,16 @@
       "paths": [],
       "checks": [
         "A single active visible composer surface anchors the cat with or without a rendered text editor, including voice input. A legacy composer can qualify through its editor. Inactive, missing and ambiguous anchors remain untouched.",
-        "A successful local turn/completed notification for the active thread plays the tail animation once; failed, interrupted, duplicate and other-thread notifications do not.",
+        "A successful local turn/completed notification for the active thread plays each selected partner's celebration once, including Naiwa holding its belly and laughing. Failed, interrupted, duplicate and other-thread notifications do not.",
         "A long press displays a distinct lifted pose until release or cancellation. The pointer moves a partner horizontally only, and each settled sprite's bottom pixels meet the input frame's upper edge. A task completed while held celebrates on release.",
         "The same input frame anchors default and moved partners, including when callouts appear or disappear and during composer resize. An overlapping partner can be slid to reveal a callout control. Editor and send hit targets remain available.",
-        "Appearance provides independently pressed CCat, Crab, and Blue Whale cards with English names in every locale. Partners share one input frame and completion subscription, occupying distinct 38px or 48px slots that repack when vacated. Verify the indexed portraits and each creature's authored click, directional hover, held, sleep and completion frames."
+        "Click animations return to rest after CCat 290ms, Crab 700ms, Blue Whale 800ms, White Dragon 650ms and Naiwa 900ms. Crab alternates both sides twice before lifting both claws, Blue Whale makes two separated sprays, and White Dragon makes three wing beats. Naiwa still waves at the composer baseline for 525ms after landing, then lowers the hand before returning to rest. Reject a crouch or rest pose on landing.",
+        "Appearance has independent localized cards for CCat, Crab, Blue Whale, White Dragon and Naiwa. Language changes preserve selection. Verify five 2500ms celebrations. Naiwa lands on the same composer edge after its leftward jump and wave, shows a horizontal eyelid while blinking or asleep, and stops the sleep loop on activity. Under reduced motion it makes no jump translation and shows one frame for the same celebration duration. White Dragon changes only expression, wing tips and feet while held; release or cancellation stops its loop."
       ],
       "automatedChecks": ["package.inventory", "host.composer"],
       "manualReason": "A real successful task requires an active signed-in conversation and deliberately submitting a task.",
       "manualSteps": [
-        "Select all three portraits in Appearance, verify simultaneous positions, drag one horizontally while a callout is visible, dismiss the callout and verify the input edge and remaining row, then complete a benign task in a disposable conversation."
+        "Select the portraits in Appearance, verify positioning, drag one horizontally while a callout is visible, dismiss the callout and verify the composer edge. Verify Naiwa jumps and holds its wave after landing, and verify celebrations from a real successful task."
       ],
       "area": "Workspace and navigation / Composer"
     },

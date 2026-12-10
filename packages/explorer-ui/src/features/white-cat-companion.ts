@@ -238,6 +238,9 @@ export class WhiteCatCompanion {
     for (const card of this.#choices) {
       const character = card.dataset.pixelCharacter as Character;
       card.ariaPressed = String(this.#characters.has(character));
+      const label = card.querySelector('.particle-library-name')!;
+      const displayName = chinese ? characters[character].nameZh : characters[character].name;
+      if (label.textContent !== displayName) label.textContent = displayName;
     }
   }
 
@@ -272,12 +275,12 @@ export class WhiteCatCompanion {
     const mount = pluginExport<Mount>(WHITE_CAT_ID, 'mount');
     for (const character of this.#characters) {
       if (this.#partners.has(character)) continue;
-      const { name } = characters[character];
+      const { name, nameZh } = characters[character];
       this.#partners.set(character, mount(surface, {
         dock: this.#dock,
         character,
         label: parameterLanguage() === 'zh'
-          ? `${name}，点击或悬停互动，长按左右拖动`
+          ? `${nameZh}，点击或悬停互动，长按左右拖动`
           : `${name}. Click or hover to interact. Press and hold to move sideways.`,
       }));
     }

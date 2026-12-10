@@ -12,8 +12,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1] / "packages/explorer-ui/src/effects/pixel-companions"
 WIDTH, HEIGHT = 40, 32
 BASELINE = 28
-POSES = {"rest", "held", "sleep"}
-REQUIRED = POSES | {"blink", "click", "hover", "complete"}
+REQUIRED = {"rest", "blink", "click", "hover", "held", "sleep", "complete"}
 
 
 def compile_character(directory):
@@ -23,12 +22,15 @@ def compile_character(directory):
         raise ValueError("Provide unique frame names and every required action")
     used = set()
     for name, sequence in actions.items():
-        if not sequence or (name in POSES and len(sequence) != 1):
+        pose = name == "rest" or (name in {"held", "sleep"} and len(sequence) == 1 and len(sequence[0]) == 1)
+        if not sequence or (pose and len(sequence) != 1):
             raise ValueError(f"{name}: expected a nonempty sequence or a single persistent pose")
         for item in sequence:
-            if (len(item) != (1 if name in POSES else 2) or item[0] not in names
-                    or (len(item) == 2 and (type(item[1]) is not int or item[1] <= 0))):
-                raise ValueError(f"{name}: invalid frame or duration: {item}")
+            lengths = (1,) if pose else (2, 3)
+            if (len(item) not in lengths or item[0] not in names
+                    or (not pose and (type(item[1]) is not int or item[1] <= 0))
+                    or (len(item) == 3 and type(item[2]) is not int)):
+                raise ValueError(f"{name}: invalid frame, duration or offset: {item}")
             used.add(item[0])
     if set(names) != used:
         raise ValueError("Every indexed frame must be referenced by an action")

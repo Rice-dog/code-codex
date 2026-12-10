@@ -32,7 +32,8 @@ function mount(anchor, options = {}) {
   </style><button type="button"><canvas width="40" height="32" aria-hidden="true"></canvas></button>`;
   const button = shadow.querySelector('button');
   button.setAttribute('aria-label', options.label ?? '白猫伙伴，点击甩头，悬停抬眼，长按拖动');
-  const context = shadow.querySelector('canvas').getContext('2d');
+  const canvas = shadow.querySelector('canvas');
+  const context = canvas.getContext('2d');
   const visibility = view.matchMedia('(prefers-reduced-motion: reduce)');
   const lifetime = new view.AbortController();
   const listenerOptions = { signal: lifetime.signal };
@@ -44,9 +45,14 @@ function mount(anchor, options = {}) {
   let pointer, position, pointerSession;
   let consumed = false;
   let hoverAction = 'hover';
+  let frameOffset = 0;
 
-  function draw(frame) {
+  function draw(frame, offset = 0) {
     host.dataset.frame = state === 'glance' ? 'glance' : frame;
+    if (offset !== frameOffset) {
+      canvas.style.translate = offset ? `0 calc(var(--cat-size) * ${offset} / 24)` : '';
+      frameOffset = offset;
+    }
     drawPose(context, sprite, frame);
   }
 
@@ -72,11 +78,8 @@ function mount(anchor, options = {}) {
     clearTimeout(animation);
     clearTimeout(nextBlink);
     setState(next);
-    if (next === 'sleep' || next === 'held') {
-      clearTimeout(sleep);
-      draw(sprite.actions[next][0][0]);
-      return;
-    }
+    const loop = next === 'held' || next === 'sleep';
+    if (loop) clearTimeout(sleep);
     if (next === 'rest') {
       draw(sprite.actions.rest[0][0]);
       scheduleRest();
@@ -84,12 +87,20 @@ function mount(anchor, options = {}) {
     }
     const action = next === 'shake' ? 'click' : next === 'glance' ? hoverAction : next;
     const sequence = sprite.actions[action];
+    const reduced = visibility.matches;
+    if (loop && (reduced || sequence[0].length === 1)) {
+      draw(sequence[0][0]);
+      return;
+    }
+    const reducedDuration = reduced && next === 'complete'
+      ? sequence.reduce((total, [, duration]) => total + duration, 0) : 480;
     function step(index) {
       const item = sequence[index];
       if (!item) { play('rest'); return; }
-      draw(item[0]);
-      animation = setTimeout(() => step(visibility.matches ? sequence.length : index + 1),
-        visibility.matches ? 480 : item[1]);
+      const [frame, duration, offset] = item;
+      draw(frame, reduced ? 0 : offset);
+      const following = reduced ? sequence.length : loop ? (index + 1) % sequence.length : index + 1;
+      animation = setTimeout(() => step(following), reduced ? reducedDuration : duration);
     }
     step(0);
   }
@@ -191,7 +202,8 @@ function mount(anchor, options = {}) {
     clearTimeout(hover);
     clearPress();
     if (ownerDocument.hidden) return;
-    if (state !== 'sleep') {
+    if (state === 'sleep') play('sleep');
+    else {
       play('rest');
       activity();
     }
