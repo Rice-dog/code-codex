@@ -14,6 +14,7 @@ interface ApplicationMenuActions extends LoginStartupActions {
   toggleExplorer(): void;
   openPreviewMarket(): void;
   openQuickTour(): void;
+  openReleaseNotes(): void;
   openProblemFeedback(): void;
   checkForUpdates(): Promise<boolean>;
   openRuntimeInformation(): void;
@@ -360,18 +361,22 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
   quickTourItem.tabIndex = -1;
   quickTourItem.setAttribute('role', 'menuitem');
   quickTourItem.dataset.codeCodexQuickTourAction = 'true';
+  const releaseNotesItem = document.createElement('button');
+  releaseNotesItem.type = 'button';
+  releaseNotesItem.tabIndex = -1;
+  releaseNotesItem.setAttribute('role', 'menuitem');
   const feedbackItem = document.createElement('button');
   feedbackItem.type = 'button';
   feedbackItem.tabIndex = -1;
   feedbackItem.setAttribute('role', 'menuitem');
-  popup.append(treeItem, marketItem, quickTourItem, feedbackItem, runtimeItem, installationItem, compatibility.item, language.item, separator, updateItem, repositoryItem, uninstallSeparator, loginStartupItem, restartItem, uninstallItem);
+  popup.append(treeItem, marketItem, quickTourItem, releaseNotesItem, feedbackItem, runtimeItem, installationItem, compatibility.item, language.item, separator, updateItem, repositoryItem, uninstallSeparator, loginStartupItem, restartItem, uninstallItem);
 
   // Keep this sibling separate from Codex's React-owned Radix menubar. It
   // shares the visual row without joining Radix's private keyboard collection.
   mount.topBar.insertBefore(host, mount.menubar.nextSibling);
   document.body.append(popup, languagePopup, compatibility.panel);
 
-  const items: HTMLElement[] = [treeItem, marketItem, quickTourItem, feedbackItem, runtimeItem, installationItem, compatibility.item, language.item, updateItem, repositoryItem, loginStartupItem, restartItem, uninstallItem];
+  const items: HTMLElement[] = [treeItem, marketItem, quickTourItem, releaseNotesItem, feedbackItem, runtimeItem, installationItem, compatibility.item, language.item, updateItem, repositoryItem, loginStartupItem, restartItem, uninstallItem];
   for (const [name, group] of [
     ['main', items],
     ['compatibility', [compatibilityToggle, hostUpdatesItem, retryUpdatesItem]],
@@ -416,6 +421,7 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
     renderCompatibility();
     treeItem.textContent=t(actions.isExplorerVisible()?'menu.hideTree':'menu.showTree');
     quickTourItem.textContent = t('welcome.quickTour');
+    releaseNotesItem.textContent = t('menu.releaseNotes');
     feedbackItem.textContent = t('menu.problemFeedback');
     for(const [item,key] of [[marketItem,'menu.market'],[runtimeItem,'menu.runtime'],[retryUpdatesItem,'menu.hostUpdatesRetry'],[installationItem,'menu.installation'],[repositoryItem,'menu.repository']] as const)item.textContent=t(key);
     renderActionProgress();
@@ -640,6 +646,7 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
   treeItem.addEventListener("click", () => { close(); actions.toggleExplorer(); }, { signal });
   marketItem.addEventListener("click", () => { close(); actions.openPreviewMarket(); }, { signal });
   quickTourItem.addEventListener('click', () => { close(true); actions.openQuickTour(); }, { signal });
+  releaseNotesItem.addEventListener('click', () => { close(true); actions.openReleaseNotes(); }, { signal });
   feedbackItem.addEventListener('click', () => {
     if (popup.inert) return;
     close(true);

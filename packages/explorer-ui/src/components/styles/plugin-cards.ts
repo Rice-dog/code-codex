@@ -12,6 +12,16 @@ export const style5 = String.raw`  .preview-extension {
   }
   .preview-extension[hidden] { display: none !important; }
   .preview-extension { position:relative; }
+  .preview-extension:has(> .market-first-look-cloud) { isolation:isolate; }
+  .market-first-look-cloud {
+    position:absolute;
+    inset:0;
+    width:100%;
+    height:100%;
+    border-radius:inherit;
+    z-index:-1;
+    pointer-events:none;
+  }
   .preview-extension-copy { padding-inline-end:22px; }
   .plugin-pin { position:absolute;inset-block-start:5px;inset-inline-end:5px;width:22px;height:22px;padding:4px;display:grid;place-items:center;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--cle-muted);cursor:pointer; }
   .plugin-pin svg { width:14px;height:14px;opacity:.5;fill:none;stroke:currentColor;stroke-width:1.15;stroke-linecap:round;stroke-linejoin:round;pointer-events:none; }

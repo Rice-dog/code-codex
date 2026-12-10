@@ -180,7 +180,7 @@ try{
  await browser.evaluate(`document.documentElement.removeAttribute('data-code-codex-particle-image-background')`);r=await run();assert.equal(state('host.settings-paint'),'manual');
  await browser.evaluate(`document.querySelector('main').remove();document.querySelector('[role=menubar]').remove();document.documentElement.style.setProperty('--color-text','');document.querySelector('style').remove();`);
  r=await browser.evaluate(`probe.probeHostUpdate({initial:[],shared:[]})`);assert.equal(state('host.layout'),'manual');assert.equal(state('host.menu'),'manual');assert.equal(state('host.theme'),'manual');checks.push('Unmounted views and unavailable theme tokens stay manual');
- const backgroundIds=['background.market-layout','background.split-layout','background.composer-backdrop','background.conversation-top-paint','background.side-panel-paint','background.tree-rail-paint','background.settings-paint','background.nav-page-paint','background.surface-transitions'];
+ const backgroundIds=['background.market-layout','background.market-first-look','background.split-layout','background.composer-backdrop','background.conversation-top-paint','background.side-panel-paint','background.tree-rail-paint','background.settings-paint','background.nav-page-paint','background.surface-transitions'];
  const shellCSS=readFileSync(resolve(ui,'src/inject.ts'),'utf8');
  const productionMarket=readFileSync(resolve(ui,'src/components/styles/status-and-market.ts'),'utf8').split('`')[1];
  const productionSide=readFileSync(resolve(ui,'src/native-side-panel-opacity.ts'),'utf8');
@@ -190,6 +190,13 @@ try{
  await browser.evaluate(backgroundSetup.outputFiles[0].text);
  await browser.evaluate(`(()=>{const owner=Symbol.for('code-codex:document-connection-owner:v2');window[owner]={version:'test',pending:false};const host=document.createElement('div');host.dataset.codeCodexOwned='true';host.attachShadow({mode:'open'});const styles=window.updateFixtureStyles;const css=document.createElement('style');css.textContent=styles.styles;host.shadowRoot.append(css);host.shadowRoot.innerHTML += '<button class="collapsed-tab">Expand</button><div class="preview-market-popover" hidden><div class="preview-market-list">'+['appearance','file-preview','developer-tools'].map(value=>'<section data-preview-market-section="'+value+'" class="preview-market-section"><div style="height:450px">Fixture cards</div></section>').join('')+'</div></div>';document.body.append(host);const shell=document.createElement('style');shell.dataset.codeCodexShellLayout='test';shell.textContent=styles.NATIVE_COMPOSER_BACKDROP_CSS+styles.NATIVE_SIDE_PANEL_OPACITY_CSS+'[data-code-codex-owned][data-placement=inline]+div main [data-app-shell-workspace-layout=split]>[class*=MainContentFrame-]{max-width:100%!important}';document.head.append(shell);window.probeTree=host;})()`);
  assert.ok(productionMarket.includes('overflow: auto'));
+ const marketSeenKey='code-codex:market-seen-plugins:v1';
+ await browser.evaluate(`(()=>{
+  const section=probeTree.shadowRoot.querySelector('[data-preview-market-section="file-preview"]');
+  section.insertAdjacentHTML('beforeend', '<article class="preview-extension"><span data-plugin-icon="fixture-preview">Preview</span></article>');
+  localStorage.setItem(${JSON.stringify(marketSeenKey)},'["original-record"]');
+ })()`);
+
  const beforeBackground=await browser.evaluate(`({dom:document.documentElement.outerHTML,market:probeTree.shadowRoot.innerHTML,scroll:window.scrollY})`);
  const runBackground=(ids=backgroundIds)=>browser.evaluate(`probe.probeHostUpdate({initial:[],shared:[]},{version:'test',background:${JSON.stringify(ids)}})`);
  assert.equal(state('background.nav-page-paint',await runBackground(['background.nav-page-paint'])),'issue');
@@ -207,6 +214,12 @@ try{
  assert.deepEqual(await browser.evaluate(`({dom:document.documentElement.outerHTML,market:probeTree.shadowRoot.innerHTML,scroll:window.scrollY})`),beforeBackground);
  assert.equal(await browser.evaluate(`document.querySelectorAll('[data-code-codex-update-sandbox]').length`),0);
  checks.push('Isolated mounts cover background, opacity, tree fold/reopen, split and summary states without changing user UI');
+ assert.equal(await browser.evaluate(`localStorage.getItem(${JSON.stringify(marketSeenKey)})`),'["original-record"]');
+ await browser.evaluate(`probeTree.shadowRoot.querySelector('[data-plugin-icon="fixture-preview"]').removeAttribute('data-plugin-icon')`);
+ const noIntroTarget=await runBackground(['background.market-first-look']);
+ assert.equal(state('background.market-first-look',noIntroTarget),'manual');
+ checks.push('The report exercises first-look category, cloud and quiet reopening in the disposable market without changing user history');
+
  await browser.evaluate(`document.body.insertAdjacentHTML('beforeend','<div id="code-codex-language-popup" popover="manual" hidden><button role="menuitemradio">English</button></div><style data-code-codex-application-menu-style>[data-code-codex-menu-check]{display:inline-flex}</style>')`);
  r=await runBackground(['background.surface-transitions']);
  assert.equal(state('host.menu-closed-indicators'),'manual');

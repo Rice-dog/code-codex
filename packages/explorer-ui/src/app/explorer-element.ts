@@ -5,6 +5,7 @@ import {ShallowOceanSettingsController,shallowOceanCardMarkup,shallowOceanPanelM
 import {getShallowOceanBackgroundController} from '../plugin-host/backgrounds/shallow-ocean';
 import {ID as SHALLOW_OCEAN_ID} from '../effects/shallow-ocean/model';
 import { applyPluginCardIcons } from '../components/plugin-icons';
+import { MarketFirstLook, revealMarketCard } from '../components/market-first-look';
 import {attachPluginPins} from '../components/plugin-pins';
 import {attachPluginShortcuts} from '../components/plugin-shortcuts';
 import {AsciiTilesSettingsController,asciiTilesCardMarkup,asciiTilesPanelMarkup} from '../features/plugin-settings/ascii-tiles';
@@ -45,6 +46,7 @@ import { PreviewRequestsController } from "../features/workspace/preview-request
 import { PreviewWorkspaceController } from "../features/workspace/preview-workspace";
 import { TreeInteractionController } from "../features/workspace/tree-interaction";
 import { UpdatesController } from "../features/workspace/updates";
+import { openReleaseNotes } from "../first-run-welcome";
 import { NativeWindowBackground } from "../host/native-surfaces/native-window-background";
 import { requireConstructor } from '../plugin-host/api1';
 // Domain extracted from the original explorer composition; behavior and storage contracts retained.
@@ -281,7 +283,8 @@ export class CodeCodexElement extends HTMLElement {
     #updatesSettingsValue: UpdatesController | undefined;
     get #updatesSettings(): UpdatesController { if (!this.#updatesSettingsValue) {
         const owner = this;
-        this.#updatesSettingsValue = new UpdatesController({ get versionFeedback() { return owner.#versionFeedback; }, get actionNotice() { return owner.#actionNotice; }, hideActionNotice: (...args) => owner.#hideActionNotice(...args), get state() { return owner.#state; }, get bridge() { return owner.#workspaceSession.bridge; }, renderStatus: (...args) => owner.#renderStatus(...args), showActionNotice: (...args) => owner.#showActionNotice(...args), showActionProgress: (...args) => owner.#showActionProgress(...args), get connected() { return owner.#connected; }, closePreviewMarket: (...args) => owner.#closePreviewMarket(...args), get updateMessage() { return owner.#updateMessage; }, get updatePopover() { return owner.#updatePopover; }, get statusCode() { return owner.#statusCode; }, get updateInstallButton() { return owner.#updateInstallButton; }, get updateLaterButton() { return owner.#updateLaterButton; }
+        this.#updatesSettingsValue = new UpdatesController({ get versionFeedback() { return owner.#versionFeedback; }, get actionNotice() { return owner.#actionNotice; }, hideActionNotice: (...args) => owner.#hideActionNotice(...args), get state() { return owner.#state; }, get bridge() { return owner.#workspaceSession.bridge; }, renderStatus: (...args) => owner.#renderStatus(...args), showActionNotice: (...args) => owner.#showActionNotice(...args), showActionProgress: (...args) => owner.#showActionProgress(...args), get connected() { return owner.#connected; }, closePreviewMarket: (...args) => owner.#closePreviewMarket(...args), get updateMessage() { return owner.#updateMessage; }, get updatePopover() { return owner.#updatePopover; }, get statusCode() { return owner.#statusCode; }, get updateInstallButton() { return owner.#updateInstallButton; }, get updateLaterButton() { return owner.#updateLaterButton; },
+            showReleaseNotes: () => openReleaseNotes(getBootstrapConfig().welcomeBanner ?? '', true),
         });
     } return this.#updatesSettingsValue; }
     #auroraionosphereSettingsValue: AuroraIonosphereSettingsController | undefined;
@@ -460,6 +463,7 @@ export class CodeCodexElement extends HTMLElement {
     readonly #previewMarketButton: HTMLButtonElement;
     readonly #previewMarketPopover: HTMLElement;
     readonly #previewMarketList: HTMLElement;
+    readonly #marketFirstLook: MarketFirstLook;
     readonly #previewMarketCloseButton: HTMLButtonElement;
     readonly #whiteCat: WhiteCatCompanion;
     readonly #gitHistoryOpenButton: HTMLButtonElement;
@@ -724,6 +728,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#previewMarketButton = this.#required<HTMLButtonElement>(".preview-market-button");
         this.#previewMarketPopover = this.#required<HTMLElement>(".preview-market-popover");
         this.#previewMarketList = this.#required<HTMLElement>(".preview-market-list");
+        this.#marketFirstLook = new MarketFirstLook(this.#previewMarketList, PLUGIN_PACKAGES.map(pkg => pkg.id), localStorage);
         this.#previewMarketCloseButton = this.#required<HTMLButtonElement>(".preview-market-close");
         this.#whiteCat = new WhiteCatCompanion(this.#shadow, () => this.#settingsPanels.closeOthers(WHITE_CAT_ID));
         this.#gitHistoryOpenButton = this.#required<HTMLButtonElement>(".git-history-open");
@@ -897,6 +902,7 @@ export class CodeCodexElement extends HTMLElement {
         if (this.#connected)
             return;
         this.#connected = true;
+        this.#marketFirstLook.initialize();
         const appearanceInitializationGeneration = ++this.#appearanceInitializationGeneration;
         this.#requestedPlacement = this.dataset.placement || "inline";
         this.#rememberInlineMount();
@@ -1391,9 +1397,9 @@ export class CodeCodexElement extends HTMLElement {
             : {status:"issue", detail:restored ? "The installed background did not render." : "Restoration of the background or official theme was not confirmed."};
     }
 
-    openPreviewMarket(): void {
+    openPreviewMarket(allowFirstLook = true): void {
         if (!this.#previewMarketOpen)
-            this.#togglePreviewMarket();
+            this.#togglePreviewMarket("appearance", allowFirstLook);
         else
             this.#previewMarketCloseButton.focus();
     }
@@ -1805,9 +1811,9 @@ export class CodeCodexElement extends HTMLElement {
             this.#editModeButton.addEventListener("click", () => this.#previeweditingSettings.toggleEditing());
             this.#statusCode.addEventListener("click", () => {
                 if (this.#updatesSettings.updateCandidate && this.#updatesSettings.updateCheckPresentation === "updateAvailable")
-                    this.#updatesSettings.openUpdateDialog(this.#updatesSettings.updateCandidate);
+                    this.#updatesSettings.openUpdateDialog(this.#updatesSettings.updateCandidate, "footer");
                 else
-                    void this.#updatesSettings.checkForUpdates();
+                    void this.#updatesSettings.checkForUpdates(false, "footer");
             });
             this.#updateLaterButton.addEventListener("click", () => this.#updatesSettings.closeUpdateDialog(true));
             this.#updateInstallButton.addEventListener("click", () => void this.#updatesSettings.installUpdate());
@@ -1903,6 +1909,7 @@ export class CodeCodexElement extends HTMLElement {
                 this.#milkyWaySettingsTrigger.setAttribute("aria-expanded", "false");
             });
             this.#previewMarketList.addEventListener("scroll", () => {
+                this.#marketFirstLook.syncVisible();
                 if (this.#particleSettings.particleSettingsOpen)
                     this.#particleSettings.positionParticleSettingsPanel();
                 if (this.#blackholeSettings.blackHoleSettingsOpen)
@@ -3316,7 +3323,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#appearanceSyncQueued = false;
         void this.#syncPersistedAppearance(bridge, true);
     }
-    #togglePreviewMarket(): void {
+    #togglePreviewMarket(category: PreviewMarketCategory = "appearance", allowFirstLook = true, anchor?: HTMLElement): void {
         if (this.#previewMarketOpen) {
             this.#closePreviewMarket(true);
             return;
@@ -3325,10 +3332,12 @@ export class CodeCodexElement extends HTMLElement {
         this.#updatesSettings.closeUpdateDialog(false);
         this.#previewMarketOpen = true;
         this.#previewMarketPopover.hidden = false;
+        if (allowFirstLook)
+            this.#marketFirstLook.open();
         this.#backgroundPackageMarket?.refresh();
         this.#previewMarketButton.setAttribute("aria-expanded", "true");
         this.#renderPreviewMarket();
-        this.#selectPreviewMarketCategory("appearance", false);
+        this.#selectPreviewMarketCategory(category, false, anchor);
         window.dispatchEvent(new Event("code-codex:update-market-opened"));
         queueMicrotask(() => {
             if (this.#previewMarketOpen)
@@ -3345,13 +3354,11 @@ export class CodeCodexElement extends HTMLElement {
             panel?.querySelector<HTMLElement>('button,input,select,[tabindex]')?.focus();return;
         }
         if(this.#previewMarketOpen)this.#closePreviewMarket(false);
-        this.#togglePreviewMarket();this.#selectPreviewMarketCategory(category,false);
-        const list=this.#previewMarketList;
-        list.scrollTop=Math.max(0,Math.min(list.scrollTop+card.getBoundingClientRect().top-list.getBoundingClientRect().top-8,list.scrollHeight-list.clientHeight));
+        this.#togglePreviewMarket(category,true,card);
         const intent=++this.#shortcutIntent;
         requestAnimationFrame(()=>{if(intent!==this.#shortcutIntent||!this.#previewMarketOpen||!card.isConnected||card.hidden||this.#previewMarketList.dataset.previewMarketCategory!==category)return;if(settings&&!settings.disabled){settings.click();}else{card.tabIndex=-1;card.focus({preventScroll:true});}});
     }
-    #selectPreviewMarketCategory(category: PreviewMarketCategory, focus = true): void {
+    #selectPreviewMarketCategory(category: PreviewMarketCategory, focus = true, anchor?: HTMLElement): void {
         this.#backgroundPackageMarket?.closeHoverPreview();
         this.#previewMarketList.dataset.previewMarketCategory = category;
         for (const button of this.#previewMarketList.querySelectorAll<HTMLButtonElement>("button[data-preview-market-category]")) {
@@ -3383,7 +3390,10 @@ export class CodeCodexElement extends HTMLElement {
             this.#heavenlycloudSettings.closeHeavenlyCloudSettings(false);
             this.#auroraionosphereSettings.closeAuroraIonosphereSettings(false);
         }
-        this.#revealEnabledPreviewMarketCard(category);
+        if (anchor)
+            revealMarketCard(this.#previewMarketList, anchor);
+        if (!this.#marketFirstLook.select(category, !anchor) && !anchor)
+            this.#revealEnabledPreviewMarketCard(category);
     }
     #revealEnabledPreviewMarketCard(category: PreviewMarketCategory): void {
         if (!this.#previewMarketOpen)
@@ -3398,9 +3408,7 @@ export class CodeCodexElement extends HTMLElement {
         });
         if (!card)
             return;
-        const list = this.#previewMarketList;
-        const top = list.scrollTop + card.getBoundingClientRect().top - list.getBoundingClientRect().top - 8;
-        list.scrollTop = Math.max(0, Math.min(top, list.scrollHeight - list.clientHeight));
+        revealMarketCard(this.#previewMarketList, card);
     }
     #closePreviewMarket(restoreFocus: boolean): void {
         this.#whiteCat.close();
@@ -3428,6 +3436,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#auroraionosphereSettings.closeAuroraIonosphereSettings(false);
         if (!this.#previewMarketOpen && this.#previewMarketPopover.hidden)
             return;
+        this.#marketFirstLook.close();
         this.#previewMarketOpen = false;
         this.#previewMarketPopover.hidden = true;
         this.#previewMarketButton.setAttribute("aria-expanded", "false");

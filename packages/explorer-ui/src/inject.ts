@@ -10,7 +10,7 @@ import {NATIVE_PREVIEW_RESERVATION_CSS} from './host/native-preview-titlebar';
 import { optionalPluginExport } from './utility-plugin-facade';
 import { isPluginPackageLoaded, PLUGIN_PACKAGES } from './plugin-runtime';
 import { monitorStartupReadiness } from './startup-readiness';
-import { disposeWelcome, openWelcomeFromMenu, reconcileFirstRunWelcome } from './first-run-welcome';
+import { disposeWelcome, openReleaseNotes, openWelcomeFromMenu, reconcileFirstRunWelcome } from './first-run-welcome';
 import { disposeQuickTour, openQuickTour } from './quick-tour';
 import { getBootstrapConfig } from "./bridge";
 import { languagePreference } from "./i18n";
@@ -560,6 +560,10 @@ const applicationMenuActions = {
   openQuickTour: () => {
     disposeQuickTour();
     openWelcomeFromMenu(getBootstrapConfig().welcomeBanner ?? '', startQuickTour);
+  },
+  openReleaseNotes: () => {
+    disposeQuickTour();
+    openReleaseNotes(getBootstrapConfig().welcomeBanner ?? '');
   },
   openProblemFeedback: () => {
     void openProblemFeedback(requestApplicationMenu, getBootstrapConfig().codexVersion, flushRuntimeEvents);

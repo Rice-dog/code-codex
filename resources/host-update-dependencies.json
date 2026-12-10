@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 174,
+  "revision": 177,
   "rules": [
     {
       "id": "plugin-background-hover-preview",
@@ -11,6 +11,8 @@
         "packages/explorer-ui/src/components/plugin-icons.ts",
         "packages/explorer-ui/src/components/styles/status-and-market.ts",
         "packages/explorer-ui/src/background-package-market.ts",
+        "packages/explorer-ui/src/components/market-first-look.ts",
+        "packages/explorer-ui/src/components/styles/plugin-cards.ts",
         "packages/explorer-ui/src/app/explorer-element.ts",
         "packages/explorer-ui/src/host-update-probes.ts",
         "crates/launcher/src/bridge/router.rs",
@@ -134,6 +136,7 @@
         "Native right split with expanded/collapsed file tree and narrow/wide panes keeps the main transcript and composer inside its actual viewport; single-pane/full-width and tree removal restore native sizing.",
         "Compare the mounted inline tree with its owning workspace's top edge. The former fixed 8 CSS px inset must report an issue; preserve the native conversation inset and use the same check for collapsed and expanded trees. Drawer and unmounted states remain manual.",
         "Plugin Market native vertical scrolling in every category: three tools at short viewport height; wheel, scrollbar drag and keyboard; category reset and closed/unmounted manual state. Read-only host.market-scroll detects hidden/clip overflow without moving the list or adding RPC. Negative: the former developer-tools overflow-y:hidden and fake decorative scrollbar must fail.",
+        "The isolated production Plugin Market scrolls only when entering the new plugin category, paints the first-look cloud, continues its phase after returning to the category, and keeps an already shown plugin quiet after closing. Existing IDs and unopened categories remain unchanged.",
         "Shared native structure observation preserves route/mount delivery and per-subscriber disposal; ordinary response text and owned rows do not invalidate routes. Virtual tree unchanged rows retain DOM, while marks, selection, expansion and scroll overlap update. Market open/download/cancel/completion refreshes remain; idle status polling is absent. These isolated production-module fixtures are not automatic live behavioral certification.",
         "Autonomous offscreen mount of the actual closed market template and production styles, all three categories with real layout width and scroll-range measurement. No click, wheel, focus, preference or foreground DOM state change. Native split needs a mounted right panel for live acceptance; the isolated production stylesheet must constrain both main frame and composer without pretending to open an official route.",
         "Welcome recognizes visible mounted native Home and waits during sign-in, loading, an active splash, or a hidden document. Verify the welcome-only backdrop is transparent, and its SVG close control is centered and retains keyboard focus. Real install eligibility is separate: clean Setup/MSI installation and purge/reinstall show once; update, repair, and retained-settings reinstall stay quiet. Simultaneous windows share one native claim.",
@@ -163,6 +166,7 @@
         "host.split-layout",
         "host.market-scroll",
         "background.market-layout",
+        "background.market-first-look",
         "background.split-layout",
         "host.tree-titlebar-clearance",
         "host.preview-titlebar-clearance",
@@ -532,10 +536,11 @@
       "checks": [
         "Compatibility submenu shares Language positioning, focus and disposal. Current/stale/legacy/partial report metadata persists across submenus; late status after close is ignored. Submenu opening does not run either action or reread status.",
         "Separate inventory and compatibility identities; immutable validation runs, no hidden update after zero-delta analysis refresh, unknown changes remain involved, partial checks remain manual and stale rules/engine require explicit revalidation.",
-        "Inspect every Code-Codex top-menu entry and both submenus without invoking them: tree, market, quick tour, runtime information, installation folder, compatibility report/rescan, two languages, updates, repository, login startup, restart, and uninstall. Closed menus populate labels on open. Verify rows and roles while closed, and labels when open. Check dispatch, destination and keyboard behavior in the isolated production menu fixture.",
+        "Inspect every Code-Codex top-menu entry and both submenus without invoking them: tree, market, quick tour, release notes, feedback, runtime information, installation folder, compatibility report/rescan, two languages, updates, repository, login startup, restart, and uninstall. Closed menus populate labels on open. Verify rows and roles while closed, and labels when open. Check dispatch, destination and keyboard behavior in the isolated production menu fixture.",
         "file-tree: toggle the explorer, restore the viewport and preserve active workspace identity.",
         "plugin-market: open, close, switch categories and restore focus, including an already-open settings panel.",
         "quick-tour: highlight the actual feedback row in an inert menu and keep the fourth card outside the entire menu at regular and narrow widths. With mouse press and release separated by a frame, one Done click removes both surfaces without triggering feedback or any other menu action. Verify Skip and Escape cleanup.",
+        "release-notes: open the current version's localized notes without checking the network, use the shared banner dialog with a centered close icon and no footer, and restore menu trigger focus after dismissal.",
         "problem-feedback: opening the native modal shows only step titles and sends no request. Start activates one step at a time, preserves the modal across device authorization and the native GitHub form, and uses the configured language for the Issue description. Guided and legacy links omit diagnostics so pasting, editing and clearing the empty native textarea persist; verify the bilingual placeholder in the deployed template. Verify first-use code copy, cross-version credential reuse, one serialized renewal of expired access, temporary renewal failures retaining credentials, and installation_missing_access reusing public receipts after relaunch. Verify full redacted log copy and same-report Issue receipt. Show the localized thank-you below the Issue number only after receipt confirmation, with one short fade or immediate display under reduced motion. Verify cancellation and Escape cleanup. Live GitHub login, authorization and submission are independent provider scenarios.",
         "runtime-information: open the diagnostics and confirm current installation and owner information.",
         "installation-folder: reveal the active install directory by its resolved local path.",
@@ -560,6 +565,7 @@
         "menu.file-tree",
         "menu.plugin-market",
         "menu.quick-tour",
+        "menu.release-notes",
         "menu.problem-feedback",
         "menu.runtime-information",
         "menu.installation-folder",
@@ -1084,11 +1090,14 @@
       "feature": "Pixel Companions on the active Codex composer",
       "sources": [
         "packages/explorer-ui/src/features/white-cat-companion.ts",
+        "packages/explorer-ui/src/host-update-feature-inspection.ts",
+        "packages/explorer-ui/src/host-update-probes.ts",
         "packages/explorer-ui/src/white-cat-runtime.js",
         "packages/explorer-ui/src/effects/pixel-companions/catalog.json",
         "packages/explorer-ui/src/effects/pixel-companions/sprites.generated.json"
       ],
       "tests": [
+        "scripts/test-host-update-probes.mjs",
         "scripts/test-white-cat-companion.mjs"
       ],
       "tokens": [
@@ -1101,6 +1110,7 @@
       ],
       "paths": [],
       "checks": [
+        "The mounted Appearance market owns exactly one Pixel Companions card with a title and its original action.",
         "A single active visible composer surface anchors the cat with or without a rendered text editor, including voice input. A legacy composer can qualify through its editor. Inactive, missing and ambiguous anchors remain untouched.",
         "A successful local turn/completed notification for the active thread plays each selected partner's celebration once, including Naiwa holding its belly and laughing. Failed, interrupted, duplicate and other-thread notifications do not.",
         "A long press displays a distinct lifted pose until release or cancellation. The pointer moves a partner horizontally only, and each settled sprite's bottom pixels meet the input frame's upper edge. A task completed while held celebrates on release.",
@@ -1108,7 +1118,7 @@
         "Click animations return to rest after CCat 290ms, Crab 700ms, Blue Whale 800ms, White Dragon 650ms and Naiwa 900ms. Crab alternates both sides twice before lifting both claws, Blue Whale makes two separated sprays, and White Dragon makes three wing beats. Naiwa still waves at the composer baseline for 525ms after landing, then lowers the hand before returning to rest. Reject a crouch or rest pose on landing.",
         "Appearance has independent localized cards for CCat, Crab, Blue Whale, White Dragon and Naiwa. Language changes preserve selection. Verify five 2500ms celebrations. Naiwa lands on the same composer edge after its leftward jump and wave, shows a horizontal eyelid while blinking or asleep, and stops the sleep loop on activity. Under reduced motion it makes no jump translation and shows one frame for the same celebration duration. White Dragon changes only expression, wing tips and feet while held; release or cancellation stops its loop."
       ],
-      "automatedChecks": ["package.inventory", "host.composer"],
+      "automatedChecks": ["package.inventory", "host.composer", "host.plugin-white-cat-companion"],
       "manualReason": "A real successful task requires an active signed-in conversation and deliberately submitting a task.",
       "manualSteps": [
         "Select the portraits in Appearance, verify positioning, drag one horizontally while a callout is visible, dismiss the callout and verify the composer edge. Verify Naiwa jumps and holds its wave after landing, and verify celebrations from a real successful task."
@@ -1592,6 +1602,9 @@
       "sources": [
         "packages/explorer-ui/src/app/explorer-element.ts",
         "packages/explorer-ui/src/features/workspace/updates.ts",
+        "packages/explorer-ui/src/components/application-dialog.ts",
+        "packages/explorer-ui/src/first-run-welcome.ts",
+        "packages/explorer-ui/src/release-notes.json",
         "packages/explorer-ui/src/features/updates/responses.ts",
         "packages/explorer-ui/src/version-feedback.ts",
         "installer/src/install/execute.ps1",
@@ -1621,7 +1634,8 @@
         "Startup version number, checking indicator, latest and update-available feedback, failure, reduced motion and collapsed-tree feedback deferral. With intact controls, workspace loading defers the version assertion; a wrong running version after readiness or missing required controls is an issue.",
         "Footer manual recheck, no-change/ahead/available/error feedback, Later and focus restoration.",
         "Menu and footer share the update dialog. Check download percentage, package verification, single progress surface, and keep the dialog open when setup is visible. Exercise stale notifications, an early installer exit and an unconfirmed window.",
-        "The original version dialog advances from installation to hot activation and remains visible through renderer replacement. The normal setup finish page shows file installation completion. In the original dialog, only a visible target-version tree with a working Bridge confirms completion; distinguish timeout or loss of the target. Verify the native listener fast path on the original window and retain the full compatibility check for ambiguous listeners."
+        "The original version dialog advances from installation to hot activation and remains visible through renderer replacement. The normal setup finish page shows file installation completion. In the original dialog, only a visible target-version tree with a working Bridge confirms completion; distinguish timeout or loss of the target. Verify the native listener fast path on the original window and retain the full compatibility check for ambiguous listeners.",
+        "A confirmed stable release upgrade initiated by the footer opens its bundled release notes once after target renderer readiness. Install or an early receipt alone does not open notes. Reject failed, same-version, menu-initiated and plugin-only operations. Manual opening stays independent and displays the current locale."
       ],
       "automatedChecks": [
         "host.tree-version-control",
@@ -1774,6 +1788,11 @@
     }
   ],
   "scenarioEvidence": {
+    "4ea89e29f4cf05b7b68edd035e301670550f77a35b1a8513ac35a963c9a713f2": ["host.plugin-white-cat-companion"],
+    "b09e2773e0af55396b15f4e33931ded05df19214b3aead94aa6f4a083216901a": {
+      "checks": ["background.market-first-look"],
+      "complete": true
+    },
     "03294cc3fc1dfe6e76a3e683cccdd294afbfac573411032f5214336b04e58e1f": {
       "checks": [
         "host.account-hot-handoff"

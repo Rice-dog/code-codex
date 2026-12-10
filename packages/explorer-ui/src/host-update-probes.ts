@@ -433,13 +433,13 @@ export async function runLiveWindowChecks(ids:readonly string[]){
  }
  if (['host.market-scroll','host.background-hover-preview'].some(id=>ids.includes(id)) && allowed()) {
   await runStep(['host.market-scroll','host.background-hover-preview'],'The confirmed market operation did not finish.',()=>{
-   const tree=mountedExplorer() as (HTMLElement & {openPreviewMarket?():void})|undefined;
+   const tree=mountedExplorer() as (HTMLElement & {openPreviewMarket?(allowFirstLook:boolean):void})|undefined;
    const market=tree?.shadowRoot?.querySelector<HTMLElement>('.preview-market-popover');
    const close=market?.querySelector<HTMLButtonElement>('.preview-market-close');
    if (market && close && tree?.openPreviewMarket) {
     const wasClosed=market.hidden;
     const focus=tree.shadowRoot?.activeElement ?? document.activeElement;
-    if (wasClosed) tree.openPreviewMarket();
+    if (wasClosed) tree.openPreviewMarket(false);
     const scroll=inspectMarketScroll(document);
     const hover=inspectBackgroundHoverPreview(document);
     if (wasClosed) close.click();
@@ -875,6 +875,7 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  add('host.plugin-codex-startup-transition',...marketCards('codex-startup-transition'));
  add('host.plugin-surface-opacity',...marketCards('surface-opacity'));
  add('host.plugin-transparent-background',...marketCards('transparent-background'));
+ add('host.plugin-white-cat-companion',...marketCards('white-cat-companion'));
  add('host.plugin-markdown-preview',...marketCards('markdown-preview'));
  add('host.plugin-csv-preview',...marketCards('csv-preview'));
  add('host.plugin-diagram-preview',...marketCards('diagram-preview'));
@@ -945,6 +946,7 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  add('menu.file-tree',...menuItem('file-tree'));
  add('menu.plugin-market',...menuItem('plugin-market'));
  add('menu.quick-tour',...menuItem('quick-tour'));
+ add('menu.release-notes',...menuItem('release-notes'));
  add('menu.problem-feedback',...menuItem('problem-feedback'));
  add('menu.runtime-information',...menuItem('runtime-information'));
  add('menu.installation-folder',...menuItem('installation-folder'));

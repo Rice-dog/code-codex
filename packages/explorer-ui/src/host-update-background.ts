@@ -13,6 +13,8 @@ import {nativeMenuCheckSvg} from './components/menu-check';
 import {NATIVE_DOT_BACKGROUND_CSS} from './native-workspace-background';
 import {isNativeDotView} from './host/native-dot-view';
 import {inspectPreviewTitlebarClearance} from './host/native-preview-titlebar';
+import {MarketFirstLook, MARKET_SEEN_PLUGINS_KEY} from './components/market-first-look';
+import type {PreviewMarketCategory} from './contracts/explorer-model';
 
 export type ProbeResult = {status:'passed'|'issue'|'manual';detail:string};
 export type UpdateCheck = ProbeResult & {id:string;scope:string;evidenceFor?:string};
@@ -295,11 +297,12 @@ function mountExplorerStyles(doc:Document, tree:HTMLElement|undefined):ShadowRoo
   return shadow;
 }
 
-function checkMarket(doc:Document, tree:HTMLElement|undefined, shadow:ShadowRoot|undefined):[ProbeResult,ProbeResult] {
-  const incomplete=(status:'manual'|'issue',detail:string):[ProbeResult,ProbeResult]=>[{status,detail},{status,detail}];
+function checkMarket(doc:Document, tree:HTMLElement|undefined, shadow:ShadowRoot|undefined, firstLook: boolean):[ProbeResult,ProbeResult,ProbeResult|undefined] {
+  const incomplete=(status:'manual'|'issue',detail:string):[ProbeResult,ProbeResult,ProbeResult]=>[{status,detail},{status,detail},{status,detail}];
   const market = tree?.shadowRoot?.querySelector<HTMLElement>('.preview-market-popover');
   if (!shadow || !market) return incomplete('manual','The production market template is unavailable in this installation.');
   const copy = doc.importNode(market,true);
+  copy.querySelectorAll('.market-first-look-cloud').forEach(layer=>layer.remove());
   copy.hidden = false;
   shadow.append(copy);
   const list = copy.querySelector<HTMLElement>('.preview-market-list');
@@ -321,7 +324,54 @@ function checkMarket(doc:Document, tree:HTMLElement|undefined, shadow:ShadowRoot
   const detail=results.map(item=>
     `${item.category}: viewport=${item.viewport}px, verticalRange=${item.range}px${item.ok?'':' (blocked)'}`).join('. ');
   return [{status:results.every(item=>item.ok)?'passed':'issue',detail},
-    {status:results.every(item=>item.ok&&item.traversable)?'passed':'issue',detail:detail+'. Verified movement in the isolated list where overflow exists.'}];
+    {status:results.every(item=>item.ok&&item.traversable)?'passed':'issue',detail:detail+'. Verified movement in the isolated list where overflow exists.'},
+    firstLook ? checkMarketFirstLook(list, sections) : undefined];
+}
+
+function checkMarketFirstLook(list:HTMLElement, sections:HTMLElement[]):ProbeResult {
+  const cards = sections.flatMap(section => [...section.querySelectorAll<HTMLElement>('.preview-extension:not([hidden])')]
+    .map(card=>({card,section,id:card.querySelector<HTMLElement>('[data-plugin-icon]')?.dataset.pluginIcon}))
+    .filter((item):item is typeof item & {id:string}=>!!item.id));
+  const target = cards.filter(item=>item.section.dataset.previewMarketSection==='file-preview').at(-1);
+  const other = sections.find(section=>section.dataset.previewMarketSection==='appearance');
+  if (!target || !other) return {status:'manual',detail:'The production market has no identifiable preview card or appearance category.'};
+  const ids = cards.map(item=>item.id);
+  const storage = new Map([[MARKET_SEEN_PLUGINS_KEY,JSON.stringify(ids.filter(id=>id!==target.id))]]);
+  let now = 0;
+  const first = new MarketFirstLook(list, ids, {getItem:key=>storage.get(key)??null,setItem:(key,value)=>{storage.set(key,value);}}, ()=>now);
+  const enter = (section:HTMLElement) => {
+    for (const candidate of sections) candidate.hidden = candidate !== section;
+    const category = section.dataset.previewMarketSection as PreviewMarketCategory;
+    list.dataset.previewMarketCategory = category;
+    list.scrollTop = 0;
+    return first.select(category);
+  };
+  const layer = ()=>target.card.querySelector<HTMLCanvasElement>('.market-first-look-cloud');
+  first.initialize();
+  first.open();
+  try {
+    if (enter(other) || list.scrollTop || layer()) return {status:'issue',detail:'New preview card affected an unrelated market category.'};
+    if (!enter(target.section) || list.scrollTop <= 0 || !layer())
+      return {status:'issue',detail:'Entering the matching category did not reveal and paint its new card.'};
+    const initial = layer()!.toDataURL();
+    now = 1800;
+    enter(other);
+    if (layer()) return {status:'issue',detail:'The cloud layer remained mounted off category.'};
+    enter(target.section);
+    const resumed = layer();
+    const context = resumed?.getContext('2d');
+    if (!resumed || !context || resumed.toDataURL() === initial ||
+        !context.getImageData(0, 0, resumed.width, resumed.height).data.some((value,index)=>index%4===3&&value>0))
+      return {status:'issue',detail:'The cloud did not paint the continuing market-session phase.'};
+    first.close();
+    first.open();
+    const saved: string[] = JSON.parse(storage.get(MARKET_SEEN_PLUGINS_KEY)!);
+    if (enter(target.section) || layer() || !saved.includes(target.id))
+      return {status:'issue',detail:'A card that had already been shown was replayed after market close.'};
+    return {status:'passed',detail:'Isolated production cards verified category-only scrolling, visible cloud pixels, same-session continuation and quiet reopen. The fixture writes only in-memory history.'};
+  } finally {
+    first.close();
+  }
 }
 
 export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLElement|undefined):UpdateCheck[] {
@@ -341,13 +391,17 @@ export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLEle
       evidence(id,observation);
       return observation;
     };
-    const explorer = requested.has('background.market-layout') || requested.has('background.tree-rail-paint') || requested.has('background.surface-transitions')
+    const firstLook = requested.has('background.market-first-look');
+    const explorer = firstLook || requested.has('background.market-layout') || requested.has('background.tree-rail-paint') || requested.has('background.surface-transitions')
       ? mountExplorerStyles(doc,tree) : undefined;
+    let market: ReturnType<typeof checkMarket> | undefined;
+    const marketChecks = () => market ??= checkMarket(doc,tree,explorer,firstLook);
     add('background.market-layout',()=>{
-      const [layout,scroll]=checkMarket(doc,tree,explorer);
+      const [layout,scroll]=marketChecks();
       evidence('host.market-scroll',scroll);
       return layout;
     });
+    add('background.market-first-look',()=>marketChecks()[2]!);
     add('background.tree-rail-paint',()=>{
       const rail = tree?.shadowRoot?.querySelector('.collapsed-tab');
       if (!explorer || !rail) return {status:'manual',detail:'The production collapsed tree control is unavailable.'};
