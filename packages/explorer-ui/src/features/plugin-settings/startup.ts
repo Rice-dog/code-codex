@@ -3,7 +3,7 @@ import { BackgroundPackageMarket } from "../../background-package-market";
 import { WorkspaceBridge,getBootstrapConfig } from "../../bridge";
 import { icons } from "../../icons";
 import { ensureStartupBackgroundPackage } from "../../plugin-load-diagnostics";
-import { flushStartupVideoPersistence } from "../../renderer-storage";
+import { flushRendererPreferences, flushStartupVideoPersistence } from "../../renderer-storage";
 import { runtimeEvent } from "../../runtime-events";
 import { recordCaughtRuntimeError } from "../../runtime-operations";
 import { mountStartupBackground } from "../../startup-background";
@@ -298,13 +298,28 @@ export class StartupSettingsController {
       const current=readStartupTransitionSettings();
       if(!this.host.connected||generation!==this.startupVideoGeneration||current.source!=='video'||!this.host.shadow.querySelector('#cle-startupTransition-settings')?.matches(':popover-open')) return;
       this.startupVideos=records;
-      const video=records.find(v => v.id===current.selectedVideoId)??records[0]??null;
-      const next=video? settingsForStartupVideo(current,video.id,video.duration):current;
-      if(!writeStartupTransitionSettings({ ...next,videoOrder: records.map(v => v.id),selectedVideoId: video?.id??'',nextVideoId: records.some(v => v.id===current.nextVideoId)? current.nextVideoId:video?.id??'' })) throw new Error('Local preference unavailable');
+      const video=records.find(v => v.id===current.selectedVideoId)??null;
       this.startupLibraryPage=Math.floor(Math.max(0,records.findIndex(v => v.id===video?.id))/2);
       this.setStartupVideo(video); this.renderStartupVideoLibrary();
     } catch(error) {
       recordCaughtRuntimeError('startup basic video load',error);
+      if(this.host.connected&&generation===this.startupVideoGeneration) this.showStartupTransitionError(error);
+    }
+  }
+  async selectStartupLibraryVideo(video: StartupVideo): Promise<void> {
+    if(this.startupVideoPending) return;
+    const generation=++this.startupVideoGeneration;
+    const current=readStartupTransitionSettings();
+    try {
+      const next=settingsForStartupVideo(current,video.id,video.duration);
+      if(!writeStartupTransitionSettings({ ...next,videoOrder: this.startupVideos.map(record=>record.id) })) throw new Error('Local preference unavailable');
+      if(getBootstrapConfig().centralizedStorage) await flushRendererPreferences();
+      if(!this.host.connected||generation!==this.startupVideoGeneration||!this.host.shadow.querySelector('#cle-startupTransition-settings')?.matches(':popover-open')) return;
+      this.setStartupVideo(video);
+      this.renderStartupVideoLibrary();
+      runtimeEvent('startup-animation','library selection','changed',{ videoId: video.id });
+    } catch(error) {
+      recordCaughtRuntimeError('startup video selection save',error);
       if(this.host.connected&&generation===this.startupVideoGeneration) this.showStartupTransitionError(error);
     }
   }
@@ -329,7 +344,7 @@ export class StartupSettingsController {
       const name=document.createElement('span'); name.className='particle-library-name'; name.textContent=`${record.name} · ${record.duration.toFixed(1)} s`; select.append(thumb,name); item.append(select);
       const badge=document.createElement('span'); badge.className='particle-library-order'; badge.textContent=String(index+1); item.append(badge);
       if(this.startupVideo?.id===record.id) { const live=document.createElement('span'); live.className='particle-library-live'; live.textContent=english? 'CURRENT':'当前'; item.append(live); }
-      select.addEventListener('click',() => { if(this.startupVideoPending) return; this.startupVideoGeneration++; const s=readStartupTransitionSettings(); writeStartupTransitionSettings({ ...settingsForStartupVideo(s,record.id,record.duration),nextVideoId: record.id }); this.setStartupVideo(record); this.renderStartupVideoLibrary(); runtimeEvent('startup-animation','library selection','changed',{ videoId: record.id }); });
+      select.addEventListener('click',() => { void this.selectStartupLibraryVideo(record); });
       const remove=document.createElement('button'); remove.type='button'; remove.className='particle-library-delete'; remove.innerHTML=icons.close; remove.disabled=this.startupVideoPending; remove.setAttribute('aria-label',english? `Remove ${record.name}`:`移除 ${record.name}`); remove.addEventListener('click',() => { void this.removeStartupLibraryVideo(record.id); }); item.append(remove); grid.append(item);
     }
     const addItem=document.createElement('article'); addItem.className='particle-library-item startup-video-add-item';
@@ -371,7 +386,8 @@ export class StartupSettingsController {
         if(!active()) return;
         const current=readStartupTransitionSettings();
         const profileSettings=settingsForStartupVideo(current,video.id,video.duration);
-        const next=current.selectedVideoId? current:profileSettings;
+        const firstSelection=!current.selectedVideoId||current.selectedVideoId==='selected'&&!this.startupVideos.some(record=>record.id==='selected');
+        const next=firstSelection? profileSettings:current;
         if(!writeStartupTransitionSettings({ ...next,videoOrder: [...new Set([...current.videoOrder,video.id])],videoProfiles: { ...current.videoProfiles,[video.id]: startupVideoProfile(profileSettings) } })) throw new Error('Example video was saved, but its preferences could not be saved');
         if(getBootstrapConfig().centralizedStorage) await flushStartupVideoPersistence();
       });

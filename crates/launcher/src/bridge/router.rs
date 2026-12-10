@@ -114,13 +114,13 @@ impl BridgeHandler for NativeBridge {
                         .map_err(|e|BridgeError::new("HOST_UPDATE_PREFERENCE",e.to_string()))
                 }
                 "explorer.host.updates.observe" => {
-                    let scope=request.params["scope"].as_str().filter(|scope|matches!(*scope,"account"|"market"))
+                    let scope=request.params["scope"].as_str().filter(|scope|matches!(*scope,"account"|"market"|"live-dot"))
                         .ok_or_else(BridgeError::invalid_request)?;
                     self.ensure_epoch(epoch)?;
                     if !crate::host_updates::preference().is_ok_and(|value|value.enabled) {
                         return Ok(json!({"status":"disabled"}));
                     }
-                    crate::host_updates::validation::observe(scope).await
+                    crate::host_updates::validation::observe(scope,request.params["report"].as_str()).await
                         .map_err(|e|BridgeError::new("HOST_UPDATE_OBSERVATION",e.to_string()))
                 }
                 "explorer.host.updates.status" => {if !request.params.as_object().is_some_and(serde_json::Map::is_empty){return Err(BridgeError::invalid_request())}crate::host_updates::status().map_err(|_|BridgeError::new("HOST_UPDATE_REPORT","The local update status is unavailable."))},

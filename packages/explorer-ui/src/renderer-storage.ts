@@ -107,6 +107,12 @@ export async function flushStartupVideoPersistence():Promise<void> {
   const previous=state.queues.get(key)??Promise.resolve();
   const task=previous.catch(()=>{}).then(()=>syncMedia(scopes[0]!));state.queues.set(key,task);
   await task;
+  await flushRendererPreferences();
+}
+
+export async function flushRendererPreferences():Promise<void> {
+  clearTimeout(state.timers.get('preferences'));
+  state.timers.delete('preferences');
   await call({action:'settings.write',values:preferences()});
 }
 

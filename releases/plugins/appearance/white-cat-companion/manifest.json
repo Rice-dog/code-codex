@@ -1,0 +1,17 @@
+{
+  "id": "white-cat-companion",
+  "name": "Pixel Companions",
+  "category": "appearance",
+  "api": 1,
+  "version": "0.2.1",
+  "releaseTag": "plugin-assets-2026-12-08",
+  "asset": "CodeCodex-plugin-white-cat-companion-0.2.1.js",
+  "relativePath": "CodeCodex-plugin-white-cat-companion-0.2.1.js",
+  "size": 131038,
+  "sha256": "47e64ef6e5519d8dc788434168d90afaa25be17a1daeb8101126d98d033d4090",
+  "resources": [],
+  "capabilities": [
+    "appearance"
+  ],
+  "source": "https://github.com/Rice-dog/code-codex"
+}

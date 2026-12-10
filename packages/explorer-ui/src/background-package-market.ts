@@ -18,7 +18,7 @@ interface Download {
   operation: ReturnType<typeof beginRuntimeOperation>;
 }
 export function appearancePackageKey(id: string): string {
-  return 'code-codex.'+(id==='surface-opacity'||id==='transparent-background'
+  return 'code-codex.'+(id==='surface-opacity'||id==='transparent-background'||id==='white-cat-companion'
     ? id : id==='codex-startup-transition' ? 'startup-transition' : `${cardIds[id]??id}-background`);
 }
 const text=(node:HTMLElement,value:string)=>{if(node.textContent!==value)node.textContent=value;};
@@ -38,7 +38,7 @@ export class BackgroundPackageMarket {
   #scope = new ResourceScope(error => runtimeEvent('plugin-market','cleanup','failed',runtimeErrorDetails(error)));
   #hoverPreview?: BackgroundHoverPreview;
   constructor(private root: ShadowRoot, private bridge: WorkspaceBridge, private notice: (message:string)=>void,private prepare?:(id:string,intent:'enable'|'settings')=>void|Promise<void>,
-    private restore?: { enabled: () => ReadonlySet<string>; attempted: Set<string>; ready: (id:string)=>Promise<void> }) {
+    private restore?: { enabled: () => ReadonlySet<string>; attempted: Set<string>; restoreInstalled?: (id:string)=>boolean; ready: (id:string)=>Promise<void> }) {
     this.#scope.listen(root,'click', this.#click, true);
     const market = root.querySelector<HTMLElement>('.preview-market-popover');
     if (market) this.#hoverPreview = new BackgroundHoverPreview(market, bridge, this.#scope);
@@ -49,7 +49,7 @@ export class BackgroundPackageMarket {
       const pending: string[] = [];
       for (const state of this.#states.values()) {
         if (state.installed) {
-          if (enabled.has(state.id) && restore.attempted.has(state.id)) void this.#restoreReady(state.id);
+          if (enabled.has(state.id) && (restore.attempted.has(state.id) || restore.restoreInstalled?.(state.id))) void this.#restoreReady(state.id);
           continue;
         }
         if (!enabled.has(state.id) && !state.previousDownload) continue;

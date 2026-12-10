@@ -1,4 +1,20 @@
 use super::*;
+
+#[test]
+fn automatic_validation_requires_an_official_change() {
+    for (status, kind, automatic, manual) in [
+        ("complete", "update", true, true),
+        ("already_checked", "update", true, true),
+        ("complete", "baseline", false, true),
+        ("version_unchanged", "", false, true),
+        ("complete", "analysis_refresh", false, true),
+        ("partial", "update", false, false),
+    ] {
+        let inventory = json!({"status":status,"type":kind});
+        assert_eq!(inventory_ready(&inventory, false), automatic, "{status}/{kind}");
+        assert_eq!(inventory_ready(&inventory, true), manual, "{status}/{kind}");
+    }
+}
 fn gate(
     dir: &Path,
     previous: Option<&Snapshot>,

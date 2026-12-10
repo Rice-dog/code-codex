@@ -10,6 +10,11 @@ import {activePageElements,SPLIT_MAIN_VIEW_SELECTOR,SPLIT_MAIN_FRAME_SELECTOR} f
 import {inspectConversationToolbar, inspectSecondaryPaint, inspectSecondaryPaintCoverage, inspectToolbarPanelPaint} from './host-navigation-inspection';
 import {inspectClosedMenuIndicators} from './host-update-feature-inspection';
 import {nativeMenuCheckSvg} from './components/menu-check';
+import {NATIVE_DOT_BACKGROUND_CSS} from './native-workspace-background';
+import {isNativeDotView} from './host/native-dot-view';
+import {inspectPreviewTitlebarClearance} from './host/native-preview-titlebar';
+import {MarketFirstLook, MARKET_SEEN_PLUGINS_KEY} from './components/market-first-look';
+import type {PreviewMarketCategory} from './contracts/explorer-model';
 
 export type ProbeResult = {status:'passed'|'issue'|'manual';detail:string};
 export type UpdateCheck = ProbeResult & {id:string;scope:string;evidenceFor?:string};
@@ -22,6 +27,8 @@ const sceneTargets = [
   'host.workspace-backing-paint','host.toolbar-summary','host.toolbar-share-paint','host.toolbar-summary-paint',
   'host.toolbar-tabs-paint','host.menu-closed-indicators','host.nav-page-header','host.nav-page-edge',
   'host.nav-page-content','host.nav-region-paint','host.side-panel-paint',
+  'host.dot-tree-visibility','host.dot-background-paint','host.dot-panels-paint',
+  'host.preview-titlebar-clearance',
 ] as const;
 
 export function mountedExplorer(): HTMLElement | undefined {
@@ -171,6 +178,15 @@ export function inspectDotBackgroundPaint(doc: Document): ProbeResult {
   return {status:'passed',detail:'The native Dot transcript, composer decoration, composer bottom inset and profile badge add no unwanted paint.'};
 }
 
+export function inspectDotTree(doc: Document): ProbeResult {
+  if (!isNativeDotView(doc)) return {status:'manual',detail:'Open the native Dot conversation to check file-tree visibility.'};
+  const visible = [...doc.querySelectorAll('[data-code-codex-owned][data-placement]')]
+    .some(tree => tree.checkVisibility({checkVisibilityCSS:true}));
+  return visible
+    ? {status:'issue',detail:'The file tree is visible in the native Dot conversation.'}
+    : {status:'passed',detail:'The active native Dot conversation has no visible file tree.'};
+}
+
 export function inspectDotPanelsPaint(doc: Document): ProbeResult {
   if (!doc.documentElement.matches(NATIVE_DOT_PAINT_SCOPE)) {
     return {status:'manual',detail:'An active background and native Dot conversation are required.'};
@@ -234,6 +250,43 @@ function addStyle(root:Document|ShadowRoot, text:string):void {
   else root.append(style);
 }
 
+function dotEvidence(doc:Document, stage:HTMLElement, evidence:(id:string,result:ProbeResult)=>void):void {
+  addStyle(doc,NATIVE_DOT_BACKGROUND_CSS);
+  const sample=doc.createElement('section');
+  sample.innerHTML=`<aside class="app-shell-left-panel"><button data-sidebar-cycle-item data-sidebar-destination="builtin:orbit:sample" aria-current="page">Dot</button></aside>
+    <main class="main-surface">
+      <div data-app-shell-focus-area="main"><div class="messaging-root messaging-embedded contract-paint">
+        <div class="thread-pane contract-paint"><div class="composer-wrap" style="border-bottom:16px solid black">
+          <div data-codex-composer-root><div class="pointer-events-none transcriptBackdrop-sample contract-footer contract-viewport"></div></div>
+        </div></div></div></div>
+      <div class="group/orbit-profile"><button data-orbit-profile-trigger aria-expanded="true">Dot</button><div class="isolate">
+        <span aria-hidden="true" class="pointer-events-none absolute bg-surface contract-viewport contract-paint" style="display:block;width:50px"></span>
+      </div></div>
+    </main>
+    <div class="codex-dialog-overlay contract-paint" data-state="open">
+      <div class="codex-dialog bg-surface contract-paint" role="dialog" aria-modal="true" data-state="open">
+        <div role="group"><button aria-pressed="true">Character</button></div>
+      </div>
+    </div>`;
+  const trees=[...doc.querySelectorAll<HTMLElement>('[data-code-codex-owned][data-placement]')];
+  const visibility=trees.map(tree=>tree.hidden);
+  trees.forEach(tree=>{tree.hidden=true;});
+  stage.after(sample);
+  try {
+    evidence('host.dot-tree-visibility',inspectDotTree(doc));
+    evidence('host.dot-background-paint',inspectDotBackgroundPaint(doc));
+    const overlay=sample.lastElementChild!;
+    const open=inspectDotPanelsPaint(doc);
+    overlay.remove();
+    const closed=inspectDotPanelsPaint(doc);
+    evidence('host.dot-panels-paint',open.status === 'passed' && closed.status !== 'manual'
+      ? {status:'issue',detail:'The closed Dot editor was still reported as mounted.'} : open);
+  } finally {
+    sample.remove();
+    trees.forEach((tree,index)=>{tree.hidden=visibility[index]!;});
+  }
+}
+
 function mountExplorerStyles(doc:Document, tree:HTMLElement|undefined):ShadowRoot|undefined {
   if (!tree?.shadowRoot) return;
   const host = doc.createElement('div');
@@ -244,11 +297,12 @@ function mountExplorerStyles(doc:Document, tree:HTMLElement|undefined):ShadowRoo
   return shadow;
 }
 
-function checkMarket(doc:Document, tree:HTMLElement|undefined, shadow:ShadowRoot|undefined):[ProbeResult,ProbeResult] {
-  const incomplete=(status:'manual'|'issue',detail:string):[ProbeResult,ProbeResult]=>[{status,detail},{status,detail}];
+function checkMarket(doc:Document, tree:HTMLElement|undefined, shadow:ShadowRoot|undefined, firstLook: boolean):[ProbeResult,ProbeResult,ProbeResult|undefined] {
+  const incomplete=(status:'manual'|'issue',detail:string):[ProbeResult,ProbeResult,ProbeResult]=>[{status,detail},{status,detail},{status,detail}];
   const market = tree?.shadowRoot?.querySelector<HTMLElement>('.preview-market-popover');
   if (!shadow || !market) return incomplete('manual','The production market template is unavailable in this installation.');
   const copy = doc.importNode(market,true);
+  copy.querySelectorAll('.market-first-look-cloud').forEach(layer=>layer.remove());
   copy.hidden = false;
   shadow.append(copy);
   const list = copy.querySelector<HTMLElement>('.preview-market-list');
@@ -270,7 +324,54 @@ function checkMarket(doc:Document, tree:HTMLElement|undefined, shadow:ShadowRoot
   const detail=results.map(item=>
     `${item.category}: viewport=${item.viewport}px, verticalRange=${item.range}px${item.ok?'':' (blocked)'}`).join('. ');
   return [{status:results.every(item=>item.ok)?'passed':'issue',detail},
-    {status:results.every(item=>item.ok&&item.traversable)?'passed':'issue',detail:detail+'. Verified movement in the isolated list where overflow exists.'}];
+    {status:results.every(item=>item.ok&&item.traversable)?'passed':'issue',detail:detail+'. Verified movement in the isolated list where overflow exists.'},
+    firstLook ? checkMarketFirstLook(list, sections) : undefined];
+}
+
+function checkMarketFirstLook(list:HTMLElement, sections:HTMLElement[]):ProbeResult {
+  const cards = sections.flatMap(section => [...section.querySelectorAll<HTMLElement>('.preview-extension:not([hidden])')]
+    .map(card=>({card,section,id:card.querySelector<HTMLElement>('[data-plugin-icon]')?.dataset.pluginIcon}))
+    .filter((item):item is typeof item & {id:string}=>!!item.id));
+  const target = cards.filter(item=>item.section.dataset.previewMarketSection==='file-preview').at(-1);
+  const other = sections.find(section=>section.dataset.previewMarketSection==='appearance');
+  if (!target || !other) return {status:'manual',detail:'The production market has no identifiable preview card or appearance category.'};
+  const ids = cards.map(item=>item.id);
+  const storage = new Map([[MARKET_SEEN_PLUGINS_KEY,JSON.stringify(ids.filter(id=>id!==target.id))]]);
+  let now = 0;
+  const first = new MarketFirstLook(list, ids, {getItem:key=>storage.get(key)??null,setItem:(key,value)=>{storage.set(key,value);}}, ()=>now);
+  const enter = (section:HTMLElement) => {
+    for (const candidate of sections) candidate.hidden = candidate !== section;
+    const category = section.dataset.previewMarketSection as PreviewMarketCategory;
+    list.dataset.previewMarketCategory = category;
+    list.scrollTop = 0;
+    return first.select(category);
+  };
+  const layer = ()=>target.card.querySelector<HTMLCanvasElement>('.market-first-look-cloud');
+  first.initialize();
+  first.open();
+  try {
+    if (enter(other) || list.scrollTop || layer()) return {status:'issue',detail:'New preview card affected an unrelated market category.'};
+    if (!enter(target.section) || list.scrollTop <= 0 || !layer())
+      return {status:'issue',detail:'Entering the matching category did not reveal and paint its new card.'};
+    const initial = layer()!.toDataURL();
+    now = 1800;
+    enter(other);
+    if (layer()) return {status:'issue',detail:'The cloud layer remained mounted off category.'};
+    enter(target.section);
+    const resumed = layer();
+    const context = resumed?.getContext('2d');
+    if (!resumed || !context || resumed.toDataURL() === initial ||
+        !context.getImageData(0, 0, resumed.width, resumed.height).data.some((value,index)=>index%4===3&&value>0))
+      return {status:'issue',detail:'The cloud did not paint the continuing market-session phase.'};
+    first.close();
+    first.open();
+    const saved: string[] = JSON.parse(storage.get(MARKET_SEEN_PLUGINS_KEY)!);
+    if (enter(target.section) || layer() || !saved.includes(target.id))
+      return {status:'issue',detail:'A card that had already been shown was replayed after market close.'};
+    return {status:'passed',detail:'Isolated production cards verified category-only scrolling, visible cloud pixels, same-session continuation and quiet reopen. The fixture writes only in-memory history.'};
+  } finally {
+    first.close();
+  }
 }
 
 export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLElement|undefined):UpdateCheck[] {
@@ -290,13 +391,17 @@ export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLEle
       evidence(id,observation);
       return observation;
     };
-    const explorer = requested.has('background.market-layout') || requested.has('background.tree-rail-paint') || requested.has('background.surface-transitions')
+    const firstLook = requested.has('background.market-first-look');
+    const explorer = firstLook || requested.has('background.market-layout') || requested.has('background.tree-rail-paint') || requested.has('background.surface-transitions')
       ? mountExplorerStyles(doc,tree) : undefined;
+    let market: ReturnType<typeof checkMarket> | undefined;
+    const marketChecks = () => market ??= checkMarket(doc,tree,explorer,firstLook);
     add('background.market-layout',()=>{
-      const [layout,scroll]=checkMarket(doc,tree,explorer);
+      const [layout,scroll]=marketChecks();
       evidence('host.market-scroll',scroll);
       return layout;
     });
+    add('background.market-first-look',()=>marketChecks()[2]!);
     add('background.tree-rail-paint',()=>{
       const rail = tree?.shadowRoot?.querySelector('.collapsed-tab');
       if (!explorer || !rail) return {status:'manual',detail:'The production collapsed tree control is unavailable.'};
@@ -344,7 +449,17 @@ export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLEle
     add('background.conversation-top-paint',()=>linked('host.conversation-top-paint',inspectConversationTopPaint(doc)));
     add('background.settings-paint',()=>linked('host.settings-paint',inspectSettingsPaint(doc)));
     if (requested.has('background.surface-transitions')) {
+      dotEvidence(doc,stage,evidence);
       const main=stage.querySelector('main')!;
+      const preview=doc.createElement('code-codex-main-preview-vsample');
+      preview.style.display='block';
+      preview.attachShadow({mode:'open'}).innerHTML='<div class="tab-strip"><button data-tab-kind="file">sample.txt</button></div>';
+      main.querySelector('header')!.after(preview);
+      const opened=inspectPreviewTitlebarClearance(doc);
+      preview.remove();
+      const closed=inspectPreviewTitlebarClearance(doc);
+      evidence('host.preview-titlebar-clearance',opened.status==='passed' && closed.status!=='manual'
+        ? {status:'issue',detail:'The closed preview was still reported as mounted.'} : opened);
       const root=doc.documentElement;
       root.style.setProperty('--code-codex-mask-changes','0');
       for (const [i,sample] of inspectNativeSurfaceLayers(doc,main).entries()) evidence(i?'host.turn-change-paint':'host.page-frame-paint',sample);

@@ -1,10 +1,10 @@
-import {inspectCollapsedTreePaint,inspectConversationTopPaint,inspectDotBackgroundPaint,inspectDotPanelsPaint,inspectNativeSurfaceLayers,inspectSettingsPaint,inspectSplitLayout,inspectTreeTopAlignment,inspectWorkspaceBackingPaint,mountedExplorer,runBackgroundChecks,waitForUpdateMount} from './host-update-background';
+import {inspectCollapsedTreePaint,inspectConversationTopPaint,inspectDotBackgroundPaint,inspectDotPanelsPaint,inspectDotTree,inspectNativeSurfaceLayers,inspectSettingsPaint,inspectSplitLayout,inspectTreeTopAlignment,inspectWorkspaceBackingPaint,mountedExplorer,runBackgroundChecks,waitForUpdateMount} from './host-update-background';
 import {AccountUsageStore,quotaRemaining} from './features/accounts/quota';
 import {quotaElement,updateQuota} from './features/accounts/quota-view';
 import {AccountContinuationCycle,apiContinuationSettings,continueAfterQuota,isQuotaExhausted} from './features/accounts/auto-continue';
 // Separate, on-demand read-only entry. Never imported by the switch/send path.
 import {qualifyHostModules,managerRole,dispatcherRole,rpcManagerService,loadHostResetClient} from '../../../resources/account-host-capabilities.js';
-import {codex26715Adapter,activePageElements,MAIN_SURFACE_SELECTOR} from './adapters/codex-26.715';
+import {ACTIVE_LOCAL_THREAD_SELECTOR,codex26715Adapter,activePageElements,MAIN_SURFACE_SELECTOR} from './adapters/codex-26.715';
 import {nativeFiberChain,pickerOf} from './features/accounts/native-model-menu';
 import {capabilities as nativeQuotaCapabilities,composerQuotaSubscriptions} from './features/accounts/native-composer-quota';
 import {inspectComposerBackdrop} from './native-composer-backdrop';
@@ -20,11 +20,439 @@ import {clipFadeOpacity,moveTimelineBoundary,startupTimelineGeometry} from './st
 import {inspectConversationToolbar,inspectNavigationDestination,inspectSecondaryPaint,inspectSecondaryPaintCoverage,inspectToolbarPanelPaint} from './host-navigation-inspection';
 import {inspectPreviewTitlebarClearance} from './host/native-preview-titlebar';
 import {AccountList} from './features/accounts/account-list';
+import {planBadge,updatePlanBadge} from './features/accounts/plan-badge';
+import {normalizeLunarSettings} from './effects/lunar-earthrise/model';
 import {ACCOUNT_UI_CHANGED,type AccountsInfo} from './features/accounts/contracts';
 import {canRetainWorkspaceMount} from './host-update-mount';
+import {ApplicationDialog} from './components/application-dialog';
+import {showCompatibilityProgress,updateCompatibilityProgress} from './components/compatibility-progress';
 import {isNativeDotView} from './host/native-dot-view';
+import {NATIVE_DOT_CUSTOMIZE,NATIVE_DOT_EDITOR} from './native-workspace-background';
 
 const documentOwnerKey=Symbol.for('code-codex:document-connection-owner:v2');
+const livePromptKey=Symbol.for('code-codex:compatibility-live-prompt:v1');
+const visibleNative = (element: HTMLElement): boolean => element.checkVisibility({checkVisibilityCSS:true}) &&
+ !element.closest('[inert],[aria-hidden="true"],[data-app-shell-active-page="false"]');
+const nativeThreadRows = () => activePageElements<HTMLElement>(document,
+ 'aside.app-shell-left-panel [data-app-action-sidebar-thread-id]').filter(visibleNative);
+const activeNativeThread = (): HTMLElement | undefined => {
+ const rows = nativeThreadRows().filter(row => row.matches(ACTIVE_LOCAL_THREAD_SELECTOR + ',[aria-current="page"]'));
+ const keys = new Set(rows.map(row=>row.getAttribute('data-app-action-sidebar-thread-id')));
+ if (keys.size !== 1) return undefined;
+ return rows.find(row=>nativeThreadAction(row));
+};
+function nativeThreadAction(row: HTMLElement): HTMLElement | undefined {
+ const controls = [...row.querySelectorAll<HTMLElement>(
+  '[data-interactive-row-button],[data-interactive-row-link]:not([tabindex="-1"])')].filter(visibleNative);
+ if (controls.length > 0) return controls.length === 1 ? controls[0] : undefined;
+ return row.matches('button,a[href]') ? row : undefined;
+}
+function hasNativeDraft(): boolean {
+ return activePageElements<HTMLElement>(document, '[data-codex-composer-root] :is(textarea,[contenteditable="true"])')
+  .some(node => visibleNative(node) && Boolean(
+   (node instanceof HTMLTextAreaElement ? node.value : node.textContent)?.trim() ||
+   node.querySelector('img') || node.closest('form')?.querySelector('[data-attachment-id]')));
+}
+function nativeNavigationBlocker(): string | undefined {
+ if (hasNativeDraft()) return 'The active composer still has an unsent draft or attachment.';
+ if (!activeNativeThread()) return 'The original conversation does not have a unique compatible return target.';
+}
+const liveQueueKey=Symbol.for('code-codex:compatibility-live-queue:v1');
+
+function hasVisibleActiveTurn():boolean {
+ return [...document.querySelectorAll('[data-codex-composer-root] button')]
+  .some(button=>button.checkVisibility()&&button.matches('[data-testid="stop-button"],[aria-label="Stop"],[aria-label="停止"]'));
+}
+
+function waitForLiveWindow(signal:AbortSignal, ownsDocument:()=>boolean, needsNavigation:boolean):Promise<boolean>{
+ const ready=()=>!document.hidden&&document.hasFocus()&&!hasVisibleActiveTurn()&&
+  (!needsNavigation||!nativeNavigationBlocker());
+ if(!ownsDocument()||signal.aborted)return Promise.resolve(false);
+ if(ready())return Promise.resolve(true);
+ updateCompatibilityProgress('compatibility.progressQueued');
+ return new Promise(resolve=>{
+  const listener=new AbortController();
+  const observer=new MutationObserver(recheck);
+  function finish(value:boolean){
+   observer.disconnect();
+   listener.abort();
+   resolve(value);
+  }
+  function recheck(){
+   if(!ownsDocument()||signal.aborted)finish(false);
+   else if(ready())finish(true);
+  }
+  const options={signal:listener.signal};
+  window.addEventListener('focus',recheck,options);
+  document.addEventListener('visibilitychange',recheck,options);
+  signal.addEventListener('abort',recheck,options);
+  if (needsNavigation) document.addEventListener('input',recheck,options);
+  observer.observe(document.body,{subtree:true,childList:true,attributes:true,
+   attributeFilter:['aria-label','hidden','data-testid','aria-current','aria-hidden','inert','data-app-action-sidebar-thread-active','data-app-shell-active-page']});
+ });
+}
+
+export function offerLiveDotCheck(report:string, needsNavigation=false):void {
+ const owner=Reflect.get(window,documentOwnerKey);
+ const slot=Reflect.get(window,Symbol.for('code-codex:application-menu-capability:v1'));
+ if(!owner||owner.pending||typeof slot?.request!=='function'
+   ||Reflect.get(window,livePromptKey)===report||document.querySelector('dialog:modal'))return;
+ Reflect.get(window,liveQueueKey)?.abort();
+ Reflect.set(window,livePromptKey,report);
+ const dialog=new ApplicationDialog();
+ const lifetime=new AbortController();
+ window.addEventListener('pagehide',()=>dialog.dispose(),{once:true,signal:lifetime.signal});
+ const show=()=>{
+  if(Reflect.get(window,documentOwnerKey)!==owner||owner.pending||document.querySelector('dialog:modal')){lifetime.abort();return;}
+  const decision=dialog.confirm('compatibility.liveTitle','compatibility.liveDotDescription');
+  const origin=document.querySelector('dialog[data-code-codex-application-dialog]:modal')?.getBoundingClientRect();
+  void decision.then(async confirmed=>{
+   const ownsDocument=()=>Reflect.get(window,documentOwnerKey)===owner&&!owner.pending&&Reflect.get(window,livePromptKey)===report;
+   if(!confirmed||!ownsDocument())return;
+   Reflect.set(window,liveQueueKey,lifetime);
+   const finish=showCompatibilityProgress(origin);
+   try{
+    if(!await waitForLiveWindow(lifetime.signal,ownsDocument,needsNavigation)){finish('pending');return;}
+    updateCompatibilityProgress('compatibility.progressWaiting');
+    const result=await slot.request('explorer.host.updates.observe',{scope:'live-dot',report},65_000);
+    finish(result?.liveOutcome==='passed'?'complete':result?.liveOutcome==='issue'?'error':'pending');
+   }catch(error){
+    finish('error');
+    console.warn('Code-Codex live compatibility check failed.',error);
+   }
+  }).finally(()=>{
+   if(Reflect.get(window,liveQueueKey)===lifetime)Reflect.deleteProperty(window,liveQueueKey);
+   lifetime.abort();
+  });
+ };
+ if(document.hidden)document.addEventListener('visibilitychange',()=>{if(!document.hidden)show();},{once:true,signal:lifetime.signal});
+ else show();
+}
+
+function afterNativeMount(test:()=>boolean,root:Node=document.body):Promise<boolean>{
+ if(test())return Promise.resolve(true);
+ return new Promise(resolve=>{
+  const observer=new MutationObserver(()=>{if(test())finish(true);});
+  const timeout=setTimeout(()=>finish(false),1800);
+  function finish(ok:boolean){observer.disconnect();clearTimeout(timeout);resolve(ok);}
+  observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-current','aria-hidden','aria-busy','data-app-shell-active-page','data-app-action-sidebar-thread-active','data-state','aria-expanded','aria-controls','disabled','aria-disabled','data-disabled','hidden']});
+ });
+}
+
+async function restoreNativeThread(thread: string, pageClosed: () => boolean, allowBack = true): Promise<boolean> {
+ const isRestored = () => pageClosed() && activeNativeThread()?.getAttribute('data-app-action-sidebar-thread-id') === thread;
+ if (isRestored()) return true;
+ const rows = nativeThreadRows().filter(row => row.getAttribute('data-app-action-sidebar-thread-id') === thread);
+ const action = rows.map(nativeThreadAction).find(control=>control!==undefined);
+ if (action) action.click();
+ else if (allowBack) {
+  const back = activePageElements<HTMLElement>(document,'button[aria-label="Back"],button[aria-label="返回"]').filter(visibleNative);
+  if (pageClosed() || back.length !== 1) return false;
+  back[0]!.click();
+ } else return false;
+ return afterNativeMount(isRestored);
+}
+
+function dismissNativePopup(): void {
+ document.activeElement?.dispatchEvent(new KeyboardEvent('keydown',{
+  key:'Escape',bubbles:true,cancelable:true
+ }));
+}
+
+async function inspectLiveDotPanel(): Promise<Pick<Check,'status'|'detail'>> {
+ const panel = () => activePageElements<HTMLElement>(document,
+  `:is(${NATIVE_DOT_EDITOR},${NATIVE_DOT_CUSTOMIZE})`).find(visibleNative);
+ if (panel()) return inspectDotPanelsPaint(document);
+ const controls = activePageElements<HTMLButtonElement>(document,
+  'main button[data-orbit-profile-trigger]').filter(button=>!button.disabled&&visibleNative(button));
+ if (controls.length !== 1) return {status:'manual',detail:'A unique native Dot profile control was not available.'};
+ const control = controls[0]!;
+ control.click();
+ const opened=await afterNativeMount(()=>Boolean(panel()));
+ const paint=opened?inspectDotPanelsPaint(document):{status:'manual' as const,detail:'The native Dot profile panel did not mount.'};
+ if (panel()?.matches(NATIVE_DOT_EDITOR)) dismissNativePopup();
+ else if (control.getAttribute('aria-expanded')==='true') control.click();
+ if (!await afterNativeMount(()=>!panel()&&control.getAttribute('aria-expanded')!=='true'))
+  return {status:'issue',detail:'The test could not close the native Dot profile panel.'};
+ return paint;
+}
+
+export async function runLiveDotCheck(ids: readonly string[] = ['host.dot-tree-visibility']) {
+ const owner = Reflect.get(window,documentOwnerKey);
+ const checks: Check[] = [];
+ const add = (id: string, result: Pick<Check,'status'|'detail'>) =>
+  checks.push({id,...result,scope:'actual-host-confirmed-action'});
+ const id = 'host.dot-tree-visibility';
+ const dot = activePageElements<HTMLElement>(document,
+  'aside.app-shell-left-panel button[data-sidebar-cycle-item][data-sidebar-destination^="builtin:orbit:"]').filter(visibleNative);
+ const original = activeNativeThread();
+ const thread = original?.getAttribute('data-app-action-sidebar-thread-id');
+ const mounted = () => isNativeDotView() && activePageElements<HTMLElement>(document,'.messaging-root.messaging-embedded').some(visibleNative);
+ const result = () => ({document:documentObservation(),checks});
+ if (!owner || owner.pending || !document.hasFocus() || document.querySelector('dialog:modal')) return result();
+ const alreadyOnDot = mounted();
+ if (!alreadyOnDot) {
+  const blocked = nativeNavigationBlocker() ??
+   (dot.length!==1 ? 'No unique native Dot destination was visible.' : undefined);
+  if (blocked) {
+   add(id,{status:'manual',detail:blocked});
+   for (const paint of ['host.dot-background-paint','host.dot-panels-paint'])
+    if (ids.includes(paint)) add(paint,{status:'manual',detail:blocked});
+   return result();
+  }
+ }
+ if (!alreadyOnDot) dot[0]!.click();
+ const opened = await afterNativeMount(mounted);
+ let tree = {status:'manual',detail:'The official Dot conversation did not mount.'} as Pick<Check,'status'|'detail'>;
+ if (opened) {
+  // The file tree follows the native route after its initial paint.
+  await afterNativeMount(() => inspectDotTree(document).status === 'passed');
+  tree = inspectDotTree(document);
+  if (ids.includes('host.dot-background-paint')) add('host.dot-background-paint', inspectDotBackgroundPaint(document));
+  if (ids.includes('host.dot-panels-paint')) add('host.dot-panels-paint', await inspectLiveDotPanel());
+ }
+ if (!alreadyOnDot && (opened || isNativeDotView()) &&
+     (Reflect.get(window,documentOwnerKey) !== owner || owner.pending || !await restoreNativeThread(thread!, () => !isNativeDotView()))) {
+  tree = {status:'issue',detail:'The original conversation could not be confirmed after the official Dot action.'};
+ } else if (tree.status === 'passed') {
+  tree.detail += alreadyOnDot ? ' The original Dot page remained open.' : ' The original conversation was restored.';
+ }
+ if (ids.includes(id) || tree.status === 'issue') checks.unshift({id,...tree,scope:'actual-host-confirmed-action'});
+ return result();
+}
+
+async function runLiveSettingsPage(inspectPaint: () => void): Promise<Pick<Check,'status'|'detail'>> {
+ const original = activeNativeThread();
+ const thread = original?.getAttribute('data-app-action-sidebar-thread-id');
+ const settingsLabel = /^(settings|设置)$/i;
+ const settingsNavigation = () => activePageElements<HTMLElement>(document,'nav[aria-label]')
+  .filter(nav=>visibleNative(nav)&&settingsLabel.test(nav.getAttribute('aria-label')??''));
+ const settingsPanels = () => activePageElements<HTMLElement>(document,'[data-settings-panel]').filter(visibleNative);
+ const settingsPage = () => settingsPanels().length > 0 || settingsNavigation().length > 0;
+ const settingsReady = () => settingsPage() &&
+  !settingsNavigation().some(nav=>nav.getAttribute('aria-busy')==='true');
+ if (settingsPage()) {
+  inspectPaint();
+  return {status:'passed',detail:'The original official Settings page was mounted and remained open.'};
+ }
+ const blocked = nativeNavigationBlocker();
+ if (blocked || !thread)
+  return {status:'manual',detail:blocked??'The official conversation identity was not available.'};
+ const menuLabel = /^(open settings|open profile menu|打开设置|打开个人资料菜单|打开个人信息菜单)$/i;
+ const triggers = activePageElements<HTMLButtonElement>(document,'button[aria-label]').filter(node =>
+  visibleNative(node) && menuLabel.test(node.getAttribute('aria-label') ?? ''));
+ if (triggers.length !== 1) return {status:'manual',detail:'No unique official profile or Settings control was visible.'};
+ const owner = Reflect.get(window,documentOwnerKey);
+ const trigger = triggers[0]!;
+ const opensMenu = trigger.getAttribute('aria-haspopup') === 'menu';
+ if (opensMenu) {
+  if (trigger.getAttribute('aria-expanded') !== 'true') {
+   // The native profile popover has both standard pointer-down and hover-enabled click variants.
+   trigger.dispatchEvent(new PointerEvent('pointerdown',{pointerType:'mouse',button:0,bubbles:true,cancelable:true}));
+   trigger.dispatchEvent(new MouseEvent('click',{button:0,detail:1,bubbles:true,cancelable:true}));
+  }
+  const menu = () => {
+   const popup = document.getElementById(trigger.getAttribute('aria-controls') ?? '');
+   const scopes = popup ? [popup] : activePageElements<HTMLElement>(document,'[role="menu"][aria-labelledby]')
+    .filter(node=>node.getAttribute('aria-labelledby')===trigger.id);
+   return scopes.flatMap(scope=>[...scope.querySelectorAll<HTMLElement>('[role="menuitem"]')]).filter(node =>
+    visibleNative(node) && !node.matches('[data-disabled],[aria-disabled="true"]') &&
+    (settingsLabel.test(node.getAttribute('aria-label')?.trim() ?? '') ||
+     [...node.querySelectorAll('span:not([aria-hidden="true"])')].some(label=>settingsLabel.test(label.textContent?.trim()??'')) ||
+     settingsLabel.test(node.textContent?.trim() ?? '')));
+  };
+  if (!await afterNativeMount(() => menu().length === 1)) {
+   if (trigger.getAttribute('aria-expanded') === 'true')
+    dismissNativePopup();
+   return {status:'manual',detail:'The official profile menu did not expose a unique Settings command.'};
+  }
+  menu()[0]!.click();
+ } else {
+  trigger.click();
+ }
+ const opened = await afterNativeMount(settingsReady);
+ if (opened) inspectPaint();
+ if (Reflect.get(window,documentOwnerKey) !== owner)
+  return {status:'issue',detail:'The window changed ownership before the official Settings action could restore it.'};
+ const restored = () => !settingsPage() && activeNativeThread()?.getAttribute('data-app-action-sidebar-thread-id') === thread;
+ if (!restored() && settingsPage()) {
+  const enabled = (control: HTMLElement) => visibleNative(control) && !control.matches(':disabled,[aria-disabled="true"],[data-disabled]');
+  const label = (control: HTMLElement) => (control.getAttribute('aria-label') || control.textContent || '').trim();
+  const findOfficialBack = () => {
+   const settingsBack = activePageElements<HTMLElement>(document,'button,[role="link"],a[href]').filter(control=>
+    enabled(control) && /^(back to app|返回应用|返回应用程序)$/i.test(label(control)));
+   if (settingsBack.length === 1) return settingsBack[0];
+   const shellBack = activePageElements<HTMLButtonElement>(document,
+    ':is([data-app-shell-titlebar],[data-app-shell-application-menu-bar]) button[aria-label]').filter(control=>
+    enabled(control) && !control.closest('main,[data-settings-panel],nav[aria-label]') && /^(back|返回|后退)$/i.test(label(control)));
+   return shellBack.length === 1 ? shellBack[0] : undefined;
+  };
+  // The settings content can mount before its active shell has replaced the retained toolbar.
+  const canRestore = () => Reflect.get(window,documentOwnerKey) === owner &&
+   !owner.pending && document.hasFocus() && !document.querySelector('dialog:modal') && !hasNativeDraft();
+  const hasOriginalRow = () => nativeThreadRows().some(row=>
+   row.getAttribute('data-app-action-sidebar-thread-id')===thread && !!nativeThreadAction(row));
+  await afterNativeMount(() => !canRestore() || !settingsPage() || !!findOfficialBack() || hasOriginalRow());
+  const officialBack = canRestore() && settingsPage() ? findOfficialBack() : undefined;
+  officialBack?.click();
+  if (officialBack) await afterNativeMount(() => !canRestore() || !settingsPage());
+  if (canRestore() && settingsPage() && !hasOriginalRow()) {
+   const home = activePageElements<HTMLButtonElement>(document,
+    '[data-app-navigation-rail] button[data-sidebar-destination="builtin:home"]').filter(enabled);
+   if (home.length === 1) {
+    home[0]!.click();
+    await afterNativeMount(() => !canRestore() || restored() || (!settingsPage() && hasOriginalRow()));
+   }
+  }
+  const returned = restored();
+  if (!returned && (!canRestore() || !await restoreNativeThread(thread,() => !settingsPage(),false))) {
+   const detail = officialBack ? 'Official Settings opened, but its Back action did not restore the original conversation.'
+    : 'Official Settings opened, but the native navigation could not restore the original conversation.';
+   return {status:'issue',detail};
+  }
+ }
+ if (!await afterNativeMount(restored))
+  return {status:'issue',detail:'The original conversation could not be confirmed after the official Settings action.'};
+ return opened ? {status:'passed',detail:'The official Settings page mounted and the original conversation was restored.'}
+  : {status:'manual',detail:'The official Settings action did not mount its navigation.'};
+}
+
+export async function runLiveWindowChecks(ids:readonly string[]){
+ const owner=Reflect.get(window,documentOwnerKey);
+ const allowed=()=>owner&&!owner.pending&&Reflect.get(window,documentOwnerKey)===owner&&document.hasFocus()
+  &&!document.querySelector('dialog:modal')&&!hasVisibleActiveTurn();
+ const checks:Check[]=[];
+ const record = (id: string, result: Pick<Check,'status'|'detail'>) => {
+  if (ids.includes(id)) checks.push({id,...result,scope:'actual-host-confirmed-action'});
+ };
+ const runStep = async (stepIds:readonly string[], detail:string, run:()=>void|Promise<void>) => {
+  try { await run(); }
+  catch {
+   for (const id of stepIds)
+    if (!checks.some(check=>check.id===id)) record(id,{status:'issue',detail});
+  }
+ };
+ if(ids.includes('host.preview-titlebar-clearance')&&allowed()){
+  await runStep(['host.preview-titlebar-clearance'],'The confirmed file preview operation did not finish.',async()=>{
+   updateCompatibilityProgress('compatibility.progressPreview');
+   const id='host.preview-titlebar-clearance';
+   const add=(status:Check['status'],detail:string)=>checks.push({id,status,detail,scope:'actual-host-confirmed-action'});
+   const tree=mountedExplorer() as (HTMLElement & {openCompatibilityPreview?(index:number,path:string):void})|undefined;
+   const rows=[...tree?.shadowRoot?.querySelectorAll<HTMLElement>('.tree-row[data-node-kind="file"]')??[]]
+    .filter(row=>row.checkVisibility()&&/[.](txt|json|toml)$/i.test(row.dataset.path??''));
+   const selected=rows.find(row=>row.getAttribute('aria-selected')==='true');
+   const candidate=selected??(tree?.openCompatibilityPreview?rows[0]:undefined);
+   const preview=()=>[...document.querySelectorAll('main > *')].find(node=>node.localName.startsWith('code-codex-main-preview-v'))?.shadowRoot;
+   const tab=(root:ShadowRoot|null|undefined,path:string)=>[...root?.querySelectorAll<HTMLElement>('[data-tab-kind="file"]')??[]]
+    .find(node=>node.dataset.path===path);
+   const path=candidate?.dataset.path;
+   if(!candidate||!path||tree?.dataset.placement!=='inline'||preview()){
+    add('manual','A mounted text file in the inline tree and an empty preview workspace are required.');
+   }else{
+    const active=tree?.shadowRoot?.activeElement;
+    if(tree.openCompatibilityPreview)tree.openCompatibilityPreview(Number(candidate.dataset.index),path);
+    else candidate.click();
+    const mounted=await afterNativeMount(()=>!!preview());
+    const root=preview();
+    if(mounted&&root&&tab(root,path)){
+     const ready=await afterNativeMount(()=>!!root.querySelector('.preview-content')&&!root.querySelector('[aria-busy="true"]'),root);
+     const result=!ready?{status:'manual' as const,detail:'The file preview did not report a rendered panel.'}
+      :root.querySelector('.view-state.error,.view-state.unsupported')
+       ?{status:'issue' as const,detail:'The selected file opened a preview error or unsupported-file state.'}
+       :inspectPreviewTitlebarClearance(document);
+     const close=[...root.querySelectorAll<HTMLButtonElement>('button[data-close-path]')].find(node=>node.dataset.closePath===path);
+     if(close&&Reflect.get(window,documentOwnerKey)===owner){
+      close.click();
+      const restored=await afterNativeMount(()=>!tab(preview(),path));
+      if(active instanceof HTMLElement&&active.isConnected)active.focus({preventScroll:true});
+      add(restored?result.status:'issue',restored?result.detail+' The test tab closed.':'The test file preview did not close.');
+     }else add('manual','The original preview ownership could not be confirmed.');
+    }else add('manual','The selected file did not mount a preview.');
+   }
+  });
+ }
+ const dotIds = ['host.dot-tree-visibility','host.dot-background-paint','host.dot-panels-paint'];
+ const paintIds = ['host.workspace-backing-paint','host.conversation-top-paint','host.toolbar-share-paint'];
+ const needsBackground = ['host.live-background-switch','host.dot-background-paint','host.dot-panels-paint','host.settings-paint',...paintIds]
+  .some(id=>ids.includes(id));
+ const explorer = mountedExplorer() as (HTMLElement & {
+  checkCompatibilityAppearance?(kind:'settings'|'background', inspect?:()=>void|Promise<void>):Promise<Pick<Check,'status'|'detail'>>
+ })|undefined;
+ let settings: Pick<Check,'status'|'detail'> | undefined;
+ let viewsRan = false;
+ const inspectViews = async () => {
+  viewsRan = true;
+  if (dotIds.some(id=>ids.includes(id)) && allowed()) {
+   updateCompatibilityProgress('compatibility.progressDot');
+   await runStep(dotIds,'The confirmed Dot operation did not finish.',async()=>{
+    checks.push(...(await runLiveDotCheck(ids)).checks);
+   });
+  }
+  if ((ids.includes('host.live-appearance-setting') || ids.includes('host.settings-paint')) && allowed()) {
+   updateCompatibilityProgress('compatibility.progressSettings');
+   await runStep(['host.live-appearance-setting','host.settings-paint'],'The confirmed Settings operation did not finish.',async()=>{
+    settings = await runLiveSettingsPage(()=>{
+     try { record('host.settings-paint',inspectSettingsPaint(document)); }
+     catch { record('host.settings-paint',{status:'issue',detail:'The mounted Settings paint could not be inspected.'}); }
+    });
+   });
+  }
+ };
+ if (needsBackground && allowed()) {
+  updateCompatibilityProgress('compatibility.progressBackground');
+  let background: Pick<Check,'status'|'detail'> = {status:'manual',detail:'The reversible background check is unavailable.'};
+  try {
+   if (explorer?.checkCompatibilityAppearance) {
+    background = await explorer.checkCompatibilityAppearance('background',async()=>{
+     const mains=activePageElements(document,MAIN_SURFACE_SELECTOR);
+     record('host.workspace-backing-paint',inspectWorkspaceBackingPaint(document,mains.length===1?mains[0]:undefined,mountedExplorer()));
+     record('host.conversation-top-paint',inspectConversationTopPaint(document));
+     record('host.toolbar-share-paint',inspectConversationToolbar(document)('share',true));
+     await inspectViews();
+    });
+   }
+  } catch {
+   background = {status:'issue',detail:'The confirmed background operation did not finish.'};
+  }
+  record('host.live-background-switch',background);
+ }
+ if (!viewsRan) await inspectViews();
+ if (settings && ids.includes('host.live-appearance-setting')) {
+  const restoredExplorer=mountedExplorer() as typeof explorer;
+  if (settings.status==='passed' && allowed() && restoredExplorer?.checkCompatibilityAppearance) {
+   try {
+    const appearance=await restoredExplorer.checkCompatibilityAppearance('settings');
+    settings={status:appearance.status,detail:`${settings.detail} ${appearance.detail}`};
+   } catch {
+    settings={status:'issue',detail:'The confirmed appearance preference check did not finish.'};
+   }
+  } else if (settings.status==='passed') {
+   settings={status:'manual',detail:settings.detail+' The official theme change and restoration were not exercised.'};
+  }
+  record('host.live-appearance-setting',settings);
+ }
+ if (['host.market-scroll','host.background-hover-preview'].some(id=>ids.includes(id)) && allowed()) {
+  await runStep(['host.market-scroll','host.background-hover-preview'],'The confirmed market operation did not finish.',()=>{
+   const tree=mountedExplorer() as (HTMLElement & {openPreviewMarket?(allowFirstLook:boolean):void})|undefined;
+   const market=tree?.shadowRoot?.querySelector<HTMLElement>('.preview-market-popover');
+   const close=market?.querySelector<HTMLButtonElement>('.preview-market-close');
+   if (market && close && tree?.openPreviewMarket) {
+    const wasClosed=market.hidden;
+    const focus=tree.shadowRoot?.activeElement ?? document.activeElement;
+    if (wasClosed) tree.openPreviewMarket(false);
+    const scroll=inspectMarketScroll(document);
+    const hover=inspectBackgroundHoverPreview(document);
+    if (wasClosed) close.click();
+    if (wasClosed && focus instanceof HTMLElement && focus.isConnected) focus.focus({preventScroll:true});
+    record('host.market-scroll',wasClosed&&!market.hidden?{status:'issue',detail:'The compatibility check did not close the market.'}:scroll);
+    record('host.background-hover-preview',hover);
+   } else for (const id of ['host.market-scroll','host.background-hover-preview'])
+    record(id,{status:'manual',detail:'The plugin market control was not mounted in the current view.'});
+  });
+ }
+ updateCompatibilityProgress('compatibility.progressSaving');
+ return {document:documentObservation(),checks};
+}
 function watchAccountHandoff():{settled:Promise<void>;dispose:()=>void}|undefined {
  const globals=window as unknown as Record<symbol,{retainedAccounts?:unknown}|undefined>;
  const original=globals[documentOwnerKey];
@@ -237,6 +665,19 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
   try{await run();add(id,'passed',detail,controlled);}
   catch{add(id,'issue',detail+' The controlled scenario failed.',controlled);}
  }
+ await regression('regression.lunar-brightness-settings','The production lunar settings preserve explicit neutral and dim brightness values and restore the desktop default of 80 percent.',()=>{
+  assert(normalizeLunarSettings({sceneBrightness:1}).sceneBrightness===1);
+  assert(normalizeLunarSettings({sceneBrightness:0.55}).sceneBrightness===0.55);
+  assert(normalizeLunarSettings({}).sceneBrightness===0.8);
+ });
+ await regression('regression.account-plan-badge','The shared production badge preserves official plan names and removes an unrecognized plan from the same element.',()=>{
+  const badge=planBadge('plus');
+  assert(badge.textContent==='Plus'&&!badge.hidden);
+  updatePlanBadge(badge,'unknown');
+  assert(badge.textContent===''&&badge.hidden);
+  updatePlanBadge(badge,'PLUS');
+  assert(badge.textContent==='Plus'&&!badge.hidden);
+ });
  await regression('regression.tree-route-mount','The existing inline file tree keeps its slot during a conversation transition. Narrow and forced drawer modes, missing or ambiguous native rails, and retired mounts bypass retention.',()=>{
   const row=document.createElement('div');
   row.dataset.appShellWorkspaceRow='true';
@@ -423,14 +864,8 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  const mains=activePageElements(document,MAIN_SURFACE_SELECTOR);
  add('host.layout',mains.length===0?'manual':codex26715Adapter.qualifiesRenderer(document)?'passed':'issue',mains.length===0?'No native workspace is mounted; check an existing conversation and New Chat.':'Production workspace qualification checked active-page ownership, native rail and main surface.');
  const explorer = mountedExplorer();
- if (isNativeDotView()) {
-  const visibleTree = [...document.querySelectorAll('[data-code-codex-owned][data-placement]')]
-    .some(tree => tree.checkVisibility({checkVisibilityCSS:true}));
-  add('host.dot-tree-visibility',visibleTree?'issue':'passed',
-    visibleTree?'The file tree is visible in the native Dot conversation.':'The active native Dot conversation has no visible file tree.');
- } else {
-  add('host.dot-tree-visibility','manual','Open the native Dot conversation to check file-tree visibility.');
- }
+ const dotTree = inspectDotTree(document);
+ add('host.dot-tree-visibility',dotTree.status,dotTree.detail);
  const dotPaint = inspectDotBackgroundPaint(document);
  add('host.dot-background-paint',dotPaint.status,dotPaint.detail);
  const dotPanels = inspectDotPanelsPaint(document);
@@ -440,6 +875,7 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  add('host.plugin-codex-startup-transition',...marketCards('codex-startup-transition'));
  add('host.plugin-surface-opacity',...marketCards('surface-opacity'));
  add('host.plugin-transparent-background',...marketCards('transparent-background'));
+ add('host.plugin-white-cat-companion',...marketCards('white-cat-companion'));
  add('host.plugin-markdown-preview',...marketCards('markdown-preview'));
  add('host.plugin-csv-preview',...marketCards('csv-preview'));
  add('host.plugin-diagram-preview',...marketCards('diagram-preview'));
@@ -510,6 +946,7 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  add('menu.file-tree',...menuItem('file-tree'));
  add('menu.plugin-market',...menuItem('plugin-market'));
  add('menu.quick-tour',...menuItem('quick-tour'));
+ add('menu.release-notes',...menuItem('release-notes'));
  add('menu.problem-feedback',...menuItem('problem-feedback'));
  add('menu.runtime-information',...menuItem('runtime-information'));
  add('menu.installation-folder',...menuItem('installation-folder'));
@@ -582,6 +1019,8 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
   add('host.appearance-action',unloaded?'manual':'issue',unloaded?'An official Appearance module has not been observed in this document.':'The production background adapter could not read the official Appearance preference on the mounted workspace.');
  }
  inspect('host.settings-paint',()=>inspectSettingsPaint(document));
+ add('host.live-appearance-setting','manual','Confirm the live window check to exercise and restore the official Appearance setting.');
+ add('host.live-background-switch','manual','Confirm the live window check to exercise and restore the installed background.');
  inspect('host.composer-backdrop',()=>inspectComposerBackdrop(document));
  inspect('host.side-panel-paint',()=>inspectSidePanelOpacity(document));
  inspect('host.tree-rail-paint',()=>inspectCollapsedTreePaint(document));

@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 pub(super) const BUNDLE: &str = include_str!("../../../../packages/explorer-ui/dist/host-background-acceptance.js");
 const PAGE: &str = "<!doctype html><meta charset=utf-8><title>Code-Codex compatibility</title><script src=run.js defer></script>";
+const STARTUP_PACKAGE: &str = "codex-startup-transition";
 
 #[cfg(windows)]
 fn browser() -> io::Result<PathBuf> {
@@ -34,6 +35,8 @@ fn browser() -> io::Result<PathBuf> {
 struct Session {
     prefix: String,
     packages: Vec<Value>,
+    previews: Vec<Value>,
+    startup_version: Option<String>,
     result: mpsc::Sender<Value>,
 }
 
@@ -52,10 +55,12 @@ impl Session {
         match (request.method(), route) {
             (&Method::GET, Some("")) => response(StatusCode::OK, "text/html; charset=utf-8", PAGE),
             (&Method::GET, Some("run.js")) => response(StatusCode::OK, "application/javascript", BUNDLE),
-            (&Method::GET, Some("catalog")) => response(StatusCode::OK, "application/json", json!(self.packages).to_string()),
+            (&Method::GET, Some("catalog")) => response(StatusCode::OK, "application/json",
+                json!({"backgrounds":self.packages,"startupVersion":self.startup_version}).to_string()),
             (&Method::GET, Some(path)) if path.starts_with("packages/") => {
                 let id = &path["packages/".len()..];
-                if self.packages.iter().any(|package| package["id"] == id) {
+                if (id == STARTUP_PACKAGE && self.startup_version.is_some())
+                    || self.packages.iter().chain(&self.previews).any(|package| package["id"] == id) {
                     let id = id.to_owned();
                     return match tokio::task::spawn_blocking(move || crate::plugin_store::sources(&id)).await {
                         Ok(Ok(scripts)) => response(StatusCode::OK, "application/javascript", scripts.join("\n")),
@@ -73,7 +78,7 @@ impl Session {
                     Ok(body) => serde_json::from_slice(&body.to_bytes()),
                     Err(_) => return response(StatusCode::PAYLOAD_TOO_LARGE, "text/plain", ""),
                 };
-                if let Ok(result) = data {
+                    if let Ok(result) = data {
                     let _ = self.result.try_send(result);
                     response(StatusCode::NO_CONTENT, "text/plain", "")
                 } else {
@@ -87,15 +92,19 @@ impl Session {
 
 pub(super) async fn run(cancel: &CancellationToken) -> io::Result<Value> {
     let browser = browser()?;
-    let packages: Vec<Value> = crate::plugin_store::catalog().map_err(|error| io::Error::other(error.message))?
-        .into_iter().filter(|p| p.capabilities.iter().any(|capability| capability == "background"))
-        .map(|p| json!({"id":p.id,"version":p.version})).collect();
+    wait_for_idle_launch(cancel).await?;
+    let catalog = crate::plugin_store::catalog().map_err(|error| io::Error::other(error.message))?;
+    let identity = |p: &crate::plugin_store::Package| json!({"id":p.id,"version":p.version});
+    let packages = catalog.iter().filter(|p| p.capabilities.iter().any(|capability| capability == "background"))
+        .map(identity).collect();
+    let previews = catalog.iter().filter(|p| p.category == "file-preview").map(identity).collect();
+    let startup_version = catalog.iter().find(|p| p.id == STARTUP_PACKAGE).map(|p| p.version.clone());
     let profile = tempfile::Builder::new().prefix("code-codex-compat-").tempdir()?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let prefix = format!("/{}/", hex_token());
     let url = format!("http://{}{}", listener.local_addr()?, prefix);
     let (send, mut results) = mpsc::channel(1);
-    let session = Arc::new(Session { prefix, packages, result: send });
+    let session = Arc::new(Session { prefix, packages, previews, startup_version, result: send });
     let mut command = tokio::process::Command::new(browser);
     command.args([
         "--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
@@ -141,15 +150,46 @@ pub(super) async fn run(cancel: &CancellationToken) -> io::Result<Value> {
     if let Some(error) = packet["error"].as_str() {
         return Err(io::Error::other(error.to_owned()));
     }
-    let entries = packet["results"].as_array().filter(|items| items.len() == session.packages.len())
-        .ok_or_else(|| io::Error::other("The isolated renderer did not return every package result."))?;
-    if entries.iter().zip(&session.packages).any(|(result, package)| result["id"] != package["id"]
-        || result["version"] != package["version"] || !matches!(result["status"].as_str(), Some("passed"|"manual"|"issue"))) {
-        return Err(io::Error::other("The isolated renderer returned inconsistent package results."));
+    if !matches!(packet["startup"]["status"].as_str(), Some("passed"|"manual"|"issue")) || !packet["startup"]["detail"].is_string() {
+        return Err(io::Error::other("The isolated renderer did not return a startup animation result."));
     }
-    Ok(Value::Array(entries.clone()))
+    for (key, expected) in [("results", &session.packages), ("previews", &session.previews)] {
+        let entries = packet[key].as_array().filter(|items| items.len() == expected.len())
+            .ok_or_else(|| io::Error::other("The isolated renderer did not return every package result."))?;
+        if entries.iter().zip(expected).any(|(result, package)| result["id"] != package["id"]
+            || result["version"] != package["version"] || !matches!(result["status"].as_str(), Some("passed"|"manual"|"issue"))) {
+            return Err(io::Error::other("The isolated renderer returned inconsistent package results."));
+        }
+    }
+    Ok(packet)
 }
 
 fn hex_token() -> String {
     format!("{:032x}", rand::random::<u128>())
 }
+
+#[cfg(windows)]
+async fn wait_for_idle_launch(cancel: &CancellationToken) -> io::Result<()> {
+    use windows_sys::Win32::{
+        System::SystemInformation::GetTickCount,
+        UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
+    };
+    // Starting Chromium caused foreground spikes before the first sample was served.
+    // Read only the session-wide input timestamp, and wake when it can be idle.
+    const QUIET_MS: u32 = 1500;
+    loop {
+        let mut input = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        if unsafe { GetLastInputInfo(&mut input) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let elapsed = unsafe { GetTickCount() }.wrapping_sub(input.dwTime);
+        if elapsed >= QUIET_MS { return Ok(()); }
+        tokio::select! {
+            _ = cancel.cancelled() => return Err(io::Error::new(io::ErrorKind::Interrupted, "Background rendering was cancelled.")),
+            _ = tokio::time::sleep(Duration::from_millis(u64::from(QUIET_MS - elapsed))) => {}
+        }
+    }
+}
+
+#[cfg(not(windows))]
+async fn wait_for_idle_launch(_: &CancellationToken) -> io::Result<()> { Ok(()) }

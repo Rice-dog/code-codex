@@ -37,6 +37,8 @@ pub(crate) fn presentation_for_process(port:u16,process:Option<&process_guard::A
                     let code=receipt["hold"].as_u64().unwrap_or(0).min(2) as u8;
                     let reason=match receipt["reason"].as_str(){
                         Some("composited-animation-frame")=>"composited-animation-frame",
+                        Some("full-window-animation-frame")=>"full-window-animation-frame",
+                        Some("renderer-media-ready")=>"renderer-media-ready",
                         Some("deadline")=>"deadline",
                         Some("compositor-unavailable")=>"compositor-unavailable",
                         _=>"worker-ended",
@@ -51,8 +53,12 @@ pub(crate) fn presentation_for_process(port:u16,process:Option<&process_guard::A
 
 fn classify_presentation(observed: Option<(u16, u8, &'static str)>) -> (&'static str, &'static str) {
     match observed {
+        Some((_, 1, "full-window-animation-frame")) =>
+            ("passed","The initial window was held before display and released after the animation covered the native client area in the compositor."),
         Some((_, 1, "composited-animation-frame")) =>
-            ("passed","The initial window was held before display and released after the startup animation layer appeared in the compositor."),
+            ("manual","The earlier launch sampled the upper-left corner only. Full-window startup coverage requires a new cold launch."),
+        Some((_, 1, "renderer-media-ready")) =>
+            ("manual","The native window was released when the renderer reported a decoded frame. Actual visible animation requires a cold-launch capture."),
         Some((_, 2, _)) =>
             ("issue","The official window was already visible at acquisition or lost its presentation hold at show. The native loading screen could appear first."),
         Some((_, _, "deadline")) =>
@@ -64,7 +70,9 @@ fn classify_presentation(observed: Option<(u16, u8, &'static str)>) -> (&'static
 }
 
 pub(crate) fn presentation_contract_ok() -> bool {
-    classify_presentation(Some((1, 1, "composited-animation-frame"))).0 == "passed"
+    classify_presentation(Some((1, 1, "full-window-animation-frame"))).0 == "passed"
+        && classify_presentation(Some((1, 1, "composited-animation-frame"))).0 == "manual"
+        && classify_presentation(Some((1, 1, "renderer-media-ready"))).0 == "manual"
         && classify_presentation(Some((1, 2, "composited-animation-frame"))).0 == "issue"
         && classify_presentation(Some((1, 1, "deadline"))).0 == "manual"
         && classify_presentation(Some((1, 1, "compositor-unavailable"))).0 == "manual"
@@ -94,49 +102,58 @@ fn release_presentation(gate:&mut PresentationGate, port:u16, reason:&'static st
 
 pub(super) const SOURCE: &str = include_str!("../../../packages/explorer-ui/dist/startup-early.js");
 const WINDOW: Duration = Duration::from_secs(120);
-const SNAPSHOT: &str = r#"JSON.stringify((()=>{const q=window[Symbol.for('code-codex:runtime-events:v1')];const events=q?q.events.filter(e=>e.source==='startup-animation'):[];if(q)q.events=q.events.filter(e=>e.source!=='startup-animation');const host=document.querySelector('.code-codex-startup-host');return {status:window.__CODE_CODEX_EARLY_STARTUP_STATUS__||{stage:'awaiting-document'},readyState:document.readyState,bodyPresent:!!document.body,videoPresent:!!(host&&host.shadowRoot&&host.shadowRoot.querySelector('video')),events}})())"#;
-const MARK_COMPOSITION: &str = r#"(()=>{
-    const layer=document.querySelector('.code-codex-startup-host')?.shadowRoot?.querySelector('.codex-startup--has-video');
-    if(!layer||getComputedStyle(layer).opacity!=='1')return false;
-    const marker=document.createElement('span');
-    marker.dataset.codeCodexPaintProbe='';marker.setAttribute('aria-hidden','true');
-    marker.style.cssText='position:absolute;inset:0 auto auto 0;width:6px;height:6px;background:#233c4c;z-index:2147483647;pointer-events:none';
-    layer.append(marker);return true;
-})()"#;
-const CLEAR_COMPOSITION: &str = "document.querySelector('.code-codex-startup-host')?.shadowRoot?.querySelector('[data-code-codex-paint-probe]')?.remove()";
+const PRESENTATION_BUDGET: Duration = Duration::from_secs(25);
+fn presentation_deadline(_gate: &PresentationGate, launch_deadline: tokio::time::Instant) -> tokio::time::Instant {
+    #[cfg(windows)]
+    if let Some(deadline) = _gate.as_ref().and_then(window_gate::Gate::deadline) { return deadline; }
+    launch_deadline
+}
+const SNAPSHOT: &str = r#"JSON.stringify((()=>{
+    const status=window.__CODE_CODEX_EARLY_STARTUP_STATUS__||{stage:'awaiting-document'};
+    const lease=window.__CODE_CODEX_STARTUP_PRESENTATION__;
+    const presentation=lease?.prepare?.()??'awaiting-player';
+    const q=window[Symbol.for('code-codex:runtime-events:v1')];
+    const events=q?q.events.filter(e=>e.source==='startup-animation'):[];
+    if(q)q.events=q.events.filter(e=>e.source!=='startup-animation');
+    const host=document.querySelector('[data-code-codex-startup-presentation]');
+    return {status,presentation,readyState:document.readyState,bodyPresent:!!document.body,
+        videoPresent:!!host?.shadowRoot?.querySelector('video'),events};
+})())"#;
+const MARK_COMPOSITION: &str = r#"((width,height)=>{
+    const layer=document.querySelector('[data-code-codex-startup-presentation]')?.shadowRoot?.querySelector('.codex-startup--has-video');
+    if(!layer?.querySelector('[data-code-codex-paint-probe]')||getComputedStyle(layer).opacity!=='1')return null;
+    const {left,top,right,bottom}=layer.getBoundingClientRect();
+    const dpr=window.devicePixelRatio;
+    if(Math.abs(left*dpr)>2||Math.abs(top*dpr)>2||Math.abs(right*dpr-width)>2||Math.abs(bottom*dpr-height)>2)return null;
+    return {x:Math.floor(right)-4,y:Math.floor(bottom)-4,width:2,height:2,scale:1};
+})"#;
 
-async fn animation_composited(
+#[cfg(windows)]
+async fn confirm_composition(
     socket: &mut WebSocketStream<MaybeTlsStream<TcpStream>>,
     id: &mut u64,
-) -> Result<bool, &'static str> {
-    let marker = command(socket,id,"Runtime.evaluate",json!({"expression":MARK_COMPOSITION,"returnByValue":true}))
-        .await.map_err(|_| "compositor-marker-command")?;
-    if marker.pointer("/result/value").and_then(Value::as_bool) != Some(true) { return Ok(false); }
-    let screenshot = command(socket,id,"Page.captureScreenshot",json!({
-        "format":"png","fromSurface":true,"clip":{"x":1,"y":1,"width":2,"height":2,"scale":1}
-    })).await;
-    let sample = screenshot.as_ref().ok().and_then(|reply|reply["data"].as_str())
-        .filter(|value|value.len() <= 8192 && value.bytes().all(|b|b.is_ascii_alphanumeric()||b"+/=".contains(&b)));
-    // Decode the tiny capture inside the same renderer. The pixel bytes never
-    // enter logging, and the marker is removed on both outcomes.
-    let expression = match sample {
-        Some(sample) => format!(r#"(async()=>{{
-            {CLEAR_COMPOSITION};
-            const bytes=Uint8Array.from(atob({sample}),v=>v.charCodeAt(0));
-            const image=await createImageBitmap(new Blob([bytes],{{type:'image/png'}}));
-            try{{
-                const ctx=new OffscreenCanvas(1,1).getContext('2d');
-                ctx.drawImage(image,0,0,1,1);
-                const [r,g,b,a]=ctx.getImageData(0,0,1,1).data;
-                return a===255&&Math.abs(r-35)<=3&&Math.abs(g-60)<=3&&Math.abs(b-76)<=3;
-            }}finally{{image.close();}}
-        }})()"#,sample=json!(sample)),
-        None => format!("(()=>{{{CLEAR_COMPOSITION};return false;}})()"),
-    };
-    let proof = command(socket,id,"Runtime.evaluate",json!({"expression":expression,"awaitPromise":true,"returnByValue":true})).await;
-    screenshot.map_err(|_| "compositor-capture-command")?;
-    let proof = proof.map_err(|_| "compositor-pixel-readback")?;
-    Ok(proof.pointer("/result/value").and_then(Value::as_bool)==Some(true))
+    [width, height]: [i32; 2],
+) -> Result<bool, String> {
+    let marker = command(socket,id,"Runtime.evaluate",json!({
+        "expression":format!("{MARK_COMPOSITION}({width},{height})"),"returnByValue":true
+    })).await?;
+    let Some(clip) = marker.pointer("/result/value").filter(|value| value.is_object()) else { return Ok(false); };
+    let screenshot=command(socket,id,"Page.captureScreenshot",json!({
+        "format":"png","fromSurface":true,"clip":clip
+    })).await?;
+    let Some(sample)=screenshot["data"].as_str().filter(|value| value.len() <= 8192) else { return Ok(false); };
+    let expression=format!(r#"(async()=>{{
+        const bytes=Uint8Array.from(atob({sample}),c=>c.charCodeAt(0));
+        const bitmap=await createImageBitmap(new Blob([bytes],{{type:'image/png'}}));
+        const ctx=new OffscreenCanvas(1,1).getContext('2d');
+        ctx.drawImage(bitmap,0,0,1,1);
+        bitmap.close();
+        const [r,g,b,a]=ctx.getImageData(0,0,1,1).data;
+        if(a!==255||Math.abs(r-35)>3||Math.abs(g-60)>3||Math.abs(b-76)>3)return false;
+        return window.__CODE_CODEX_STARTUP_PRESENTATION__?.reveal?.()==='revealed';
+    }})()"#,sample=json!(sample));
+    let result=command(socket,id,"Runtime.evaluate",json!({"expression":expression,"awaitPromise":true,"returnByValue":true})).await?;
+    Ok(result.pointer("/result/value").and_then(Value::as_bool)==Some(true))
 }
 
 pub struct Worker {
@@ -157,7 +174,7 @@ pub fn start(endpoint: CdpEndpoint, pid: u32, launched_after: SystemTime) -> Wor
     #[cfg(not(windows))]
     let mut gate = None;
     let task = tokio::spawn(async move {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(25);
+        let deadline = tokio::time::Instant::now() + PRESENTATION_BUDGET;
         let result = tokio::select! {
             ()=cancel.cancelled()=>Err("launch cancelled".to_owned()),
             result=supervise(endpoint,pid,launched_after,WINDOW,&mut gate,deadline)=>result,
@@ -183,7 +200,10 @@ fn event(action: &str, outcome: &str, details: Value) {
     }
 }
 fn eligible(kind: &str, url: &str) -> bool {
-    kind == "page" && url == "app://-/index.html"
+    if kind != "page" { return false; }
+    if url == "app://-/index.html" { return true; }
+    let Some(query) = url.strip_prefix("app://-/index.html?") else { return false; };
+    matches!(query, "restoreLastRoute=1" | "restoreLastRoute=on-focus")
 }
 fn websocket_allowed(url: &Url, endpoint: CdpEndpoint) -> bool {
     url.scheme() == "ws"
@@ -329,7 +349,7 @@ async fn supervise(
     let mut last_error = String::new();
     let mut last_heartbeat = Instant::now();
     loop {
-        if tokio::time::Instant::now() >= deadline { release_presentation(gate, endpoint.port(),"deadline"); }
+        if tokio::time::Instant::now() >= presentation_deadline(gate, deadline) { release_presentation(gate, endpoint.port(),"deadline"); }
         if started.elapsed() >= timeout {
             return Err(format!(
                 "loading-screen discovery deadline; attempts={attempts}; candidates={}; last failure={last_error}",
@@ -565,8 +585,17 @@ async fn session(
         );
     }
     sources.insert(0,format!("window.__CODE_CODEX_INITIAL_LANGUAGE__=Object.freeze({});",json!(crate::gui_support::localization::preference())));
+    #[cfg(windows)]
+    {
+        let remaining = presentation_deadline(gate, deadline).saturating_duration_since(tokio::time::Instant::now());
+        let expires_at = if gate.as_ref().is_some_and(|held| held.held() == 1) {
+            (SystemTime::now() + remaining).duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis()
+        } else { 0 };
+        sources.push(format!("window.__CODE_CODEX_STARTUP_PRESENTATION__={{expiresAt:{expires_at},committed:false,managed:true}};"));
+    }
     sources.push(SOURCE.to_owned());
-    for (index, source) in sources.into_iter().enumerate() {
+    let source_count = sources.len();
+    let source = sources.join("\n;\n");
         // Keep this session alive so the new-document registration survives navigation.
         match command(
             &mut socket,
@@ -593,12 +622,11 @@ async fn session(
         event(
             "loading source",
             "evaluated",
-            json!({"page":page,"sourceIndex":index,"sourceBytes":source.len(),"stage":"before full UI"}),
+            json!({"page":page,"sourceCount":source_count,"sourceBytes":source.len(),"stage":"before full UI"}),
         );
-    }
     let mut previous = String::new();
     loop {
-        if tokio::time::Instant::now() >= deadline { release_presentation(gate, endpoint.port(),"deadline"); }
+        if tokio::time::Instant::now() >= presentation_deadline(gate, deadline) { release_presentation(gate, endpoint.port(),"deadline"); }
         let value = command(
             &mut socket,
             &mut id,
@@ -629,17 +657,20 @@ async fn session(
                 }
             }
         }
-        if gate.is_some() && snapshot["status"]["stage"]=="playing" {
-            match animation_composited(&mut socket,&mut id).await {
-                Ok(true) => release_presentation(gate,endpoint.port(),"composited-animation-frame"),
-                Ok(false) => {}
-                Err(stage) => {
-                    event("native first window","unavailable",json!({"stage":stage}));
-                    release_presentation(gate,endpoint.port(),"compositor-unavailable");
+        #[cfg(windows)]
+        if snapshot["presentation"] == "frame-ready"
+            && let Some(size) = gate.as_ref().and_then(window_gate::Gate::client_size)
+        {
+            match confirm_composition(&mut socket,&mut id,size).await {
+                Ok(true) => {
+                    event("first animation composition","verified",json!({"page":page,"clientWidth":size[0],"clientHeight":size[1]}));
+                    release_presentation(gate,endpoint.port(),"full-window-animation-frame");
                 }
+                Ok(false) => {},
+                Err(reason) => event("first animation composition","unavailable",json!({"page":page,"reason":reason})),
             }
         }
-        let status = json!({"page":page,"status":snapshot["status"],"readyState":snapshot["readyState"],"bodyPresent":snapshot["bodyPresent"],"videoPresent":snapshot["videoPresent"]});
+        let status = json!({"page":page,"status":snapshot["status"],"presentation":snapshot["presentation"],"readyState":snapshot["readyState"],"bodyPresent":snapshot["bodyPresent"],"videoPresent":snapshot["videoPresent"]});
         let encoded = status.to_string();
         if encoded != previous {
             event("player status", "observed", status);
@@ -753,7 +784,8 @@ mod tests {
 
     #[test]
     fn startup_compatibility_requires_positive_or_negative_presentation_evidence() {
-        assert_eq!(classify_presentation(Some((1, 1, "composited-animation-frame"))).0, "passed");
+        assert_eq!(classify_presentation(Some((1, 1, "full-window-animation-frame"))).0, "passed");
+        assert_eq!(classify_presentation(Some((1, 1, "composited-animation-frame"))).0, "manual");
         assert_eq!(classify_presentation(Some((1, 2, "composited-animation-frame"))).0, "issue");
         assert_eq!(classify_presentation(Some((1, 2, "deadline"))).0, "issue");
         for outcome in ["deadline", "compositor-unavailable", "player-ended"] {
@@ -776,10 +808,10 @@ mod tests {
         let _worker = start(CdpEndpoint::loopback(port), pid, born);
         tokio::time::timeout(Duration::from_secs(27), async {
             loop {
-                let (status, detail) = presentation_check(port);
-                if status != "manual" {
+                let observed = *PRESENTATION.lock().unwrap();
+                if let Some((_, held, reason)) = observed.filter(|(observed_port,_,_)| *observed_port == port) {
                     runtime_log::flush();
-                    assert_eq!(status, "passed", "{detail}");
+                    assert_eq!((held,reason), (1,"full-window-animation-frame"));
                     return;
                 }
                 tokio::time::sleep(Duration::from_millis(50)).await;
@@ -789,6 +821,9 @@ mod tests {
     #[test]
     fn keeps_main_page_and_loopback_security_boundary() {
         assert!(eligible("page", "app://-/index.html"));
+        assert!(eligible("page", "app://-/index.html?restoreLastRoute=on-focus"));
+        assert!(eligible("page", "app://-/index.html?restoreLastRoute=1"));
+        assert!(!eligible("page", "app://-/index.html?restoreLastRoute=1&desktopSwitch=1"));
         for url in [
             "app://-/index.html?initialRoute=x",
             "app://-/detached-window.html",

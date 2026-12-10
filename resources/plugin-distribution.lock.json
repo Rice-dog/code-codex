@@ -874,7 +874,7 @@
       "inputs": {
         "src/native-paint-markers.ts": "1fce96c7c182badc9f04628f7fc59fcb5157562b32a39ed35af00d66a8537b02",
         "src/surface-opacity-runtime.ts": "5d01df3c1e7d40c001026daa47d5fe247a77bcd3e742fb6a17c5aae9b0e24900",
-        "scripts/utility-packages.mjs": "5486dceccd9e1e03e48101873e4fd3b583a4a4b3185342c3e906b83d2c9e5a3e",
+        "scripts/utility-packages.mjs": "fd7637b051029748c0174c68a8b2336f5a07eb724e2255e6e4c99f2b2b8c284e",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
         "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
@@ -909,7 +909,7 @@
       },
       "inputs": {
         "src/transparent-background-runtime.ts": "4f81e1bbeb974038b7822c12bc50c794ba5187c931b531b4eb7b4cc1604896a4",
-        "scripts/utility-packages.mjs": "5486dceccd9e1e03e48101873e4fd3b583a4a4b3185342c3e906b83d2c9e5a3e",
+        "scripts/utility-packages.mjs": "fd7637b051029748c0174c68a8b2336f5a07eb724e2255e6e4c99f2b2b8c284e",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
         "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
@@ -944,7 +944,7 @@
       },
       "inputs": {
         "src/git-history-runtime.ts": "33bce36ef26e64b457520c7c2ddebcbd91d6d9b911f37349686fd1e5f28ba7a6",
-        "scripts/utility-packages.mjs": "5486dceccd9e1e03e48101873e4fd3b583a4a4b3185342c3e906b83d2c9e5a3e",
+        "scripts/utility-packages.mjs": "fd7637b051029748c0174c68a8b2336f5a07eb724e2255e6e4c99f2b2b8c284e",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
         "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
@@ -2660,7 +2660,7 @@
         "src/features/accounts/native-adapter.ts": "41de50d32f0b9905a29cd95eb9e9ad3688954c2e9268495e35c8c336d9c21ca1",
         "src/features/accounts/primary-status.ts": "c3596b21eaa077626459f836668d48263616bd1d7b4d81388c5e464ec8bbc764",
         "src/multi-account-runtime.ts": "5015bbc3f62a27398484520c31bf222feaa367113cf5e6f5ad34907759e1254b",
-        "scripts/utility-packages.mjs": "5486dceccd9e1e03e48101873e4fd3b583a4a4b3185342c3e906b83d2c9e5a3e",
+        "scripts/utility-packages.mjs": "fd7637b051029748c0174c68a8b2336f5a07eb724e2255e6e4c99f2b2b8c284e",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
         "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
@@ -2925,85 +2925,44 @@
         "compiler": "0.25.12"
       },
       "artifactRoot": "releases/plugins/appearance/lunar-earthrise"
+    },
+    {
+      "descriptor": {
+        "id": "white-cat-companion",
+        "name": "Pixel Companions",
+        "category": "appearance",
+        "api": 1,
+        "version": "0.2.1",
+        "releaseTag": "plugin-assets-2026-12-08",
+        "asset": "CodeCodex-plugin-white-cat-companion-0.2.1.js",
+        "relativePath": "CodeCodex-plugin-white-cat-companion-0.2.1.js",
+        "size": 131038,
+        "sha256": "47e64ef6e5519d8dc788434168d90afaa25be17a1daeb8101126d98d033d4090",
+        "resources": [],
+        "capabilities": [
+          "appearance"
+        ],
+        "source": "https://github.com/Rice-dog/code-codex"
+      },
+      "inputs": {
+        "src/effects/pixel-companions/catalog.json": "4afa2fa5744e30a49ccfea77c137e2f5d3a2e11b132d72dfe12fee03fb21baa9",
+        "src/effects/pixel-companions/sprites.generated.json": "81b36e300d3abdee6fe73d4cf712ff1fcf7bd318b5e09ba1d37a7180e6b7fb09",
+        "src/white-cat-runtime.js": "d3231514a9153e969ed31576b352d052b37fba195ff3d7514d96783d9d09408e",
+        "scripts/utility-packages.mjs": "fd7637b051029748c0174c68a8b2336f5a07eb724e2255e6e4c99f2b2b8c284e",
+        "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
+        "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
+        "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
+        "scripts/plugin-build-inputs.mjs": "c2cc625c5ace84cdedf285ca479425407bb59b887e978497164c632e06aca99a",
+        "scripts/plugin-distribution.mjs": "8e83015a8984811bf0d18391977cd26a7ea847179604902dcf2fd4d0bba54bb4",
+        "../../THIRD_PARTY_NOTICES_EN.md": "0f0648426bc0eb4863708f0529e3d55399cb5b6b9522cd98396c6e53ebec09b5"
+      },
+      "inputFormat": "lf-v1",
+      "buildMetadata": {
+        "definition": "246d81c0b2a8a783bae137e8e369cd7681b8541eaab10f64a09abca4befb8970",
+        "compiler": "0.25.12"
+      },
+      "artifactRoot": "releases/plugins/appearance/white-cat-companion"
     }
   ],
-  "pendingPublicationAssets": [
-    {
-      "id": "spectral-drape",
-      "tag": "plugin-assets-2026-11-11",
-      "name": "CodeCodex-background-spectral-drape-1.0.2.js",
-      "size": 45146,
-      "sha256": "5236aaaa21b71ab2a32df2831c6919c0e9ff1c5476db92b7e00a39ff6b658136"
-    },
-    {
-      "id": "lan-remote",
-      "tag": "plugin-assets-2026-11-15",
-      "name": "CodeCodex-plugin-lan-remote-1.0.3.js",
-      "size": 21041,
-      "sha256": "244cee07744f0058fd1249bd2eb017ad09f61092a6c6742c14600e4a5cdabdfc"
-    },
-    {
-      "id": "lan-remote",
-      "tag": "plugin-assets-2026-11-15",
-      "name": "CodeCodex-plugin-lan-remote-1.0.3-x64.exe",
-      "size": 36130816,
-      "sha256": "9c676ab980cb19170e086ede943fe56afdfaab21b969c0ef0bece5d99ab7c9e5"
-    },
-    {
-      "id": "lan-remote",
-      "tag": "plugin-assets-2026-11-15",
-      "name": "CodeCodex-plugin-lan-remote-1.0.3-viewer-x64.exe",
-      "size": 37540352,
-      "sha256": "66a95d6f3afe64c58a9ec99373550d7a4ff2ef38804333687977e4f5662a5302"
-    },
-    {
-      "id": "lan-remote",
-      "tag": "plugin-assets-2026-11-15",
-      "name": "CodeCodex-plugin-lan-remote-1.0.3-COPYING.txt",
-      "size": 34939,
-      "sha256": "5735febb4249f2fea35481266e47668eb890404f83714ec3d12f68e80c95d72f"
-    },
-    {
-      "id": "custom-background",
-      "tag": "plugin-assets-2026-11-21",
-      "name": "CodeCodex-background-custom-background-1.0.14.js",
-      "size": 32318,
-      "sha256": "0faed636866af95564f97912f9e7ad694c66bf5a44bd7599b58b51bf82b6c46c"
-    },
-    {
-      "id": "surface-opacity",
-      "tag": "plugin-assets-2026-11-18",
-      "name": "CodeCodex-plugin-surface-opacity-1.0.17.js",
-      "size": 17642,
-      "sha256": "1218a54d73b000953491755439e445d0eb726ae327c4a877ee673917854c3287"
-    },
-    {
-      "id": "liquid-ascii",
-      "tag": "plugin-assets-2026-11-22",
-      "name": "CodeCodex-background-liquid-ascii-1.0.2.js",
-      "size": 42876,
-      "sha256": "513a73d1f23874480f90e6f60c838cd957ed919453e4dd90ce2ad2787b5f1343"
-    },
-    {
-      "id": "codex-startup-transition",
-      "tag": "plugin-assets-2026-11-22",
-      "name": "CodeCodex-plugin-codex-startup-transition-1.1.36.js",
-      "size": 42714,
-      "sha256": "4b59b624c881da377d3ec8a286e8e6b68547d06adb223c6a8ef463a6cb5d8dac"
-    },
-    {
-      "id": "lunar-earthrise",
-      "tag": "plugin-assets-2026-12-05",
-      "name": "CodeCodex-background-lunar-earthrise-1.0.10.js",
-      "size": 1062352,
-      "sha256": "d0d3244b60747c3cf065f0ad367cda6f9086664722825f5a3a4f3b92ba1c659b"
-    },
-    {
-      "id": "multi-account",
-      "tag": "v0.6.121",
-      "name": "CodeCodex-plugin-multi-account-1.0.137.js",
-      "size": 231676,
-      "sha256": "29d8ad9dba1fb7aa081bdd7b3eeeb4af7df2eb7c7eac007a3fe0c28e15b1fb39"
-    }
-  ]
+  "pendingPublicationAssets": []
 }

@@ -1,9 +1,11 @@
+import { WHITE_CAT_ID, WhiteCatCompanion, whiteCatCardMarkup, pixelCompanionPanelMarkup } from '../features/white-cat-companion';
 import { BACKGROUND_HANDOFF_ATTRIBUTE, BACKGROUND_HANDOFF_COLOR } from '../components/styles/background-surfaces';
 import {LanRemotePlugin,lanRemoteCardMarkup,lanRemotePanelMarkup} from '../lan-remote';
 import {ShallowOceanSettingsController,shallowOceanCardMarkup,shallowOceanPanelMarkup} from '../features/plugin-settings/shallow-ocean';
 import {getShallowOceanBackgroundController} from '../plugin-host/backgrounds/shallow-ocean';
 import {ID as SHALLOW_OCEAN_ID} from '../effects/shallow-ocean/model';
 import { applyPluginCardIcons } from '../components/plugin-icons';
+import { MarketFirstLook, revealMarketCard } from '../components/market-first-look';
 import {attachPluginPins} from '../components/plugin-pins';
 import {attachPluginShortcuts} from '../components/plugin-shortcuts';
 import {AsciiTilesSettingsController,asciiTilesCardMarkup,asciiTilesPanelMarkup} from '../features/plugin-settings/ascii-tiles';
@@ -44,6 +46,7 @@ import { PreviewRequestsController } from "../features/workspace/preview-request
 import { PreviewWorkspaceController } from "../features/workspace/preview-workspace";
 import { TreeInteractionController } from "../features/workspace/tree-interaction";
 import { UpdatesController } from "../features/workspace/updates";
+import { openReleaseNotes } from "../first-run-welcome";
 import { NativeWindowBackground } from "../host/native-surfaces/native-window-background";
 import { requireConstructor } from '../plugin-host/api1';
 // Domain extracted from the original explorer composition; behavior and storage contracts retained.
@@ -63,6 +66,7 @@ import { asRecord,errorCode,isTransientBootstrapError,normalizeChange,normalizeC
 import { ACTION_NOTICE_DURATION_MS,APPEARANCE_PLUGIN_IDS,APPEARANCE_PLUGIN_SETTINGS_KEY,AURORA_IONOSPHERE_BACKGROUND_PLUGIN_ID,AURORA_IONOSPHERE_NUMERIC_CONTROL_DEFINITIONS,BLACK_HOLE_BACKGROUND_PLUGIN_ID,BLACK_HOLE_BACKGROUND_PRESETS,BLACK_HOLE_NUMERIC_CONTROL_DEFINITIONS,BLINKING_SQUARES_BACKGROUND_PLUGIN_ID,BOOTSTRAP_RETRY_DELAY_MS,CLOUD_TRAIN_BACKGROUND_PLUGIN_ID,DEFAULT_SETTINGS,FORCED_COLORS_QUERY,GLOW_HORIZON_BACKGROUND_PLUGIN_ID,GLOW_HORIZON_NUMERIC_CONTROL_DEFINITIONS,HEAVENLY_CLOUD_BACKGROUND_PLUGIN_ID,HEAVENLY_CLOUD_NUMERIC_CONTROL_DEFINITIONS,MAX_WIDTH,MILKY_WAY_BACKGROUND_PLUGIN_ID,MIN_WIDTH,MOUNTAIN_BACKGROUND_PLUGIN_ID,PAGE_SIZE,PARTICLE_BACKGROUND_PLUGIN_ID,PARTICLE_IMAGE_TRANSFORM_CONTROL_DEFINITIONS,PARTICLE_NUMERIC_CONTROL_DEFINITIONS,PIXEL_SCULPT_BACKGROUND_PLUGIN_ID,PREVIEWER_DEFINITIONS,PREVIEWER_IDS,PREVIEWER_SETTINGS_KEY,REDUCED_TRANSPARENCY_QUERY,SETTINGS_KEY,TRANSPARENT_BACKGROUND_ATTRIBUTE,TRANSPARENT_BACKGROUND_HEALTH_INTERVAL_MS,TRANSPARENT_BACKGROUND_PLUGIN_ID } from "../core/configuration/explorer";
 import { MAIN_PREVIEW_TAG } from "../core/preview/configuration";
 import { readParticleThemeLease,transferParticleThemeLease } from "../host/appearance/theme-lease";
+import {readCodexAppearanceTheme,writeCodexAppearanceTheme} from "../host/appearance/appearance-actions";
 import { WindowTransparencyResult,transparencyActionError,validateTransparencyResult } from "../host/native-surfaces/window-result";
 import { localizeOwnedUi,parameterLanguage,subscribeLanguage } from "../i18n";
 import { icons } from "../icons";
@@ -177,6 +181,7 @@ export class CodeCodexElement extends HTMLElement {
       if(!this.#settingsPanelsValue){
         const panels=new PanelCoordinator();
         panels.register('lan-remote',focus=>this.#lanRemote.close(focus));
+        panels.register(WHITE_CAT_ID,focus=>this.#whiteCat.close(focus));
         panels.register('shallow-ocean',focus=>this.#shallowOceanSettings.close(focus));
         panels.register('ascii-tiles',focus=>this.#asciiTilesSettings.close(focus));
         panels.register('spectral-drape',focus=>this.#spectralDrapeSettings.close(focus));
@@ -278,7 +283,8 @@ export class CodeCodexElement extends HTMLElement {
     #updatesSettingsValue: UpdatesController | undefined;
     get #updatesSettings(): UpdatesController { if (!this.#updatesSettingsValue) {
         const owner = this;
-        this.#updatesSettingsValue = new UpdatesController({ get versionFeedback() { return owner.#versionFeedback; }, get actionNotice() { return owner.#actionNotice; }, hideActionNotice: (...args) => owner.#hideActionNotice(...args), get state() { return owner.#state; }, get bridge() { return owner.#workspaceSession.bridge; }, renderStatus: (...args) => owner.#renderStatus(...args), showActionNotice: (...args) => owner.#showActionNotice(...args), showActionProgress: (...args) => owner.#showActionProgress(...args), get connected() { return owner.#connected; }, closePreviewMarket: (...args) => owner.#closePreviewMarket(...args), get updateMessage() { return owner.#updateMessage; }, get updatePopover() { return owner.#updatePopover; }, get statusCode() { return owner.#statusCode; }, get updateInstallButton() { return owner.#updateInstallButton; }, get updateLaterButton() { return owner.#updateLaterButton; }
+        this.#updatesSettingsValue = new UpdatesController({ get versionFeedback() { return owner.#versionFeedback; }, get actionNotice() { return owner.#actionNotice; }, hideActionNotice: (...args) => owner.#hideActionNotice(...args), get state() { return owner.#state; }, get bridge() { return owner.#workspaceSession.bridge; }, renderStatus: (...args) => owner.#renderStatus(...args), showActionNotice: (...args) => owner.#showActionNotice(...args), showActionProgress: (...args) => owner.#showActionProgress(...args), get connected() { return owner.#connected; }, closePreviewMarket: (...args) => owner.#closePreviewMarket(...args), get updateMessage() { return owner.#updateMessage; }, get updatePopover() { return owner.#updatePopover; }, get statusCode() { return owner.#statusCode; }, get updateInstallButton() { return owner.#updateInstallButton; }, get updateLaterButton() { return owner.#updateLaterButton; },
+            showReleaseNotes: () => openReleaseNotes(getBootstrapConfig().welcomeBanner ?? '', true),
         });
     } return this.#updatesSettingsValue; }
     #auroraionosphereSettingsValue: AuroraIonosphereSettingsController | undefined;
@@ -457,7 +463,9 @@ export class CodeCodexElement extends HTMLElement {
     readonly #previewMarketButton: HTMLButtonElement;
     readonly #previewMarketPopover: HTMLElement;
     readonly #previewMarketList: HTMLElement;
+    readonly #marketFirstLook: MarketFirstLook;
     readonly #previewMarketCloseButton: HTMLButtonElement;
+    readonly #whiteCat: WhiteCatCompanion;
     readonly #gitHistoryOpenButton: HTMLButtonElement;
     readonly #gitHistoryResizeHandle: HTMLElement;
     readonly #gitHistoryCloseButton: HTMLButtonElement;
@@ -641,7 +649,7 @@ export class CodeCodexElement extends HTMLElement {
                 <button class="preview-market-category" type="button" role="tab" aria-selected="false" aria-controls="cle-developer-tools-section" data-preview-market-category="developer-tools">Tools</button>
               </div>
               <section class="preview-market-section" id="cle-appearance-section" role="tabpanel" data-preview-market-section="appearance">
-                <div class="preview-market-section-list"><article class="preview-extension appearance-extension" data-appearance-plugin="code-codex.custom-background-background"><span class="preview-extension-icon" aria-hidden="true">${icons.preview}</span><div class="preview-extension-copy"><div class="preview-extension-title-row"><h4 data-plugin-name>Custom Background</h4><span class="preview-extension-status custom-background-status">Disabled</span></div></div><div class="preview-extension-actions"><button type="button" class="preview-extension-action custom-background-enable" aria-pressed="false">Enable</button><button type="button" class="particle-settings-trigger custom-background-settings" aria-label="Configure Custom Background" aria-haspopup="dialog" aria-controls="cle-custom-background-settings" aria-expanded="false">${icons.sliders}</button></div></article>${lunarEarthriseCardMarkup()}${liquidAsciiCardMarkup()}${spectralDrapeCardMarkup()}${shallowOceanCardMarkup()}${asciiTilesCardMarkup()}${surfaceOpacityCardMarkup()}${transparentBackgroundCardMarkup()}${particleBackgroundCardMarkup()}${blackHoleBackgroundCardMarkup()}${glowHorizonBackgroundCardMarkup()}${heavenlyCloudBackgroundCardMarkup()}${auroraIonosphereBackgroundCardMarkup()}${milkyWayBackgroundCardMarkup()}${mountainCardMarkup()}${cloudTrainCardMarkup()}${pixelSculptCardMarkup()}${blinkingSquaresCardMarkup()}${startupTransitionCardMarkup()}</div>
+                <div class="preview-market-section-list"><article class="preview-extension appearance-extension" data-appearance-plugin="code-codex.custom-background-background"><span class="preview-extension-icon" aria-hidden="true">${icons.preview}</span><div class="preview-extension-copy"><div class="preview-extension-title-row"><h4 data-plugin-name>Custom Background</h4><span class="preview-extension-status custom-background-status">Disabled</span></div></div><div class="preview-extension-actions"><button type="button" class="preview-extension-action custom-background-enable" aria-pressed="false">Enable</button><button type="button" class="particle-settings-trigger custom-background-settings" aria-label="Configure Custom Background" aria-haspopup="dialog" aria-controls="cle-custom-background-settings" aria-expanded="false">${icons.sliders}</button></div></article>${lunarEarthriseCardMarkup()}${liquidAsciiCardMarkup()}${spectralDrapeCardMarkup()}${shallowOceanCardMarkup()}${asciiTilesCardMarkup()}${surfaceOpacityCardMarkup()}${transparentBackgroundCardMarkup()}${particleBackgroundCardMarkup()}${blackHoleBackgroundCardMarkup()}${glowHorizonBackgroundCardMarkup()}${heavenlyCloudBackgroundCardMarkup()}${auroraIonosphereBackgroundCardMarkup()}${milkyWayBackgroundCardMarkup()}${mountainCardMarkup()}${cloudTrainCardMarkup()}${pixelSculptCardMarkup()}${blinkingSquaresCardMarkup()}${startupTransitionCardMarkup()}${whiteCatCardMarkup()}</div>
               </section>
               <section class="preview-market-section" id="cle-file-preview-section" role="tabpanel" data-preview-market-section="file-preview" hidden>
                 <div class="preview-market-section-list">${PREVIEWER_DEFINITIONS.map(previewerCardMarkup).join("")}</div>
@@ -677,7 +685,7 @@ export class CodeCodexElement extends HTMLElement {
       ${pixelSculptPanelMarkup()}
       ${blinkingSquaresPanelMarkup()}
       ${startupTransitionPanelMarkup()}
-      ${lunarEarthrisePanelMarkup()}${liquidAsciiPanelMarkup()}${spectralDrapePanelMarkup()}${shallowOceanPanelMarkup()}${asciiTilesPanelMarkup()}${surfaceOpacityPanelMarkup(bilingualLabelMarkup)}${multiAccountPanelMarkup()}${lanRemotePanelMarkup()}
+      ${lunarEarthrisePanelMarkup()}${liquidAsciiPanelMarkup()}${spectralDrapePanelMarkup()}${shallowOceanPanelMarkup()}${asciiTilesPanelMarkup()}${surfaceOpacityPanelMarkup(bilingualLabelMarkup)}${multiAccountPanelMarkup()}${lanRemotePanelMarkup()}${pixelCompanionPanelMarkup()}
       <button class="collapsed-tab" type="button" title="Open Code-Codex" aria-label="Open Code-Codex">${icons.collapse}</button>
       <div class="sr-only live-region" aria-live="polite" aria-atomic="true"></div>
     `;
@@ -720,7 +728,9 @@ export class CodeCodexElement extends HTMLElement {
         this.#previewMarketButton = this.#required<HTMLButtonElement>(".preview-market-button");
         this.#previewMarketPopover = this.#required<HTMLElement>(".preview-market-popover");
         this.#previewMarketList = this.#required<HTMLElement>(".preview-market-list");
+        this.#marketFirstLook = new MarketFirstLook(this.#previewMarketList, PLUGIN_PACKAGES.map(pkg => pkg.id), localStorage);
         this.#previewMarketCloseButton = this.#required<HTMLButtonElement>(".preview-market-close");
+        this.#whiteCat = new WhiteCatCompanion(this.#shadow, () => this.#settingsPanels.closeOthers(WHITE_CAT_ID));
         this.#gitHistoryOpenButton = this.#required<HTMLButtonElement>(".git-history-open");
         this.#githistorySettings.gitHistoryPanel = this.#required<HTMLElement>(".git-history-panel");
         this.#gitHistoryResizeHandle = this.#required<HTMLElement>(".git-history-resize-handle");
@@ -892,6 +902,7 @@ export class CodeCodexElement extends HTMLElement {
         if (this.#connected)
             return;
         this.#connected = true;
+        this.#marketFirstLook.initialize();
         const appearanceInitializationGeneration = ++this.#appearanceInitializationGeneration;
         this.#requestedPlacement = this.dataset.placement || "inline";
         this.#rememberInlineMount();
@@ -1188,6 +1199,7 @@ export class CodeCodexElement extends HTMLElement {
         });
     }
     #disposeDisconnected(): void {
+        this.#whiteCat.dispose();
         if (this.#customBackgroundClick)
             this.#shadow.removeEventListener('click', this.#customBackgroundClick, true);
         this.#customBackgroundClick = undefined;
@@ -1322,9 +1334,72 @@ export class CodeCodexElement extends HTMLElement {
             requestAnimationFrame(() => this.#treeShell.focus());
         }
     }
-    openPreviewMarket(): void {
+    openCompatibilityPreview(index: number, path: string): void {
+        const row = this.#treeinteractionSettings.rows[index];
+        if (row?.kind === "node" && row.node?.relativePath === path
+            && /[.](txt|json|toml)$/i.test(path) && this.dataset.placement === "inline") {
+            this.#previewWorkspace.openPreviewTab(row);
+        }
+    }
+
+    async checkCompatibilityAppearance(kind: "settings" | "background", inspect?: () => void | Promise<void>): Promise<{status:"passed"|"issue"|"manual";detail:string}> {
+        const id = GLOW_HORIZON_BACKGROUND_PLUGIN_ID;
+        const root = this.ownerDocument.documentElement;
+        const layer = () => this.ownerDocument.querySelector("[data-code-codex-glow-horizon-layer]");
+        if (!this.#connected || this.#backgroundActions.busy || readParticleThemeLease()
+            || this.#enabledAppearancePlugins.size || root.hasAttribute(TRANSPARENT_BACKGROUND_ATTRIBUTE)
+            || root.hasAttribute("data-code-codex-custom-background")) {
+            return {status:"manual", detail:"An idle window without an active background is required for a reversible appearance check."};
+        }
+        const original = await readCodexAppearanceTheme().catch(() => undefined);
+        if (!original) return {status:"manual", detail:"The official Appearance preference could not be read."};
+        if (kind === "settings") {
+            const target = original === "dark" ? "light" : "dark";
+            let changed = false;
+            let restored = false;
+            try {
+                await writeCodexAppearanceTheme(target);
+                changed = await readCodexAppearanceTheme() === target;
+            } catch {
+                // A failed write may still have reached the official settings service.
+            } finally {
+                try {
+                    const current = await readCodexAppearanceTheme();
+                    if (current === target) await writeCodexAppearanceTheme(original);
+                    restored = await readCodexAppearanceTheme() === original;
+                } catch {}
+            }
+            return restored && changed
+                ? {status:"passed", detail:"The official Appearance preference changed and was read back after restoration."}
+                : {status:"issue", detail:restored ? "The official Appearance change was not confirmed." : "Restoration of the official Appearance preference was not confirmed."};
+        }
+        const card = this.#shadow.querySelector(`[data-appearance-plugin="${id}"][data-package-installed="true"][data-package-pending="false"]`);
+        if (!card || layer()) return {status:"manual", detail:"An installed, inactive Glow Horizon package is required."};
+        const saved = localStorage.getItem(APPEARANCE_PLUGIN_SETTINGS_KEY);
+        let rendered = false;
+        try {
+            await this.#backgroundActions.toggle(id);
+            rendered = this.#enabledAppearancePlugins.has(id) && Boolean(layer());
+            if (rendered) await inspect?.();
+        } finally {
+            if (this.#enabledAppearancePlugins.has(id)) await this.#backgroundActions.toggle(id);
+        }
+        const stopped = !this.#enabledAppearancePlugins.size && !layer();
+        const themeRestored = stopped && await readCodexAppearanceTheme().catch(() => undefined) === original;
+        const current = localStorage.getItem(APPEARANCE_PLUGIN_SETTINGS_KEY);
+        if (themeRestored && current === "[]" && saved !== current) {
+            if (saved === null) localStorage.removeItem(APPEARANCE_PLUGIN_SETTINGS_KEY);
+            else localStorage.setItem(APPEARANCE_PLUGIN_SETTINGS_KEY, saved);
+        }
+        const restored = themeRestored && localStorage.getItem(APPEARANCE_PLUGIN_SETTINGS_KEY) === saved;
+        return rendered && restored
+            ? {status:"passed", detail:"The installed background rendered, released its layer, and restored the official theme."}
+            : {status:"issue", detail:restored ? "The installed background did not render." : "Restoration of the background or official theme was not confirmed."};
+    }
+
+    openPreviewMarket(allowFirstLook = true): void {
         if (!this.#previewMarketOpen)
-            this.#togglePreviewMarket();
+            this.#togglePreviewMarket("appearance", allowFirstLook);
         else
             this.#previewMarketCloseButton.focus();
     }
@@ -1736,9 +1811,9 @@ export class CodeCodexElement extends HTMLElement {
             this.#editModeButton.addEventListener("click", () => this.#previeweditingSettings.toggleEditing());
             this.#statusCode.addEventListener("click", () => {
                 if (this.#updatesSettings.updateCandidate && this.#updatesSettings.updateCheckPresentation === "updateAvailable")
-                    this.#updatesSettings.openUpdateDialog(this.#updatesSettings.updateCandidate);
+                    this.#updatesSettings.openUpdateDialog(this.#updatesSettings.updateCandidate, "footer");
                 else
-                    void this.#updatesSettings.checkForUpdates();
+                    void this.#updatesSettings.checkForUpdates(false, "footer");
             });
             this.#updateLaterButton.addEventListener("click", () => this.#updatesSettings.closeUpdateDialog(true));
             this.#updateInstallButton.addEventListener("click", () => void this.#updatesSettings.installUpdate());
@@ -1834,6 +1909,7 @@ export class CodeCodexElement extends HTMLElement {
                 this.#milkyWaySettingsTrigger.setAttribute("aria-expanded", "false");
             });
             this.#previewMarketList.addEventListener("scroll", () => {
+                this.#marketFirstLook.syncVisible();
                 if (this.#particleSettings.particleSettingsOpen)
                     this.#particleSettings.positionParticleSettingsPanel();
                 if (this.#blackholeSettings.blackHoleSettingsOpen)
@@ -2138,6 +2214,7 @@ export class CodeCodexElement extends HTMLElement {
             delete preview.dataset.theme;
     }
     #onWindowResize = (): void => {
+        this.#whiteCat.position();
         if (this.#shadow.querySelector(".custom-background-panel:popover-open"))
             return;
         if (this.#shadow.querySelector("#cle-startupTransition-settings")?.matches(":popover-open")) {
@@ -2172,7 +2249,7 @@ export class CodeCodexElement extends HTMLElement {
         if (this.#liquidAsciiSettings.containsEvent(event))return;
         if (this.#lunarEarthriseSettings.containsEvent(event))return;
         if (this.#shallowOceanSettings.containsEvent(event))return;
-        if(this.#lanRemote.containsEvent(event))return;
+        if(this.#lanRemote.containsEvent(event)||this.#whiteCat.containsEvent(event))return;
         if(this.#multiAccount.containsEvent(event))return;
         if (this.#surfaceOpacity.containsEvent(event))
             return;
@@ -2265,6 +2342,10 @@ export class CodeCodexElement extends HTMLElement {
     #onWindowKeyDown = (event: KeyboardEvent): void => {
         if (event.key !== "Escape")
             return;
+        const avatarEditor = this.#shadow.querySelector(".accounts-avatar-editor:popover-open");
+        if (avatarEditor && event.composedPath().includes(avatarEditor))
+            return;
+        if(this.#whiteCat.open){event.preventDefault();event.stopImmediatePropagation();this.#whiteCat.close(true);return;}
         if(this.#lanRemote.open){event.preventDefault();event.stopImmediatePropagation();this.#lanRemote.close(true);return;}
         if (this.#shallowOceanSettings.open) {
             event.preventDefault();
@@ -3245,7 +3326,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#appearanceSyncQueued = false;
         void this.#syncPersistedAppearance(bridge, true);
     }
-    #togglePreviewMarket(): void {
+    #togglePreviewMarket(category: PreviewMarketCategory = "appearance", allowFirstLook = true, anchor?: HTMLElement): void {
         if (this.#previewMarketOpen) {
             this.#closePreviewMarket(true);
             return;
@@ -3254,10 +3335,12 @@ export class CodeCodexElement extends HTMLElement {
         this.#updatesSettings.closeUpdateDialog(false);
         this.#previewMarketOpen = true;
         this.#previewMarketPopover.hidden = false;
+        if (allowFirstLook)
+            this.#marketFirstLook.open();
         this.#backgroundPackageMarket?.refresh();
         this.#previewMarketButton.setAttribute("aria-expanded", "true");
         this.#renderPreviewMarket();
-        this.#selectPreviewMarketCategory("appearance", false);
+        this.#selectPreviewMarketCategory(category, false, anchor);
         window.dispatchEvent(new Event("code-codex:update-market-opened"));
         queueMicrotask(() => {
             if (this.#previewMarketOpen)
@@ -3274,13 +3357,11 @@ export class CodeCodexElement extends HTMLElement {
             panel?.querySelector<HTMLElement>('button,input,select,[tabindex]')?.focus();return;
         }
         if(this.#previewMarketOpen)this.#closePreviewMarket(false);
-        this.#togglePreviewMarket();this.#selectPreviewMarketCategory(category,false);
-        const list=this.#previewMarketList;
-        list.scrollTop=Math.max(0,Math.min(list.scrollTop+card.getBoundingClientRect().top-list.getBoundingClientRect().top-8,list.scrollHeight-list.clientHeight));
+        this.#togglePreviewMarket(category,true,card);
         const intent=++this.#shortcutIntent;
         requestAnimationFrame(()=>{if(intent!==this.#shortcutIntent||!this.#previewMarketOpen||!card.isConnected||card.hidden||this.#previewMarketList.dataset.previewMarketCategory!==category)return;if(settings&&!settings.disabled){settings.click();}else{card.tabIndex=-1;card.focus({preventScroll:true});}});
     }
-    #selectPreviewMarketCategory(category: PreviewMarketCategory, focus = true): void {
+    #selectPreviewMarketCategory(category: PreviewMarketCategory, focus = true, anchor?: HTMLElement): void {
         this.#backgroundPackageMarket?.closeHoverPreview();
         this.#previewMarketList.dataset.previewMarketCategory = category;
         for (const button of this.#previewMarketList.querySelectorAll<HTMLButtonElement>("button[data-preview-market-category]")) {
@@ -3295,6 +3376,7 @@ export class CodeCodexElement extends HTMLElement {
         }
         this.#previewMarketList.scrollTop = 0;
         if (category !== "appearance") {
+            this.#whiteCat.close();
             this.#asciiTilesSettings.close();
             this.#spectralDrapeSettings.close();
             this.#liquidAsciiSettings.close();
@@ -3311,7 +3393,10 @@ export class CodeCodexElement extends HTMLElement {
             this.#heavenlycloudSettings.closeHeavenlyCloudSettings(false);
             this.#auroraionosphereSettings.closeAuroraIonosphereSettings(false);
         }
-        this.#revealEnabledPreviewMarketCard(category);
+        if (anchor)
+            revealMarketCard(this.#previewMarketList, anchor);
+        if (!this.#marketFirstLook.select(category, !anchor) && !anchor)
+            this.#revealEnabledPreviewMarketCard(category);
     }
     #revealEnabledPreviewMarketCard(category: PreviewMarketCategory): void {
         if (!this.#previewMarketOpen)
@@ -3326,11 +3411,10 @@ export class CodeCodexElement extends HTMLElement {
         });
         if (!card)
             return;
-        const list = this.#previewMarketList;
-        const top = list.scrollTop + card.getBoundingClientRect().top - list.getBoundingClientRect().top - 8;
-        list.scrollTop = Math.max(0, Math.min(top, list.scrollHeight - list.clientHeight));
+        revealMarketCard(this.#previewMarketList, card);
     }
     #closePreviewMarket(restoreFocus: boolean): void {
+        this.#whiteCat.close();
         this.#backgroundPackageMarket?.closeHoverPreview();
         this.#shortcutIntent++;
         this.#customBackground?.close();
@@ -3355,6 +3439,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#auroraionosphereSettings.closeAuroraIonosphereSettings(false);
         if (!this.#previewMarketOpen && this.#previewMarketPopover.hidden)
             return;
+        this.#marketFirstLook.close();
         this.#previewMarketOpen = false;
         this.#previewMarketPopover.hidden = true;
         this.#previewMarketButton.setAttribute("aria-expanded", "false");
@@ -3382,7 +3467,7 @@ export class CodeCodexElement extends HTMLElement {
             return;
         if (id.endsWith('-preview'))
             this.#enabledPreviewers.delete(`code-codex.${id}`);
-        else if (id !== 'surface-opacity' && id !== 'codex-startup-transition' && id !== 'git-history' && id !== 'lan-remote') {
+        else if (id !== 'surface-opacity' && id !== 'codex-startup-transition' && id !== 'git-history' && id !== 'lan-remote' && id !== WHITE_CAT_ID) {
             this.#enabledAppearancePlugins.delete(id === 'transparent-background' ? 'code-codex.transparent-background' : `code-codex.${id === 'mountain' ? 'layered-mountain' : id}-background`);
         }
     }
@@ -3403,6 +3488,7 @@ export class CodeCodexElement extends HTMLElement {
         if (this.#packagePreferenceEnabled('code-codex.surface-opacity.v1')) ids.add('surface-opacity');
         if (this.#packagePreferenceEnabled('code-codex:custom-background:v1')) ids.add('custom-background');
         if (MULTI_ACCOUNT_AVAILABLE && localStorage.getItem('code-codex:multi-account-enabled:v1') === 'true') ids.add('multi-account');
+        if (this.#whiteCat.enabled) ids.add(WHITE_CAT_ID);
         const startup = readStartupTransitionSettings();
         if (startup.enabled) {
             ids.add('codex-startup-transition');
@@ -3417,6 +3503,8 @@ export class CodeCodexElement extends HTMLElement {
         } else if (id === 'codex-startup-transition') {
             await ensurePluginPackage(id);
             if (this.#canUseAppearanceBridge(bridge)) this.#startupSettings.renderStartupTransition();
+        } else if (id === WHITE_CAT_ID) {
+            await this.#whiteCat.restore();
         } else if (id === 'surface-opacity' || id === 'multi-account') {
             // Their existing package-loaded listeners attach and restore the stored settings.
             await ensurePluginPackage(id);
@@ -3441,6 +3529,7 @@ export class CodeCodexElement extends HTMLElement {
             enabled: () => this.#enabledPackageIds(),
             attempted: this.#automaticPackageAttempts,
             ready: id => this.#resumeUpdatedPackage(id, bridge),
+            restoreInstalled: id => id === WHITE_CAT_ID,
         });
         this.#installCustomBackground();
     }
@@ -3515,6 +3604,7 @@ export class CodeCodexElement extends HTMLElement {
         }
     }
     #renderPreviewMarket(): void {
+        this.#whiteCat.render();
         this.#asciiTilesSettings.render();
         this.#spectralDrapeSettings.render();
         this.#liquidAsciiSettings.render();

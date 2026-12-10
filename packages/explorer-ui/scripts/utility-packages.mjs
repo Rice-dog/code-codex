@@ -10,6 +10,7 @@ export async function buildUtilityPackages(root,options,outputRoot=resolve(root,
     ['surface-opacity','UI Surface Opacity','appearance','surface-opacity-runtime'],
     ['transparent-background','Transparent Background','appearance','transparent-background-runtime'],
     ['git-history','Git History','developer-tools','git-history-runtime'],
+    ['white-cat-companion','Pixel Companions','appearance','white-cat-runtime.js'],
   ];
   const notices=await readFile(resolve(root,'../..','THIRD_PARTY_NOTICES_EN.md'),'utf8');
   const catalog=[];

@@ -1,5 +1,11 @@
 import { getLocale, subscribeLanguage, t } from '../i18n';
 import { icons } from '../icons';
+import type releaseNotes from '../release-notes.json';
+
+type BannerDialog = { image: string } & (
+  { kind: 'welcome'; consume: () => Promise<boolean>; onQuickTour: () => void }
+  | { kind: 'release-notes'; version: string; notes: typeof releaseNotes | undefined }
+);
 
 /** App-owned modal: localized content, native focus isolation and cleanup. */
 export class ApplicationDialog {
@@ -17,11 +23,16 @@ export class ApplicationDialog {
   }
 
   welcome(image: string, consume: () => Promise<boolean>, onQuickTour: () => void): Promise<boolean> {
-    return this.open('welcome.title', 'welcome.description', 'welcome.start', { image, consume, onQuickTour });
+    return this.open('welcome.title', 'welcome.description', 'welcome.start', { kind: 'welcome', image, consume, onQuickTour });
+  }
+
+  releaseNotes(image: string, version: string, notes: typeof releaseNotes | undefined, updated: boolean): Promise<boolean> {
+    return this.open(updated ? 'releaseNotes.updated' : 'releaseNotes.title', 'releaseNotes.unavailable', '',
+      { kind: 'release-notes', image, version, notes });
   }
 
   private open(titleKey: string, messageKey: string, acceptKey: string,
-    welcome?: { image: string; consume: () => Promise<boolean>; onQuickTour: () => void },
+    banner?: BannerDialog,
     choice?: { label: string; checked: boolean }): Promise<boolean> {
     this.dispose();
     const previous = document.activeElement;
@@ -33,12 +44,20 @@ export class ApplicationDialog {
     dialog.append(container);
     // Codex resets dialog margins to zero; never rely on UA auto-centering.
     dialog.style.cssText = 'position:fixed;inset:50% auto auto 50%;margin:0;transform:translate(-50%,-50%);max-height:calc(100dvh - 32px);overflow:auto;box-sizing:border-box;width:min(448px,calc(100vw - 32px));padding:20px;border:1px solid var(--code-codex-dialog-border);border-radius:9px;background:var(--code-codex-dialog-surface);color:var(--code-codex-dialog-text);box-shadow:0 2px 8px #00000012;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif';
-    if (welcome) {
-      dialog.dataset.codeCodexWelcome = 'true';
-      dialog.style.cssText += ';width:min(480px,calc(100vw - 32px));border:0;border-radius:16px;padding:0;visibility:hidden;box-shadow:0 20px 25px -5px #0003';
-      container.dataset.welcome = 'true';
+    const welcome = banner?.kind === 'welcome' ? banner : undefined;
+    const notes = banner?.kind === 'release-notes' ? banner : undefined;
+    if (banner) {
+      dialog.dataset.codeCodexBanner = 'true';
+      if (welcome) {
+        dialog.dataset.codeCodexWelcome = 'true';
+        container.dataset.welcome = 'true';
+      }
+      else dialog.dataset.codeCodexReleaseNotes = 'true';
+      dialog.style.cssText += ';width:min(480px,calc(100vw - 32px));border:0;border-radius:16px;padding:0;box-shadow:0 20px 25px -5px #0003';
+      if (welcome) dialog.style.visibility = 'hidden';
+      container.dataset.banner = banner.kind;
       const style = document.createElement('style');
-      style.textContent = 'dialog[data-code-codex-welcome]::backdrop{background:transparent;backdrop-filter:none}';
+      style.textContent = 'dialog[data-code-codex-banner]::backdrop{background:transparent;backdrop-filter:none}';
       dialog.append(style);
     }
     // Host tokens can disappear independently after an official update. Own a
@@ -70,17 +89,25 @@ export class ApplicationDialog {
       button{box-sizing:border-box;min-width:78px;min-height:34px;padding:6px 18px;border:1px solid var(--code-codex-dialog-border);border-radius:999px;background:var(--code-codex-dialog-surface);color:var(--code-codex-dialog-text);font:600 14px/20px -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;cursor:pointer}
       button[data-accept]{background:var(--code-codex-dialog-action);color:var(--code-codex-dialog-actionText);border-color:transparent}
       button:focus-visible{outline:2px solid var(--code-codex-dialog-focus);outline-offset:3px}
-      :host([data-welcome]){position:relative}
-      :host([data-welcome]) img{display:block;width:100%;height:214px;object-fit:cover}
-      :host([data-welcome]) h2{font-size:23px;line-height:1.25;margin:0 0 14px}
-      :host([data-welcome]) p{font-size:16px;line-height:1.45;opacity:.8}
-      :host([data-welcome]) .content{padding:24px clamp(18px,5vw,32px) 30px;text-align:center}
-      :host([data-welcome]) footer{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:16px}
-      :host([data-welcome]) footer button{min-width:0;min-height:44px;padding-inline:8px}
-      :host([data-welcome]) button[data-cancel]{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:44px;min-width:0;height:44px;padding:0;color:#fff;background:transparent;border:0}
-      :host([data-welcome]) button[data-cancel] svg{display:block;width:18px;height:18px;pointer-events:none}
-      :host([data-welcome]) button[data-cancel]:hover{background:#ffffff25}
-      @media(max-width:440px){:host([data-welcome]) img{height:180px}}
+      :host([data-banner]){position:relative}
+      :host([data-banner]) img{display:block;width:100%;height:214px;object-fit:cover}
+      :host([data-banner]) h2{font-size:23px;line-height:1.25;margin:0 0 14px}
+      :host([data-banner]) .content{padding:24px clamp(18px,5vw,32px) 30px;text-align:center}
+      :host([data-banner="welcome"]) p{font-size:16px;line-height:1.45;opacity:.8}
+      :host([data-banner="welcome"]) footer{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:16px}
+      :host([data-banner="welcome"]) footer button{min-width:0;min-height:44px;padding-inline:8px}
+      :host([data-banner]) button[data-cancel]{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:44px;min-width:0;height:44px;padding:0;color:#fff;background:transparent;border:0}
+      :host([data-banner]) button[data-cancel] svg{display:block;width:18px;height:18px;pointer-events:none}
+      :host([data-banner]) button[data-cancel]:hover{background:#ffffff25}
+      :host([data-banner="release-notes"]) button[data-cancel]{background:#e5e7eb26}
+      :host([data-banner="release-notes"]) button[data-cancel]:hover{background:#e5e7eb40}
+      :host([data-banner="release-notes"]) button[data-cancel] svg{fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round}
+      :host([data-banner="release-notes"]) h2{margin-bottom:5px}
+      .release-baseline{opacity:.78}
+      .release-list{margin:16px 0 0;padding:0;list-style:none;text-align:start}
+      .release-list li+li{margin-top:10px;padding-top:10px;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+      .release-list p{margin-top:2px;opacity:.82}
+      @media(max-width:440px){:host([data-banner]) img{height:180px}}
     </style><h2 id="code-codex-confirm-title"></h2><p id="code-codex-confirm-message"></p><footer><button type="button" data-accept></button><button type="button" data-cancel autofocus></button></footer>`;
     const title = root.querySelector('h2')!;
     const message = root.querySelector('p')!;
@@ -97,32 +124,55 @@ export class ApplicationDialog {
       message.after(label);
     }
     let quickTour: HTMLButtonElement | undefined;
-    if (welcome) {
+    const list = notes?.notes ? document.createElement('ul') : undefined;
+    if (banner) {
       cancel.innerHTML = icons.close;
       const image = document.createElement('img');
       image.alt = '';
-      image.src = welcome.image;
+      image.src = banner.image;
       const content = document.createElement('div');
       content.className = 'content';
       const footer = accept.parentElement!;
-      quickTour = document.createElement('button');
-      quickTour.type = 'button';
-      quickTour.dataset.quickTour = 'true';
-      footer.append(quickTour);
-      content.append(title, message, footer);
+      content.append(title, message);
+      if (welcome) {
+        quickTour = document.createElement('button');
+        quickTour.type = 'button';
+        quickTour.dataset.quickTour = 'true';
+        footer.append(quickTour);
+        content.append(footer);
+      } else {
+        footer.remove();
+        if (list) {
+          message.className = 'release-baseline';
+          list.className = 'release-list';
+          content.append(list);
+        }
+      }
       root.append(image, content, cancel);
     }
     const render = () => {
-      title.textContent = t(titleKey);
-      message.textContent = t(messageKey);
+      const locale = getLocale();
+      title.textContent = notes ? t(titleKey, { version: notes.version }) : t(titleKey);
+      message.textContent = notes?.notes ? t('releaseNotes.since', { version: notes.notes.previousVersion }) : t(messageKey);
+      if (list && notes?.notes) {
+        list.replaceChildren(...notes.notes[locale].map(([label, detail]) => {
+          const item = document.createElement('li');
+          const heading = document.createElement('strong');
+          const copy = document.createElement('p');
+          heading.textContent = label!;
+          copy.textContent = detail!;
+          item.append(heading, copy);
+          return item;
+        }));
+      }
       dialog.setAttribute('aria-label', title.textContent);
       dialog.setAttribute('aria-description', message.textContent);
-      accept.textContent = t(acceptKey);
+      if (!notes) accept.textContent = t(acceptKey);
       if (quickTour) quickTour.textContent = t('welcome.quickTour');
-      if (welcome) cancel.setAttribute('aria-label', t('welcome.close'));
+      if (banner) cancel.setAttribute('aria-label', t(notes ? 'releaseNotes.close' : 'welcome.close'));
       else cancel.textContent = t('dialog.cancel');
       if (choice && checkboxLabel) checkboxLabel.textContent = t(choice.label);
-      dialog.lang = getLocale();
+      dialog.lang = locale;
     };
     render();
     const unsubscribe = subscribeLanguage(render);

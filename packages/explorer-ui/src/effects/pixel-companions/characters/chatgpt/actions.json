@@ -1,0 +1,21 @@
+{
+  "frames": ["rest", "blink", "flutterUp", "flutterPeak", "flutterDown", "glance", "glanceLeft", "glanceRight", "held", "sleep", "celebratePrep", "celebrateSoar", "celebrateHover", "celebrateLand", "heldTuck", "heldSettle", "sleepZ", "sleepFade"],
+  "actions": {
+    "rest": [["rest"]],
+    "blink": [["blink", 115]],
+    "click": [
+      ["flutterUp", 100], ["flutterPeak", 100], ["flutterDown", 80],
+      ["flutterPeak", 100], ["flutterDown", 80], ["flutterPeak", 100], ["flutterDown", 90]
+    ],
+    "hover": [["glance", 420]],
+    "hoverLeft": [["glanceLeft", 420]],
+    "hoverRight": [["glanceRight", 420]],
+    "held": [["held", 500], ["heldTuck", 180], ["heldSettle", 420], ["heldTuck", 180]],
+    "sleep": [["sleep", 650], ["sleepZ", 750], ["sleepFade", 650]],
+    "complete": [
+      ["celebratePrep", 150], ["celebrateSoar", 170], ["celebrateHover", 440], ["celebrateSoar", 180],
+      ["celebrateHover", 440], ["celebrateSoar", 180], ["celebrateHover", 440], ["celebrateSoar", 180],
+      ["celebrateLand", 320]
+    ]
+  }
+}

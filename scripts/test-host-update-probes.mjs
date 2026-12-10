@@ -21,7 +21,7 @@ try{
  const run=(version)=>browser.evaluate(`probe.probeHostUpdate({version:'unknown-compatible',initial:[window[Symbol.for('code-codex:account-host-profile:v1')].initial],shared:['./assets/app-shared-good.js']},${version?JSON.stringify({version,background:[]}):'undefined'})`);
  const before=await browser.evaluate('document.documentElement.outerHTML');
  let r=await run();
- for(const id of ['regression.interfaces','regression.layout','regression.tree-route-mount','regression.models','regression.account-quota-card','regression.account-api-continuation','regression.official-update-handoff','regression.tree-version-startup','regression.tree-version-manual','regression.tree-version-install','regression.startup-video-selection','regression.startup-video-timeline'])assert.equal(r.checks.find(c=>c.id===id)?.status,'passed',id);
+ for(const id of ['regression.interfaces','regression.layout','regression.tree-route-mount','regression.models','regression.account-quota-card','regression.account-api-continuation','regression.official-update-handoff','regression.tree-version-startup','regression.tree-version-manual','regression.tree-version-install','regression.startup-video-selection','regression.startup-video-timeline','regression.lunar-brightness-settings'])assert.equal(r.checks.find(c=>c.id===id)?.status,'passed',id);
  const state=(id,result=r)=>result.checks.find(c=>c.id===id)?.status;
  assert.equal(state('host.interfaces'),'passed');checks.push('Production qualifier accepts real imported fixture modules independently of a version floor');
  assert.equal(state('host.account-native-channel'),'passed');
@@ -180,7 +180,7 @@ try{
  await browser.evaluate(`document.documentElement.removeAttribute('data-code-codex-particle-image-background')`);r=await run();assert.equal(state('host.settings-paint'),'manual');
  await browser.evaluate(`document.querySelector('main').remove();document.querySelector('[role=menubar]').remove();document.documentElement.style.setProperty('--color-text','');document.querySelector('style').remove();`);
  r=await browser.evaluate(`probe.probeHostUpdate({initial:[],shared:[]})`);assert.equal(state('host.layout'),'manual');assert.equal(state('host.menu'),'manual');assert.equal(state('host.theme'),'manual');checks.push('Unmounted views and unavailable theme tokens stay manual');
- const backgroundIds=['background.market-layout','background.split-layout','background.composer-backdrop','background.conversation-top-paint','background.side-panel-paint','background.tree-rail-paint','background.settings-paint','background.nav-page-paint','background.surface-transitions'];
+ const backgroundIds=['background.market-layout','background.market-first-look','background.split-layout','background.composer-backdrop','background.conversation-top-paint','background.side-panel-paint','background.tree-rail-paint','background.settings-paint','background.nav-page-paint','background.surface-transitions'];
  const shellCSS=readFileSync(resolve(ui,'src/inject.ts'),'utf8');
  const productionMarket=readFileSync(resolve(ui,'src/components/styles/status-and-market.ts'),'utf8').split('`')[1];
  const productionSide=readFileSync(resolve(ui,'src/native-side-panel-opacity.ts'),'utf8');
@@ -190,6 +190,13 @@ try{
  await browser.evaluate(backgroundSetup.outputFiles[0].text);
  await browser.evaluate(`(()=>{const owner=Symbol.for('code-codex:document-connection-owner:v2');window[owner]={version:'test',pending:false};const host=document.createElement('div');host.dataset.codeCodexOwned='true';host.attachShadow({mode:'open'});const styles=window.updateFixtureStyles;const css=document.createElement('style');css.textContent=styles.styles;host.shadowRoot.append(css);host.shadowRoot.innerHTML += '<button class="collapsed-tab">Expand</button><div class="preview-market-popover" hidden><div class="preview-market-list">'+['appearance','file-preview','developer-tools'].map(value=>'<section data-preview-market-section="'+value+'" class="preview-market-section"><div style="height:450px">Fixture cards</div></section>').join('')+'</div></div>';document.body.append(host);const shell=document.createElement('style');shell.dataset.codeCodexShellLayout='test';shell.textContent=styles.NATIVE_COMPOSER_BACKDROP_CSS+styles.NATIVE_SIDE_PANEL_OPACITY_CSS+'[data-code-codex-owned][data-placement=inline]+div main [data-app-shell-workspace-layout=split]>[class*=MainContentFrame-]{max-width:100%!important}';document.head.append(shell);window.probeTree=host;})()`);
  assert.ok(productionMarket.includes('overflow: auto'));
+ const marketSeenKey='code-codex:market-seen-plugins:v1';
+ await browser.evaluate(`(()=>{
+  const section=probeTree.shadowRoot.querySelector('[data-preview-market-section="file-preview"]');
+  section.insertAdjacentHTML('beforeend', '<article class="preview-extension"><span data-plugin-icon="fixture-preview">Preview</span></article>');
+  localStorage.setItem(${JSON.stringify(marketSeenKey)},'["original-record"]');
+ })()`);
+
  const beforeBackground=await browser.evaluate(`({dom:document.documentElement.outerHTML,market:probeTree.shadowRoot.innerHTML,scroll:window.scrollY})`);
  const runBackground=(ids=backgroundIds)=>browser.evaluate(`probe.probeHostUpdate({initial:[],shared:[]},{version:'test',background:${JSON.stringify(ids)}})`);
  assert.equal(state('background.nav-page-paint',await runBackground(['background.nav-page-paint'])),'issue');
@@ -199,20 +206,26 @@ try{
  for(const id of backgroundIds)assert.equal(state(id),'passed',JSON.stringify(r.checks.find(c=>c.id===id)));
  assert.equal(state('host.market-scroll'),'manual');assert.equal(state('host.split-layout'),'manual');
  const sceneEvidence=r.checks.filter(check=>check.scope==='isolated-mounted-regression'&&check.evidenceFor?.startsWith('host.'));
- assert.equal(sceneEvidence.length,19);
- assert.equal(new Set(sceneEvidence.map(item=>item.evidenceFor)).size,19);
+ assert.equal(sceneEvidence.length,23);
+ assert.equal(new Set(sceneEvidence.map(item=>item.evidenceFor)).size,23);
  for(const item of sceneEvidence){
   assert.equal(item.status,item.evidenceFor==='host.menu-closed-indicators'?'manual':'passed',JSON.stringify(item));
  }
  assert.deepEqual(await browser.evaluate(`({dom:document.documentElement.outerHTML,market:probeTree.shadowRoot.innerHTML,scroll:window.scrollY})`),beforeBackground);
  assert.equal(await browser.evaluate(`document.querySelectorAll('[data-code-codex-update-sandbox]').length`),0);
  checks.push('Isolated mounts cover background, opacity, tree fold/reopen, split and summary states without changing user UI');
+ assert.equal(await browser.evaluate(`localStorage.getItem(${JSON.stringify(marketSeenKey)})`),'["original-record"]');
+ await browser.evaluate(`probeTree.shadowRoot.querySelector('[data-plugin-icon="fixture-preview"]').removeAttribute('data-plugin-icon')`);
+ const noIntroTarget=await runBackground(['background.market-first-look']);
+ assert.equal(state('background.market-first-look',noIntroTarget),'manual');
+ checks.push('The report exercises first-look category, cloud and quiet reopening in the disposable market without changing user history');
+
  await browser.evaluate(`document.body.insertAdjacentHTML('beforeend','<div id="code-codex-language-popup" popover="manual" hidden><button role="menuitemradio">English</button></div><style data-code-codex-application-menu-style>[data-code-codex-menu-check]{display:inline-flex}</style>')`);
  r=await runBackground(['background.surface-transitions']);
  assert.equal(state('host.menu-closed-indicators'),'manual');
  assert.equal(state('isolated.host.menu-closed-indicators'),'passed');
  await browser.evaluate(`document.querySelector('#code-codex-language-popup').remove();document.querySelector('style[data-code-codex-application-menu-style]').remove();`);
- checks.push('All 19 isolated interface scenarios have individual evidence, including the closed language indicator');
+ checks.push('All 23 isolated interface scenarios have individual evidence, including Dot, preview titlebar clearance and the closed language indicator');
  await browser.evaluate(`(()=>{
   const doc=window[Symbol.for('code-codex:document-connection-owner:v2')];
   doc.nativeBinding='new';doc.retainedAccounts={nativeBinding:'old'};
@@ -446,5 +459,198 @@ try{
  assert.equal(state('host.toolbar-share-paint'),'issue');
  assert.equal(state('host.toolbar-summary'),'passed');
  checks.push('Named rail destinations, cramped toolbar controls and repeated toolbar paint have independent outcomes');
+ const consent=await browser.evaluate(`(async()=>{
+  const owner=Symbol.for('code-codex:document-connection-owner:v2');
+  const capability=Symbol.for('code-codex:application-menu-capability:v1');
+  window[owner]={version:'test'};
+  const calls=[];
+  window[capability]={request:async(method,params)=>{calls.push({method,params});return {status:'unchanged'};}};
+  const button=selector=>document.querySelector('dialog[data-code-codex-application-dialog] div')?.shadowRoot?.querySelector(selector);
+  probe.offerLiveDotCheck('cancel-report');
+  button('[data-cancel]').click();
+  await Promise.resolve();
+  const cancelled=calls.length;
+  probe.offerLiveDotCheck('cancel-report');
+  const reoffered=!!document.querySelector('dialog:modal');
+  probe.offerLiveDotCheck('confirm-report',true);
+  const rail=document.querySelector('aside.app-shell-left-panel');
+  rail.innerHTML='<div data-app-action-sidebar-thread-active="true" data-app-action-sidebar-thread-id="same"><button data-interactive-row-button>Original</button></div><div data-app-action-sidebar-thread-active="true" data-app-action-sidebar-thread-id="same"><button data-interactive-row-button>Pinned copy</button></div>';
+  document.querySelector('main').insertAdjacentHTML('beforeend','<div data-codex-composer-root><textarea>Unsent draft</textarea><button data-testid="stop-button">Stop</button></div>');
+  button('[data-accept]').click();
+  await Promise.resolve();
+  const showedProgress=Boolean(document.querySelector('[data-compatibility-progress]'));
+  const requestedWhileBusy=calls.length;
+  document.querySelector('[data-testid="stop-button"]').remove();
+  await Promise.resolve();
+  const requestedWithDraft=calls.length;
+  const editor=document.querySelector('[data-codex-composer-root] textarea');
+  editor.value='';
+  editor.dispatchEvent(new InputEvent('input',{bubbles:true}));
+  await new Promise(resolve=>setTimeout(resolve,0));
+  editor.parentElement.remove();
+  const status=document.querySelector('[data-compatibility-progress]')?.shadowRoot?.querySelector('i')?.textContent;
+  return {cancelled,reoffered,calls,showedProgress,requestedWhileBusy,requestedWithDraft,status};
+ })()`);
+ assert.deepEqual(consent,{cancelled:0,reoffered:false,showedProgress:true,requestedWhileBusy:0,requestedWithDraft:0,status:'–',calls:[{
+  method:'explorer.host.updates.observe',params:{scope:'live-dot',report:'confirm-report'}
+ }]});
+ checks.push('Confirmed live navigation waits for Stop and unsent draft, then accepts two rows for the same conversation once');
+ const liveDot=await browser.evaluate(`(async()=>{
+  const rail=document.querySelector('aside.app-shell-left-panel');
+  const main=document.querySelector('main');
+  for(const tree of document.querySelectorAll('[data-code-codex-owned][data-placement]'))tree.remove();
+  rail.innerHTML='<div data-app-action-sidebar-thread-active="true" data-app-action-sidebar-thread-id="example"><button data-interactive-row-button aria-current="page">Original</button></div><button data-sidebar-cycle-item data-sidebar-destination="builtin:orbit:example">Dot</button>';
+  const [original,dot]=rail.children;
+  const actions=[];
+  document.hasFocus=()=>true;
+  dot.onclick=()=>{
+    actions.push('dot');
+    original.dataset.appActionSidebarThreadActive='false';
+    dot.setAttribute('aria-current','page');
+    main.innerHTML='<div class="messaging-root messaging-embedded"></div><button data-orbit-profile-trigger aria-expanded="false">Dot profile</button>';
+    const profile=main.querySelector('[data-orbit-profile-trigger]');
+    profile.onclick=()=>{
+      const panel=main.querySelector('[data-orbit-profile]');
+      if(panel){
+        actions.push('profile close');
+        panel.remove();
+        profile.setAttribute('aria-expanded','false');
+      }else{
+        actions.push('profile open');
+        profile.setAttribute('aria-expanded','true');
+        main.insertAdjacentHTML('beforeend','<div data-orbit-profile><div data-summary-panel-variant="dynamic-isle" data-summary-panel-density="compact" style="background-color:rgba(0,0,0,0.66)">Profile</div></div>');
+      }
+    };
+  };
+  original.querySelector('button').onclick=()=>{
+    actions.push('restore');
+    dot.removeAttribute('aria-current');
+    original.dataset.appActionSidebarThreadActive='true';
+    main.replaceChildren();
+  };
+  main.innerHTML='<div data-codex-composer-root><textarea>Unsent draft</textarea></div>';
+  const draft=await probe.runLiveDotCheck();
+  main.replaceChildren();
+  document.documentElement.setAttribute('data-code-codex-glow-horizon-background','true');
+  const result=await probe.runLiveDotCheck(['host.dot-tree-visibility','host.dot-panels-paint']);
+  document.documentElement.removeAttribute('data-code-codex-glow-horizon-background');
+  return {draft:draft.checks[0].status,check:result.checks[0].status,panel:result.checks[1].status,actions,restored:original.dataset.appActionSidebarThreadActive==='true'};
+ })()`);
+ assert.deepEqual(liveDot,{draft:'manual',check:'passed',panel:'passed',actions:['dot','profile open','profile close','restore'],restored:true});
+ checks.push('Confirmed Dot uses the native destination contract, restores the prior row, and skips an unsent draft');
+ const livePreview=await browser.evaluate(`(async()=>{
+  const main=document.querySelector('main');
+  main.innerHTML='<header data-app-shell-titlebar="true" data-pip-obstacle="app-shell-header" style="height:26px"></header>';
+  const tree=document.createElement('div');
+  tree.dataset.codeCodexOwned='true';
+  tree.dataset.placement='inline';
+  tree.attachShadow({mode:'open'}).innerHTML='<div class="preview-market-popover"></div><button class="tree-row" data-node-kind="file" aria-selected="true" data-path="sample.txt">Test file</button>';
+  main.before(tree);
+  let open=0,close=0;
+  tree.shadowRoot.querySelector('button').onclick=()=>{
+    open++;
+    const host=document.createElement('code-codex-main-preview-vlocal');
+    host.style.display='block';
+    const pane=host.attachShadow({mode:'open'});
+    pane.innerHTML='<div class="tab-strip"><button data-tab-kind="file" data-path="sample.txt">File</button><button data-close-path="sample.txt">Close</button></div><div class="preview-content"><pre class="literal-text">Fixture</pre></div>';
+    pane.querySelector('[data-close-path]').onclick=()=>{close++;host.remove();};
+    main.append(host);
+  };
+  const check=await probe.runLiveWindowChecks(['host.preview-titlebar-clearance']);
+  return {open,close,checks:check.checks.map(({id,status})=>({id,status}))};
+ })()`);
+ assert.deepEqual(livePreview,{open:1,close:1,checks:[{id:'host.preview-titlebar-clearance',status:'passed'}]});
+ checks.push('Confirmed native preview opens the selected file through the file-tree row and closes just the test tab');
+ const liveAppearance=await browser.evaluate(`(async()=>{
+  const tree=[...document.querySelectorAll('[data-code-codex-owned="true"]')].find(e=>e.shadowRoot?.querySelector('.preview-market-popover'));
+  const calls=[];
+  tree.checkCompatibilityAppearance=async (kind, inspect)=>{
+    calls.push(kind);
+    await inspect?.();
+    return {status:'passed',detail:'Restored'};
+  };
+  const original=document.querySelector('[data-app-action-sidebar-thread-id]');
+  const bar=document.createElement('div');
+  bar.dataset.appShellApplicationMenuBar='true';
+  bar.dataset.appShellActivePage='true';
+  bar.innerHTML='<button aria-label="Back">Official Back</button>';
+  document.body.append(bar);
+  const settings=document.createElement('button');
+  settings.setAttribute('aria-label','Open profile menu');
+  settings.setAttribute('aria-haspopup','menu');
+  settings.setAttribute('aria-controls','native-profile-menu');
+  document.body.append(settings);
+  settings.onclick=event=>{
+   if(event.detail!==1)return;
+   settings.setAttribute('aria-expanded','true');
+   document.body.insertAdjacentHTML('beforeend','<div role="menu" id="native-profile-menu"><button role="menuitem"><span>Settings</span><kbd>Ctrl+,</kbd></button></div>');
+   const menu=document.getElementById('native-profile-menu');
+   menu.querySelector('button').onclick=()=>{
+    menu.remove();
+    settings.setAttribute('aria-expanded','false');
+    original.dataset.appActionSidebarThreadActive='false';
+    original.hidden=true;
+    const main=document.querySelector('main');
+    main.innerHTML='<section data-settings-panel><nav aria-label="Settings"><button aria-label="Back">Unrelated in-page Back</button><button>General</button></nav></section>';
+    const back=bar.querySelector('button');
+    back.disabled=true;
+    requestAnimationFrame(()=>{back.disabled=false;});
+    back.onclick=()=>{
+     calls.push('native-back');
+     original.hidden=false;
+     original.dataset.appActionSidebarThreadActive='true';
+     main.replaceChildren();
+    };
+   };
+  };
+  original.querySelector('button').onclick=()=>{
+   original.dataset.appActionSidebarThreadActive='true';
+   document.querySelector('main').replaceChildren();
+  };
+  const valid=await probe.runLiveWindowChecks(['host.live-appearance-setting','host.live-background-switch']);
+  const idleCalls=calls.splice(0);
+  document.querySelector('main').insertAdjacentHTML('beforeend','<div data-codex-composer-root><button data-testid="stop-button">Stop</button></div>');
+  const active=await probe.runLiveWindowChecks(['host.live-appearance-setting','host.live-background-switch']);
+  const activeCalls=calls.splice(0);
+  document.querySelector('[data-codex-composer-root]').remove();
+  tree.checkCompatibilityAppearance=async kind=>{
+    calls.push(kind);
+    if(kind==='background')throw Error('Fixture failure before dependent views');
+    return {status:'passed',detail:'Restored'};
+  };
+  const partial=await probe.runLiveWindowChecks(['host.live-appearance-setting','host.live-background-switch','host.market-scroll']);
+  const afterFailureCalls=calls.splice(0);
+  const restored=original.dataset.appActionSidebarThreadActive==='true';
+  bar.hidden=true;
+  const failedReturn=await probe.runLiveWindowChecks(['host.live-appearance-setting','host.market-scroll']);
+  original.hidden=false;
+  original.dataset.appActionSidebarThreadActive='true';
+  document.querySelector('main').replaceChildren();
+  const rail=document.createElement('nav');
+  rail.dataset.appNavigationRail='true';
+  rail.innerHTML='<button data-sidebar-destination="builtin:home">Home</button>';
+  document.body.append(rail);
+  rail.querySelector('button').onclick=()=>{
+   calls.push('native-home');
+   document.querySelector('main').replaceChildren();
+   original.hidden=false;
+  };
+  const activate=original.querySelector('button').onclick;
+  original.querySelector('button').onclick=()=>{
+   calls.push('native-original-row');
+   activate();
+  };
+  const homeReturn=await probe.runLiveWindowChecks(['host.live-appearance-setting']);
+  const homeCalls=calls.splice(0);
+  rail.remove();
+  return {idleCalls,checks:valid.checks.map(c=>c.id),activeCalls,activeChecks:active.checks.length,
+   afterFailureCalls,partial:partial.checks.map(({id,status})=>[id,status]),restored,
+   failedReturn:failedReturn.checks.map(({id,status})=>[id,status]),homeCalls,homeReturn:homeReturn.checks.map(c=>c.status)};
+ })()`);
+ assert.deepEqual(liveAppearance,{idleCalls:['background','native-back','settings'],checks:['host.live-background-switch','host.live-appearance-setting'],activeCalls:[],activeChecks:0,
+  afterFailureCalls:['background','native-back','settings'],partial:[['host.live-background-switch','issue'],['host.live-appearance-setting','passed'],['host.market-scroll','manual']],restored:true,
+  failedReturn:[['host.live-appearance-setting','issue'],['host.market-scroll','manual']],
+  homeCalls:['native-home','native-original-row','settings'],homeReturn:['passed']});
+ checks.push('The active shell Back wins over in-page buttons. When it is unavailable, native Home exposes the original conversation row and restores the exact conversation. Failed steps preserve later results.');
  const result={scope:'isolated browser fixtures; not real-host acceptance',passed:checks.length,checks};writeFileSync(resolve(out,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
 }finally{await browser.close();await new Promise(r=>server.close(r));}
