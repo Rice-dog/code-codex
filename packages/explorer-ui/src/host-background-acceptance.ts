@@ -1,3 +1,6 @@
+import { runFilePreviews } from './host-file-preview-acceptance';
+import { runStartupAcceptance } from './host-startup-acceptance';
+
 type Package = { id: string; version: string };
 type Result = Package & { status: 'passed' | 'manual' | 'issue'; detail: string };
 type Preview = { ready?: Promise<void>; openingComplete?: Promise<void>; dispose(): void };
@@ -46,6 +49,9 @@ async function seedMedia(): Promise<void> {
   localStorage.setItem('code-codex:particle-image-background:v1', JSON.stringify({
     particleCount: 10000, selectedImageIds: [id], activeImageId: id, showSourceImage: true, autoSwitch: false,
   }));
+  // Exercise the full opening and first frame with the supported minimum
+  // resolution and opening duration in the disposable software renderer.
+  localStorage.setItem('code-codex:lunar-earthrise-background:v2', JSON.stringify({ dpr: 0.5, introDuration: 1.2 }));
 }
 
 async function run(packages: Package[]): Promise<Result[]> {
@@ -118,9 +124,11 @@ async function run(packages: Package[]): Promise<Result[]> {
 
 void (async () => {
   try {
-    const packages = await (await fetch('catalog')).json() as Package[];
-    const results = await run(packages);
-    await fetch('result', { method: 'POST', body: JSON.stringify({results}) });
+    const catalog = await (await fetch('catalog')).json() as { backgrounds: Package[]; startupVersion: string | null };
+    const startup = await runStartupAcceptance(catalog.startupVersion);
+    const results = await run(catalog.backgrounds);
+    const previews = await runFilePreviews();
+    await fetch('result', { method: 'POST', body: JSON.stringify({results, previews, startup}) });
   } catch (error) {
     await fetch('result', { method: 'POST', body: JSON.stringify({error: String(error)}) });
   }

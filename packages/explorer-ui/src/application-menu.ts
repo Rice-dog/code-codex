@@ -14,6 +14,7 @@ interface ApplicationMenuActions extends LoginStartupActions {
   toggleExplorer(): void;
   openPreviewMarket(): void;
   openQuickTour(): void;
+  openReleaseNotes(): void;
   openProblemFeedback(): void;
   checkForUpdates(): Promise<boolean>;
   openRuntimeInformation(): void;
@@ -138,6 +139,18 @@ ${MENU_POPUP_SELECTOR} > [data-code-codex-login-startup] {
 [data-code-codex-menu-check][hidden] { display: none; }
 [aria-checked="false"] > [data-code-codex-menu-check] { visibility: hidden; }
 ${MENU_POPUP_SELECTOR} > button:disabled { opacity: .6; cursor: default; }
+${MENU_POPUP_SELECTOR} > button[data-code-codex-host-updates-retry][aria-busy="true"] {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:progress;
+}
+${MENU_POPUP_SELECTOR} > button[data-code-codex-host-updates-retry][aria-busy="true"]::after {
+  content:"";width:12px;height:12px;box-sizing:border-box;flex:none;
+  border:1.5px solid currentColor;border-inline-end-color:transparent;border-radius:50%;
+  animation:code-codex-host-recheck-spin .8s linear infinite;
+}
+@keyframes code-codex-host-recheck-spin { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce) {
+  ${MENU_POPUP_SELECTOR} > button[data-code-codex-host-updates-retry][aria-busy="true"]::after {animation:none;}
+}
 /* A fresh read blocks writes without flashing the normal menu foreground. */
 ${MENU_POPUP_SELECTOR} > button:disabled[data-code-codex-startup-read="true"] { opacity: 1; }
 [data-code-codex-submenu-chevron] {
@@ -348,18 +361,22 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
   quickTourItem.tabIndex = -1;
   quickTourItem.setAttribute('role', 'menuitem');
   quickTourItem.dataset.codeCodexQuickTourAction = 'true';
+  const releaseNotesItem = document.createElement('button');
+  releaseNotesItem.type = 'button';
+  releaseNotesItem.tabIndex = -1;
+  releaseNotesItem.setAttribute('role', 'menuitem');
   const feedbackItem = document.createElement('button');
   feedbackItem.type = 'button';
   feedbackItem.tabIndex = -1;
   feedbackItem.setAttribute('role', 'menuitem');
-  popup.append(treeItem, marketItem, quickTourItem, feedbackItem, runtimeItem, installationItem, compatibility.item, language.item, separator, updateItem, repositoryItem, uninstallSeparator, loginStartupItem, restartItem, uninstallItem);
+  popup.append(treeItem, marketItem, quickTourItem, releaseNotesItem, feedbackItem, runtimeItem, installationItem, compatibility.item, language.item, separator, updateItem, repositoryItem, uninstallSeparator, loginStartupItem, restartItem, uninstallItem);
 
   // Keep this sibling separate from Codex's React-owned Radix menubar. It
   // shares the visual row without joining Radix's private keyboard collection.
   mount.topBar.insertBefore(host, mount.menubar.nextSibling);
   document.body.append(popup, languagePopup, compatibility.panel);
 
-  const items: HTMLElement[] = [treeItem, marketItem, quickTourItem, feedbackItem, runtimeItem, installationItem, compatibility.item, language.item, updateItem, repositoryItem, loginStartupItem, restartItem, uninstallItem];
+  const items: HTMLElement[] = [treeItem, marketItem, quickTourItem, releaseNotesItem, feedbackItem, runtimeItem, installationItem, compatibility.item, language.item, updateItem, repositoryItem, loginStartupItem, restartItem, uninstallItem];
   for (const [name, group] of [
     ['main', items],
     ['compatibility', [compatibilityToggle, hostUpdatesItem, retryUpdatesItem]],
@@ -404,6 +421,7 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
     renderCompatibility();
     treeItem.textContent=t(actions.isExplorerVisible()?'menu.hideTree':'menu.showTree');
     quickTourItem.textContent = t('welcome.quickTour');
+    releaseNotesItem.textContent = t('menu.releaseNotes');
     feedbackItem.textContent = t('menu.problemFeedback');
     for(const [item,key] of [[marketItem,'menu.market'],[runtimeItem,'menu.runtime'],[retryUpdatesItem,'menu.hostUpdatesRetry'],[installationItem,'menu.installation'],[repositoryItem,'menu.repository']] as const)item.textContent=t(key);
     renderActionProgress();
@@ -628,6 +646,7 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
   treeItem.addEventListener("click", () => { close(); actions.toggleExplorer(); }, { signal });
   marketItem.addEventListener("click", () => { close(); actions.openPreviewMarket(); }, { signal });
   quickTourItem.addEventListener('click', () => { close(true); actions.openQuickTour(); }, { signal });
+  releaseNotesItem.addEventListener('click', () => { close(true); actions.openReleaseNotes(); }, { signal });
   feedbackItem.addEventListener('click', () => {
     if (popup.inert) return;
     close(true);

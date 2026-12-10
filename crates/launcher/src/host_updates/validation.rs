@@ -123,6 +123,15 @@ fn identity(dir:&Path,id:&str)->io::Result<Value>{
     let latest=read_json(&dir.join("latest.json"))?;
     identity_for(dir,id,&latest,&read_inventory(&id_path(dir,latest["id"].as_str().unwrap())?)?)
 }
+pub(super) fn legacy_anchor(dir: &Path, latest: &Value) -> io::Result<Option<String>> {
+    if latest["anchorId"].is_string() || latest["type"] != "analysis_refresh" {
+        return Ok(None);
+    }
+    let id = latest["id"].as_str().ok_or_else(|| io::Error::other("HOST_UPDATE_REPORT_PENDING"))?;
+    let current = read_inventory(&id_path(dir, id)?)?;
+    Ok(Some(anchor_from(dir, latest, &current)?.0))
+}
+
 fn identity_for(dir:&Path,id:&str,latest:&Value,current:&InventoryInput)->io::Result<Value>{
     let inventory_id=latest["id"].as_str().ok_or_else(||io::Error::other("HOST_UPDATE_REPORT_PENDING"))?;
     let digests=|id:&str|->io::Result<(String,String)>{
@@ -282,7 +291,9 @@ fn summarize_with_registry(report: &Value, executed: &[Value], registry: Value) 
                 else if linked.iter().all(|check|check["status"]=="passed"){"observed"}
                 else{"pending"};
             let status=if evidence_status=="issue"{"issue"}
-                else if mapping["complete"]==true&&evidence_status=="observed"{"passed"}else{"manual"};
+                else if mapping["complete"]==true&&evidence_status=="observed"
+                && mapping["requiredScope"].as_str().is_none_or(|scope| linked.iter().all(|check| check["scope"]==scope))
+                {"passed"}else{"manual"};
             feature_checks.push(json!({"id":scenario,"legacyId":format!("{id}.scenario.{n}"),"status":status,
                 "scope":"behavioral-acceptance","evidenceStatus":evidence_status,"detail":required,
                 "reason":rule["manualReason"],"steps":rule["manualSteps"],"evidence":linked}));
@@ -301,7 +312,7 @@ fn summarize_with_registry(report: &Value, executed: &[Value], registry: Value) 
     let counts = json!({"all":changes.len(),"noImpact":count("no_impact"),"passed":count("passed"),"issues":count("issue"),"manual":count("manual"),"manualGroups":features.iter().filter(|f|f["checks"].as_array().is_some_and(|c|c.iter().any(|c|c["status"]=="manual"))).count()+usize::from(unknown)});
     let check_counts = json!({"passed":checks.iter().filter(|c|c["status"]=="passed").count(),"issues":checks.iter().filter(|c|c["status"]=="issue").count(),"manual":checks.iter().filter(|c|c["status"]=="manual").count()});
     let evidence_counts=json!({"passed":evidence.iter().filter(|c|c["status"]=="passed").count(),"issues":evidence.iter().filter(|c|c["status"]=="issue").count(),"manual":evidence.iter().filter(|c|c["status"]=="manual").count()});
-    json!({"changes":changes,"features":features,"automatedChecks":checks,"isolatedEvidence":evidence,"evidenceCounts":evidence_counts,"counts":counts,"checkCounts":check_counts,"problemCount":problem_ids.len(),"scenarioCount":scenarios.len(),"unknownChangesRequireReview":unknown,"coverage":"Live host reads, isolated mounted regressions and full behavioral acceptance are reported independently. Isolated probes exercise production styles or markup without opening or scrolling user surfaces. Account cards can reuse already cached state. No login, account mutation, inference, navigation or provider billing was performed."})
+    json!({"changes":changes,"features":features,"automatedChecks":checks,"isolatedEvidence":evidence,"evidenceCounts":evidence_counts,"counts":counts,"checkCounts":check_counts,"problemCount":problem_ids.len(),"scenarioCount":scenarios.len(),"unknownChangesRequireReview":unknown,"coverage":"Live host reads, isolated regressions and complete behavioral acceptance have distinct evidence. Confirmed window actions record their navigation and restoration separately. Account cards may reuse cached state."})
 }
 fn markdown(result: &Value) -> String {
     let mut s = format!("# Official Codex compatibility validation\n\nReport: {}. Official version: {}.\n\n{} recorded changes: {} no impact, {} passed, {} found issues, {} require manual acceptance.\n\nAutomatic checks: {} passed, {} found issues, {} unavailable. Partial checks do not mean a full functional pass.\n\nRules: {}; engine: {}.\n\n{}\n\n## Executed automatic checks\n\n",result["identity"]["reportId"],result["version"],result["counts"]["all"],result["counts"]["noImpact"],result["counts"]["passed"],result["counts"]["issues"],result["counts"]["manual"],result["checkCounts"]["passed"],result["checkCounts"]["issues"],result["checkCounts"]["manual"],result["identity"]["registryHash"],result["identity"]["engineHash"],result["coverage"].as_str().unwrap_or(""));
@@ -371,7 +382,7 @@ fn markdown(result: &Value) -> String {
     s += "\n## Every recorded change\n\n";
     for c in result["changes"].as_array().into_iter().flatten() { s += &format!("- {} `{}`; dependencies {}\n",c["status"].as_str().unwrap_or("manual"),c["path"].as_str().unwrap_or("").replace(['`','\n','\r'],"_"),c["dependencyIds"]); }
     s += &format!("\nObserved components: {}. Document: {}.\n",result["components"],result["observedDocument"]);
-    s += "\nThe inventory baseline is not a compatibility certificate. Original report/snapshot bytes and earlier validation runs are retained.\n";
+    s += "\nThe inventory baseline is not a compatibility certificate. Supporting report/snapshot bytes and the latest five complete validations are retained.\n";
     s
 }
 fn update_activation_check(document: &Value) -> Value {
@@ -435,9 +446,14 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
     let (id,report)=anchor_from(&dir,&latest,&current)?;
     let identity=identity_for(&dir,&id,&latest,&current)?;
     let mut checks = vec![check("package.inventory",if report["complete"]==true{"passed"}else{"issue"},"inventory-integrity",if report["complete"]==true{"The recorded official inventory is complete. This is not functional validation."}else{"The inventory is incomplete; removed files and no-impact results cannot be certified."})];
+    if id != latest["id"] {
+        // anchor_from already qualified the update and its exact component set.
+        checks.push(check("package.compatibility-anchor", "passed", "inventory-integrity",
+            "The current inventory refresh retained a distinct update anchor matching the official desktop package and registered Runtime set."));
+    }
     let mut launch_contract = check("isolated.host.startup-first-visible-frame",
         if crate::early_startup::presentation_contract_ok() {"passed"} else {"issue"},
-        "local-synthetic-contract","The production startup classifier covers timely composition, late acquisition, interrupted readback and missing cold-launch evidence.");
+        "local-synthetic-contract","The production startup classifier covers full-client composition, earlier single-corner receipts, late acquisition and missing cold-launch evidence.");
     launch_contract["evidenceFor"]=json!("host.startup-first-visible-frame");
     checks.push(launch_contract);
     let relay = crate::accounts::check_relay_header_contract();
@@ -471,6 +487,20 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
         } else {
             "The native chat and local executor do not consistently use the verified primary store selection."
         }));
+    let git_history = crate::bridge::git_history_contract_ok();
+    checks.push(check("regression.git-history-records", if git_history {"passed"} else {"issue"},
+        "local-synthetic-contract", if git_history {
+            "Production history, commit metadata and changed-file parsers processed valid, empty and malformed records. No workspace or Git process was used."
+        } else { "The production Git history record contract failed." }));
+    let fixture = |passed| if passed { "passed" } else { "issue" };
+    checks.push(check("regression.context-checkpoint", fixture(crate::accounts::check_context_checkpoint()),
+        "local-synthetic-contract", "A temporary archive exercises production official/API checkpoint selection, readable handoff, unknown provenance and original-byte preservation."));
+    checks.push(check("regression.context-recovery", fixture(crate::accounts::check_context_recovery()),
+        "local-synthetic-contract", "Production recovery exercised exact sent-error attribution, historical isolation, clean replay input and preservation of prior request evidence."));
+    checks.push(check("regression.context-companion-record", fixture(crate::accounts::check_companion_context()),
+        "local-synthetic-contract", "Production companion-page qualification accepts verified metadata as quoted user context and refuses malformed or orphan records."));
+    checks.push(check("regression.context-fingerprints", fixture(crate::accounts::check_context_fingerprints()),
+        "local-synthetic-contract", "Production cache fingerprints cover canonical full input, checkpoint boundaries, changed instructions and exclusion of delta requests."));
     let report_version = report["version"].as_str().unwrap_or_default().to_owned();
     let report_package=report["package"].as_str().unwrap_or_default().to_owned();
     let stored=current.snapshot.as_ref().filter(|snapshot|snapshot["complete"]==true)
@@ -487,7 +517,7 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
         Ok::<_, crate::accounts::AccountError>((installation.version==report_version&&installation.package_full_name.as_deref()==Some(report_package.as_str()))
             .then(||{
                 let process=endpoint.and_then(|endpoint|crate::process_guard::AttachedProcess::for_listener(endpoint.port(),&installation.executable).ok());
-                let active=runtime::observe_active(&registered,process.as_ref());
+                let active=runtime::observe_active(&registered,process.as_ref(),&installation.executable);
                 let browser=process.as_ref().map(|process|browser_observation::read(&report_package,process));
                 let runtime_manifest=manifest_entry.as_ref().map(|(pkg,digest)|runtime::declared_tools(pkg,digest)).unwrap_or_default();
                 let history=process.as_ref().map(|process|{
@@ -500,13 +530,14 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
     let wrong_version = matches!(&discovery, Ok(Ok(None)));
     let mut verified_host=None;
     let mut active_runtime=Vec::new();
+    let mut desktop_backend=None;
     let mut browser_observation=None;
     let mut runtime_manifest=Value::Null;
     let mut history=Vec::new();
     let manifest = match discovery {
         Ok(Ok(Some((Ok(manifest),process,active,browser,declared,attempts)))) => {
             verified_host=process;
-            active_runtime=active;
+            (active_runtime,desktop_backend)=active;
             browser_observation=browser;
             runtime_manifest=declared;
             history=attempts;
@@ -520,7 +551,7 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
         }
         Ok(Ok(Some((Err(error),process,active,browser,declared,attempts)))) => {
             verified_host=process;
-            active_runtime=active;
+            (active_runtime,desktop_backend)=active;
             browser_observation=browser;
             runtime_manifest=declared;
             history=attempts;
@@ -541,6 +572,12 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
     let mut runtime_check=check("host.active-primary-runtime",if active_runtime.is_empty(){"manual"}else{"passed"},
         "verified-official-process",if active_runtime.is_empty(){"No verified official child image matched a registered PrimaryRuntime package."}
         else{"The running official child images match the listed registered PrimaryRuntime packages."});
+    if let Some(pid)=desktop_backend {
+        runtime_check["desktopBackend"]=json!({"pid":pid,"image":"resources/codex.exe","distribution":"official-desktop-package"});
+        if active_runtime.is_empty() {
+            runtime_check["detail"]=json!("The live backend is the official desktop package's bundled codex.exe. No running child matched a registered PrimaryRuntime package.");
+        }
+    }
     runtime_check["processes"]=json!(active_runtime);
     runtime_check["toolchains"]=json!(runtime::impacted_tools(report["changes"].as_array().map_or(&[],Vec::as_slice),&runtime_manifest,&active_runtime));
     checks.push(runtime_check);
@@ -590,6 +627,11 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
         let (run,events)=crate::runtime_log::plugin_observations();
         let phases=plugin_phase_check(&observed_document,&checks,&run,&events);
         checks.push(phases);
+        if let Some(prior) = previous.as_ref().filter(|prior| prior["identity"] == identity)
+            .and_then(|prior| prior["reportPath"].as_str())
+            .and_then(|path| read_validation(&dir, path).ok()) {
+            retain_live_window_results(&mut checks, &prior, &identity, &observed_document);
+        }
     }
     if deep && let Some(cancel) = cancel.as_ref() {
         let initial = publish(&dir, &report, &latest, identity.clone(), &checks, observed_document.clone(), host_observed)?;
@@ -599,7 +641,8 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
             return Ok(json!({"status":"cancelled"}));
         }
         let error = result.as_ref().err().map(ToString::to_string);
-        let samples = result.unwrap_or(Value::Null);
+        let packet = result.unwrap_or(Value::Null);
+        let samples = &packet["results"];
         let expected = crate::plugin_store::compatibility_background_packages();
         let observed = samples.as_array().map_or(0, Vec::len);
         let issues = samples.as_array().into_iter().flatten().any(|sample|sample["status"]=="issue");
@@ -609,7 +652,7 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
         let mut outcome = check("host.background-preview-acceptance", kind, "isolated-production-renderer",
             &format!("Sampled {observed} of {expected} background packages. Package, first-frame and release outcomes are recorded per plugin."));
         if let Some(error) = error { outcome["detail"] = json!(error); }
-        outcome["samples"] = samples;
+        outcome["samples"] = samples.clone();
         outcome["complete"] = json!(complete);
         let lock = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join("validation.lock"))?;
         if lock.try_lock().is_err() { return Ok(json!({"status":"busy","reportPath":initial["reportPath"]})); }
@@ -628,13 +671,87 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
         } else {
             checks.push(outcome);
         }
-        return publish(&dir,&report,&latest,identity,&checks,observed_document,host_observed);
+        let startup = &packet["startup"];
+        let startup_check = check("host.startup-playback-acceptance", startup["status"].as_str().unwrap_or("manual"),
+            "isolated-production-renderer", startup["detail"].as_str().unwrap_or("The isolated startup playback check did not return a result."));
+        checks.retain(|result| result["id"] != startup_check["id"]);
+        checks.push(startup_check);
+        if let Some(backgrounds) = samples.as_array() {
+            for sample in backgrounds {
+                let (Some(id), Some(state), Some(detail)) =
+                    (sample["id"].as_str(), sample["status"].as_str(), sample["detail"].as_str()) else { continue; };
+                let evidence_id = format!("isolated.background.{id}.render");
+                let mut evidence = check(&evidence_id, state, "isolated-production-renderer", detail);
+                evidence["evidenceFor"] = json!("host.background-preview-acceptance");
+                if let Some(previous) = checks.iter_mut().find(|check| check["id"] == evidence_id) {
+                    *previous = evidence;
+                } else {
+                    checks.push(evidence);
+                }
+            }
+        }
+        if let Some(previews) = packet["previews"].as_array() {
+            for sample in previews {
+                if let (Some(id), Some(state), Some(detail)) = (sample["id"].as_str(), sample["status"].as_str(), sample["detail"].as_str()) {
+                    let live = format!("host.plugin-{id}");
+                    let mut evidence = check(&format!("isolated.{live}.render"), state, "isolated-production-renderer", detail);
+                    evidence["evidenceFor"] = json!(live);
+                    checks.push(evidence);
+                }
+            }
+        }
+        let offer_dot=host_observed&&checks.iter().any(|check|check["id"].as_str().is_some_and(|id|(LIVE_WINDOW_CHECKS.contains(&id)||LIVE_WINDOW_OBSERVATIONS.contains(&id)))&&check["status"]=="manual");
+        let published=publish(&dir,&report,&latest,identity,&checks,observed_document,host_observed)?;
+        drop(lock);
+        if offer_dot && !cancel.is_cancelled() {
+            if let (Some(endpoint),Some(path))=(endpoint,published["reportPath"].as_str()) {
+                let needs_navigation=checks.iter().any(|check| check["status"]=="manual" &&
+                    matches!(check["id"].as_str(),Some("host.dot-tree-visibility"|"host.dot-background-paint"|
+                        "host.dot-panels-paint"|"host.live-appearance-setting"|"host.settings-paint")));
+                let expression=format!("(()=>{{{PROBE_SOURCE};codeCodexHostUpdateProbe.offerLiveDotCheck({},{});return true;}})()",
+                    json!(path),needs_navigation);
+                let _=crate::accounts::host::evaluate(endpoint,&expression).await;
+            }
+        }
+        return Ok(published);
     }
     publish(&dir,&report,&latest,identity,&checks,observed_document,host_observed)
 }
 
 const PROBE_SOURCE:&str=include_str!("../../../../packages/explorer-ui/dist/host-update-probes.js");
-pub(crate) async fn observe(scope:&str)->io::Result<Value>{
+const LIVE_WINDOW_CHECKS:&[&str]=&["host.dot-tree-visibility","host.preview-titlebar-clearance","host.live-appearance-setting","host.live-background-switch"];
+const LIVE_WINDOW_OBSERVATIONS:&[&str]=&[
+    "host.dot-background-paint","host.dot-panels-paint","host.settings-paint",
+    "host.workspace-backing-paint","host.conversation-top-paint","host.toolbar-share-paint",
+    "host.market-scroll","host.background-hover-preview",
+];
+fn read_validation(dir: &Path, relative: &str) -> io::Result<Value> {
+    let file = Path::new(relative).with_extension("json");
+    if file.components().any(|part| !matches!(part, std::path::Component::Normal(_))) {
+        return Err(io::Error::other("HOST_UPDATE_REPORT_PATH"));
+    }
+    read_json(&dir.join(file))
+}
+
+fn retain_live_window_results(checks: &mut [Value], prior: &Value, identity: &Value, document: &Value) {
+    if document.is_null() || prior["identity"] != *identity || prior["observedDocument"] != *document {
+        return;
+    }
+    for row in prior["automatedChecks"].as_array().into_iter().flatten() {
+        let Some(id) = row["id"].as_str() else { continue; };
+        if !(LIVE_WINDOW_CHECKS.contains(&id) || LIVE_WINDOW_OBSERVATIONS.contains(&id))
+            || row["scope"] != "actual-host-confirmed-action"
+            || !matches!(row["status"].as_str(), Some("passed" | "issue")) {
+            continue;
+        }
+        if let Some(current) = checks.iter_mut().find(|check| check["id"] == id
+            && check["status"] == "manual") {
+            *current = row.clone();
+        }
+    }
+}
+
+pub(crate) async fn observe(scope:&str, consent_report:Option<&str>)->io::Result<Value>{
     let Some(endpoint)=endpoint() else{return Ok(json!({"status":"unavailable"}));};
     let dir=directory()?;
     let latest=read_json(&dir.join("latest.json"))?;
@@ -642,47 +759,83 @@ pub(crate) async fn observe(scope:&str)->io::Result<Value>{
     if !matches!(current["status"].as_str(),Some("manual_required"|"issues_found"))||current["hostObserved"]!=true {
         return Ok(json!({"status":"unchanged"}));
     }
-    let relative=current["reportPath"].as_str().ok_or_else(||io::Error::other("HOST_UPDATE_REPORT_PENDING"))?;
-    let file=Path::new(relative).with_extension("json");
-    if file.components().any(|c|!matches!(c,std::path::Component::Normal(_))){
-        return Err(io::Error::other("HOST_UPDATE_REPORT_PATH"));
-    }
-    let previous=read_json(&dir.join(file))?;
-    let mut checks=previous["automatedChecks"].as_array().cloned().unwrap_or_default();
-    let requested:&[&str]=match scope {
-        "account"=> &["host.account-execution-owner","host.account-execution-route","host.account-hot-handoff"],
-        "market"=> &["host.market-scroll","host.background-hover-preview"],
-        _=> return Err(io::Error::other("HOST_UPDATE_SCOPE")),
+    let relative = current["reportPath"].as_str().ok_or_else(||io::Error::other("HOST_UPDATE_REPORT_PENDING"))?;
+    let mut previous = read_validation(&dir, relative)?;
+    let requested: &[&str] = match scope {
+        "account" => &["host.account-execution-owner","host.account-execution-route","host.account-hot-handoff"],
+        "market" => &["host.market-scroll","host.background-hover-preview"],
+        "live-dot" if current["deepBackgroundAcceptance"] == true => {
+            let Some(consent) = consent_report else { return Ok(json!({"status":"stale_document"})); };
+            if consent != relative {
+                let authorised = read_validation(&dir, consent)?;
+                if authorised["identity"] != previous["identity"] ||
+                    authorised["observedDocument"] != previous["observedDocument"] {
+                    return Ok(json!({"status":"stale_document"}));
+                }
+            }
+            LIVE_WINDOW_CHECKS
+        }
+        "live-dot" => return Ok(json!({"status":"stale_document"})),
+        _ => return Err(io::Error::other("HOST_UPDATE_SCOPE")),
     };
+    let mut checks = previous["automatedChecks"].as_array().cloned().unwrap_or_default();
     let handoff=|c:&Value| c["id"]=="host.account-hot-handoff";
-    let refreshable=|c:&Value| c["id"].as_str().is_some_and(|id|requested.contains(&id))
+    let refreshable=|c:&Value| c["id"].as_str().is_some_and(|id| requested.contains(&id) || (scope=="live-dot" && LIVE_WINDOW_OBSERVATIONS.contains(&id)))
         && (c["status"]=="manual" || (handoff(c) && c["status"]=="issue"));
     if !checks.iter().any(refreshable){
         return Ok(json!({"status":"unchanged"}));
     }
-    let expression=format!("(()=>{{{PROBE_SOURCE};return codeCodexHostUpdateProbe.observeHostUpdate({});}})()",json!(scope));
-    let latest_view=crate::accounts::host::evaluate(endpoint,&expression).await.map_err(|error|io::Error::other(error.message))?;
+    let latest_view=if scope=="live-dot" {
+        if !crate::accounts::official_threads_idle(endpoint).await || !super::preference().is_ok_and(|value|value.enabled) {
+            return Ok(json!({"status":"active_or_unavailable"}));
+        }
+        let ids:Vec<&str>=checks.iter().filter(|c|refreshable(c)).filter_map(|c|c["id"].as_str()).collect();
+        if status(&dir)?["identity"] != current["identity"] { return Ok(json!({"status":"stale_document"})); }
+        let expression=format!("(()=>{{{PROBE_SOURCE};return codeCodexHostUpdateProbe.runLiveWindowChecks({});}})()",json!(ids));
+        crate::accounts::host::evaluate_budget(endpoint,&expression,std::time::Duration::from_secs(32)).await
+    } else {
+        let expression=format!("(()=>{{{PROBE_SOURCE};return codeCodexHostUpdateProbe.observeHostUpdate({});}})()",json!(scope));
+        crate::accounts::host::evaluate(endpoint,&expression).await
+    }.map_err(|error|io::Error::other(error.message))?;
     let document=&latest_view["document"];
     if document.is_null()||document!=&previous["observedDocument"] {
         return Ok(json!({"status":"stale_document"}));
     }
     let lock=fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join("validation.lock"))?;
-    if lock.try_lock().is_err() || status(&dir)?["reportPath"]!=current["reportPath"] {
-        return Ok(json!({"status":"busy"}));
+    if lock.try_lock().is_err() { return Ok(json!({"status":"busy"})); }
+    let recent = status(&dir)?;
+    if recent["reportPath"] != current["reportPath"] {
+        if scope != "live-dot" || recent["identity"] != current["identity"] {
+            return Ok(json!({"status":"busy"}));
+        }
+        let newest = read_validation(&dir, recent["reportPath"].as_str().ok_or_else(||io::Error::other("HOST_UPDATE_REPORT_PENDING"))?)?;
+        if newest["observedDocument"] != *document { return Ok(json!({"status":"stale_document"})); }
+        checks = newest["automatedChecks"].as_array().cloned().unwrap_or_default();
+        previous = newest;
     }
     let mut advanced=false;
     for item in latest_view["checks"].as_array().into_iter().flatten() {
-        if item["status"]=="manual" && !handoff(item){continue;}
+        if item["status"]=="manual" && !handoff(item) && scope!="live-dot"{continue;}
         if let Some(check)=checks.iter_mut().find(|c| c["id"]==item["id"] && refreshable(c) && *c!=item){
             *check=item.clone();
             advanced=true;
         }
     }
-    if !advanced{return Ok(json!({"status":"unchanged"}));}
+    let live_outcome=if scope=="live-dot" {
+        let results=latest_view["checks"].as_array();
+        if results.is_some_and(|rows|rows.iter().any(|item|item["status"]=="issue")) {"issue"}
+        else if results.is_some_and(|rows| previous["automatedChecks"].as_array().into_iter().flatten()
+            .filter(|item| refreshable(item))
+            .all(|item| rows.iter().any(|row| row["id"] == item["id"] && row["status"] == "passed"))) {"passed"}
+        else {"manual"}
+    } else {"manual"};
+    if !advanced{return Ok(json!({"status":"unchanged","liveOutcome":live_outcome}));}
     checks.extend(previous["isolatedEvidence"].as_array().into_iter().flatten().cloned());
     let inventory=read_inventory(&id_path(&dir,latest["id"].as_str().ok_or_else(||io::Error::other("HOST_UPDATE_REPORT_PENDING"))?)?)?;
     let (_,report)=anchor_from(&dir,&latest,&inventory)?;
-    publish(&dir,&report,&latest,previous["identity"].clone(),&checks,document.clone(),true)
+    let mut result=publish(&dir,&report,&latest,previous["identity"].clone(),&checks,document.clone(),true)?;
+    if scope=="live-dot" { result["liveOutcome"]=json!(live_outcome); }
+    Ok(result)
 }
 fn publish(dir:&Path,report:&Value,latest:&Value,identity:Value,checks:&[Value],document:Value,host_observed:bool)->io::Result<Value>{
     let id=identity["reportId"].as_str().ok_or_else(||io::Error::other("HOST_UPDATE_REPORT_PENDING"))?.to_owned();
@@ -701,6 +854,9 @@ fn publish(dir:&Path,report:&Value,latest:&Value,identity:Value,checks:&[Value],
             result["components"]["runtime"]["active"]=json!(processes);
         }
         result["components"]["runtime"]["toolchains"]=runtime["toolchains"].clone();
+        if let Some(desktop_backend)=runtime.get("desktopBackend"){
+            result["components"]["runtime"]["desktopBackend"]=desktop_backend.clone();
+        }
     }
     result["hostObserved"]=json!(host_observed);
     let deep = checks.iter().any(|check| check["id"]=="host.background-preview-acceptance" && check["complete"]==true);
@@ -727,12 +883,16 @@ fn publish(dir:&Path,report:&Value,latest:&Value,identity:Value,checks:&[Value],
         "observedMs":result["observedMs"],"counts":result["counts"],"checkCounts":result["checkCounts"],
         "evidenceCounts":result["evidenceCounts"],"reportPath":format!("{relative}/validation.md")});
     let scan_lock=fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join("scan.lock"))?;
-    if scan_lock.try_lock_shared().is_err() || read_json(&dir.join("latest.json"))?["id"]!=latest["id"] {
+    if scan_lock.try_lock().is_err() || read_json(&dir.join("latest.json"))?["id"]!=latest["id"] {
         return Ok(json!({"status":"superseded","reportPath":index["reportPath"]}));
     }
     let previous=read_json(&dir.join("validation-latest.json")).ok();
     let previous_live=previous.as_ref().is_some_and(|saved|saved["identity"]==index["identity"]&&saved["hostObserved"]==true);
     if host_observed||!previous_live { publish_index(dir,&index,previous.as_ref())?; }
+    if let Err(error) = super::retention::prune(dir) {
+        crate::runtime_log::record("compatibility", "host-update.retention", "failed",
+            json!({"error":error.to_string()}));
+    }
     crate::runtime_log::record("compatibility","host-update.validation",index["status"].as_str().unwrap_or_default(),
         json!({"reportId":id,"counts":index["counts"],"checkCounts":index["checkCounts"],"registryHash":registry_hash(),"engineHash":engine_hash()}));
     Ok(index)

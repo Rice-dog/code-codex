@@ -114,6 +114,9 @@ pub(super) fn guard(root:&Path,owner:&host::Owner,action:&str)->Result<()> {
 async fn official(endpoint:CdpEndpoint,params:Value)->Result<Value>{
  response(official_value(endpoint,params).await?)
 }
+pub(crate) async fn official_threads_idle(endpoint:CdpEndpoint)->bool{
+ official(endpoint,json!({"mode":"check"})).await.is_ok_and(|value|value["idle"]==true)
+}
 async fn official_value(endpoint:CdpEndpoint,params:Value)->Result<Value>{
  let source=include_str!("primary_host.js").replace("__PROFILE__",&host::profile().to_string()).replace("__PARAMS__",&params.to_string());
  host::evaluate_budget(endpoint,&source,Duration::from_secs(20)).await

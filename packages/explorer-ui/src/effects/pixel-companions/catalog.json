@@ -1,0 +1,35 @@
+{
+  "default": "cat",
+  "characters": {
+    "cat": {
+      "name": "CCat",
+      "size": 38,
+      "previewOffsetY": 0,
+      "nameZh": "小C"
+    },
+    "claude": {
+      "name": "Crab",
+      "size": 48,
+      "previewOffsetY": -5,
+      "nameZh": "小克"
+    },
+    "deepseek": {
+      "name": "Blue Whale",
+      "size": 48,
+      "previewOffsetY": -5,
+      "nameZh": "小蓝"
+    },
+    "chatgpt": {
+      "name": "White Dragon",
+      "size": 38,
+      "previewOffsetY": 0,
+      "nameZh": "龙娘"
+    },
+    "naiwa": {
+      "name": "Naiwa",
+      "size": 38,
+      "previewOffsetY": 0,
+      "nameZh": "奶蛙"
+    }
+  }
+}

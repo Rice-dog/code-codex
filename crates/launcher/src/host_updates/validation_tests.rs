@@ -1,6 +1,37 @@
 use super::*;
 
 #[test]
+fn scheduled_context_probes_use_the_production_contracts() {
+    assert!(crate::accounts::check_context_checkpoint(), "official checkpoint");
+    assert!(crate::accounts::check_companion_context(), "companion context");
+    assert!(crate::accounts::check_context_recovery(), "reasoning recovery");
+    assert!(crate::accounts::check_context_fingerprints(), "canonical fingerprints");
+}
+
+#[test]
+fn live_window_results_survive_same_document_recheck() {
+    let id = "host.live-appearance-setting";
+    let identity = json!({"reportId":"report-a", "engineHash":"current"});
+    let document = json!({"timeOrigin":123, "buildId":"current"});
+    let prior = json!({"identity":identity,"observedDocument":document,"automatedChecks":[
+        check(id, "passed", "actual-host-confirmed-action", "Settings restored."),
+        check("host.market-scroll", "passed", "actual-host-observation", "Only observed."),
+        check("host.live-background-switch", "passed", "actual-host-confirmed-action", "Background restored."),
+    ]});
+    let mut rows = vec![check(id,"manual","actual-host-observation","Not opened."),
+        check("host.market-scroll","manual","actual-host-observation","Not opened."),
+        check("host.live-background-switch","issue","actual-host-observation","New issue.")];
+    retain_live_window_results(&mut rows,&prior,&identity,&json!({"timeOrigin":456}));
+    assert_eq!(rows[0]["status"],"manual");
+    retain_live_window_results(&mut rows,&prior,&json!({"reportId":"report-b"}),&document);
+    assert_eq!(rows[0]["status"],"manual");
+    retain_live_window_results(&mut rows,&prior,&identity,&document);
+    assert_eq!(rows[0]["status"],"passed");
+    assert_eq!(rows[1]["status"],"manual");
+    assert_eq!(rows[2]["status"],"issue");
+}
+
+#[test]
 fn primary_history_preserves_failure_after_retry_and_marks_old_unattributed_logs() {
     let event=|time:u64,id:&str,port:Option<u16>,outcome:&str| json!({
         "time":time,"outcome":outcome,"coreVersion":"0.6.123","runId":"2000-10",

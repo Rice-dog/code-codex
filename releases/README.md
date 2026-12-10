@@ -1,25 +1,23 @@
-# Code-Codex v0.7.0
+# Code-Codex v0.7.18
 
-## 简体中文
+相比 v0.7.0 的累计更新
 
-以下是 **v0.6.67 → v0.7.0** 的累计更新。[查看完整改动](https://github.com/Rice-dog/code-codex/compare/v0.6.67...v0.7.0)
+- **新增像素伙伴** 小 C、小克、小蓝、龙娘和奶蛙可同时陪在输入框上沿。支持点击、悬停和长按拖动，任务成功时各有庆祝动作。
+- **插件市场初见动效** 进入新插件所属分类时，市场会定位到卡片，并持续显示流动云雾。关掉市场后，已看过的卡片恢复普通显示。
+- **启动动画衔接更顺** 动画与 Codex 加载同时进行，最大化窗口从首帧铺满，主界面就绪后淡入。选中的启动视频会在下次启动时保留。
+- **兼容检测更全面** 开启检测后，官方客户端更新时会自动做后台检查。确认后可实测 Dot、设置、文件预览与背景切换，并查看进度和待测项目。 本机保留最近五次完整报告及其所需快照。
+- **查看本次更新** 从顶部 Code-Codex 菜单打开更新介绍。通过底栏版本号更新并确认新版生效后，也会自动显示一次。
 
-- **月海地图。** 新增从月面仰望地球的动态背景，带赛博朋克风格开场。可调节总体亮度与渲染分辨率。用作启动背景时，开场结束后才展示月面场景。
-- **背景与 Dot。** 调整 Dot 聊天区、输入区和弹层的背景样式。启动背景选择器加入月海地图和流体字符预览。
-- **插件市场与更新。** 已启用的插件有新版时会自动下载并保留设置。最多同时下载五个，超出的进入队列。文件树版本号弹窗持续显示下载、安装和热加载状态。
-- **问题反馈。** 从顶部菜单打开分步反馈面板。GitHub 表单会预填版本信息，面板可复制脱敏运行日志，并在 GitHub 提交后显示结果。
-- **兼容检测。** 可从顶部菜单启用兼容检测。检测报告分别显示检查结果和仍待验证的场景，背景插件在独立渲染进程中验证。
-
-Windows 用户可点击文件树右下角的版本号更新，或下载 Release 中的 EXE、MSI 或 ZIP，并用 `SHA256SUMS.txt` 核对下载文件。
+已安装用户可点击文件树右下角版本号检查更新，或下载下面的 Windows 安装包。
 
 ## English
 
-Cumulative changes from **v0.6.67 to v0.7.0**. [Compare the full changes](https://github.com/Rice-dog/code-codex/compare/v0.6.67...v0.7.0)
+Cumulative changes since v0.7.0.
 
-- **Lunar Earthrise.** A live view of Earth from the lunar surface with a cyberpunk-style opening. Adjust overall brightness and render resolution. When used at startup, the scene is revealed after the opening.
-- **Backgrounds and Dot.** Updated background styling for the Dot conversation, composer, and overlays. The startup background picker now previews Lunar Earthrise and Liquid ASCII.
-- **Plugin market and updates.** Enabled plugins download new versions automatically and keep their settings. Up to five downloads run at a time, with additional downloads queued. The file tree's version popover shows download, installation, and hot reload progress.
-- **Issue feedback.** Open the guided feedback panel from the top menu. It pre-fills version details on the GitHub form, lets you copy redacted runtime logs, and shows the result after you submit on GitHub.
-- **Compatibility checks.** Enable compatibility checks from the top menu. Reports show results and scenarios still awaiting verification. Background plugins are checked in a separate renderer process.
+- **Meet the Pixel Companions** CCat, Crab, Blue Whale, White Dragon, and Naiwa can sit together above the message box. Click, hover, or hold to drag them. Each celebrates when a task succeeds.
+- **New plugin cards get a first look** When you enter a category with a new plugin, the market scrolls to its card and shows flowing clouds. Cards you have seen return to their usual appearance after you close the market.
+- **Smoother startup animations** The animation plays while Codex loads, fills a maximized window from the first frame, and fades into the app once it is ready. Your selected video is remembered for the next launch.
+- **Broader compatibility checks** When enabled, background checks run after an official Codex update. With your confirmation, Code-Codex can test Dot, settings, file previews, and background switching. You can see progress and pending checks. The local ledger keeps the latest five complete checks and their required snapshots.
+- **See what changed** Open the release notes from the top Code-Codex menu. They also appear once after an update started from the footer version button takes effect.
 
-On Windows, click the version number at the bottom right of the file tree to update, or download the EXE, MSI, or ZIP from the Release and verify it against `SHA256SUMS.txt`.
+Existing users can click the version in the file-tree footer or download a Windows installer below.

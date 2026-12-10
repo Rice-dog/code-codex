@@ -99,6 +99,8 @@ enum Commands {
     /// Read-only local official-package change ledger and per-user observation task.
     HostUpdates {
         #[arg(long)] force: bool,
+        /// Apply the local report retention policy without performing detection.
+        #[arg(long, conflicts_with_all=["force","validate","register","unregister"])] prune_reports: bool,
         /// Validate the recorded update without scanning or promoting a baseline.
         #[arg(long, conflicts_with_all=["register","unregister","force"])] validate: bool,
         /// Explicit launch-owned loopback endpoint for read-only host checks.
@@ -361,8 +363,8 @@ async fn application_main() -> ExitCode {
     if let Some(Commands::StartupRecoveryWindow { pid, created_ms, image, close, after_official_update }) = &cli.command {
         return startup_conflict::window_operation(*pid, *created_ms, image, *close, *after_official_update);
     }
-    if let Some(Commands::HostUpdates { force, register, unregister, validate, port, edge_observation }) = &cli.command {
-        let result = if *validate {host_updates::validation::run_with_edge_observation(port.map(cdp_client::CdpEndpoint::loopback), true, None, *edge_observation).await} else if *register || *unregister { if *register {Err(std::io::Error::other("HOST_UPDATE_STARTUP_ONLY: Periodic registration was retired. Use startup observation or --force."))}else{host_updates::scheduler::configure(false)} } else { host_updates::run(*force) };
+    if let Some(Commands::HostUpdates { force, register, unregister, validate, port, edge_observation, prune_reports }) = &cli.command {
+        let result = if *prune_reports {host_updates::prune_reports()} else if *validate {host_updates::validation::run_with_edge_observation(port.map(cdp_client::CdpEndpoint::loopback), true, None, *edge_observation).await} else if *register || *unregister { if *register {Err(std::io::Error::other("HOST_UPDATE_STARTUP_ONLY: Periodic registration was retired. Use startup observation or --force."))}else{host_updates::scheduler::configure(false)} } else { host_updates::run(*force) };
         return match result {Ok(value)=>{println!("{value}");ExitCode::SUCCESS},Err(error)=>{eprintln!("HOST_UPDATE_CHECK: {error}");ExitCode::from(23)}};
     }
     initialize_logging(cli.log_format);

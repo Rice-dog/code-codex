@@ -72,13 +72,29 @@ pub(super) fn observed_packages(packages:&[RuntimePackage],children:&[(u32,PathB
         None
     }).collect()
 }
-pub(super) fn observe_active(packages:&[RuntimePackage],parent:Option<&crate::process_guard::AttachedProcess>)->Vec<Value> {
+pub(super) fn observe_active(
+    packages: &[RuntimePackage],
+    parent: Option<&crate::process_guard::AttachedProcess>,
+    desktop: &Path,
+) -> (Vec<Value>, Option<u32>) {
     #[cfg(windows)]
-    if !packages.is_empty() && let Some(parent)=parent {
-        return crate::process_preflight::child_images(parent).map_or_else(|_|Vec::new(),|children|observed_packages(packages,&children));
+    if let Some(parent) = parent {
+        if let Ok(children) = crate::process_preflight::child_images(parent) {
+            let bundled = desktop.parent().map(|directory| directory.join("resources").join("codex.exe"));
+            let bundled_workers: Vec<_> = children.iter().filter(|(_, image)| {
+                bundled.as_ref().is_some_and(|expected| {
+                    expected.to_string_lossy().eq_ignore_ascii_case(&image.to_string_lossy())
+                })
+            }).collect();
+            let desktop_worker = match bundled_workers.as_slice() {
+                [(pid, _)] => Some(*pid),
+                _ => None,
+            };
+            return (observed_packages(packages, &children), desktop_worker);
+        }
     }
-    let _=(packages,parent);
-    Vec::new()
+    let _ = (packages, parent, desktop);
+    (Vec::new(), None)
 }
 
 #[cfg(windows)]

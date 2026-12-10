@@ -5,6 +5,7 @@ mod model_catalog;
 pub(crate) mod host;
 pub(crate) use primary::apply_primary_restart;
 pub(crate) use primary::promotion_receipt;
+pub(crate) use primary::official_threads_idle;
 mod api;
 mod routing;
 mod environment;
@@ -34,6 +35,10 @@ mod relay_diagnostics;
 
 pub(crate) fn check_relay_header_contract() -> bool { relay::check_relay_header_contract() }
 pub(crate) fn check_relay_payload_contract() -> bool { relay::check_relay_payload_contract() }
+pub(crate) fn check_context_checkpoint() -> bool { official_context::checkpoint_contract_ok() }
+pub(crate) fn check_context_recovery() -> bool { context_recovery::recovery_contract_ok() }
+pub(crate) fn check_companion_context() -> bool { context_handoff::companion_context_contract_ok() }
+pub(crate) fn check_context_fingerprints() -> bool { relay_diagnostics::prefix_contract_ok() }
 mod context_handoff;
 mod context_recovery;
 mod official_context;

@@ -169,6 +169,17 @@
       ]
     },
     {
+      "id": "white-cat-companion",
+      "name": "Pixel Companions",
+      "category": "appearance",
+      "api": 1,
+      "version": "0.2.1",
+      "releaseTag": "plugin-assets-2026-12-08",
+      "capabilities": [
+        "appearance"
+      ]
+    },
+    {
       "id": "git-history",
       "name": "Git History",
       "category": "developer-tools",

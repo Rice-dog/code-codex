@@ -25,6 +25,15 @@ fn load_journal(dir: &Path) -> io::Result<Journal> {
         Ok(Journal::new())
     }
 }
+pub(super) fn retire_reports(dir: &Path, reports: &BTreeSet<&str>) -> io::Result<()> {
+    if reports.is_empty() { return Ok(()); }
+    let mut journal = load_journal(dir)?;
+    let before = journal.len();
+    journal.retain(|_, attempt| !attempt.report.as_deref().is_some_and(|id| reports.contains(id)));
+    if journal.len() != before { atomic(&dir.join("attempts.json"), &journal)?; }
+    Ok(())
+}
+
 fn write_status(dir: &Path, status: &str, from: &str, to: &str) -> io::Result<()> {
     atomic(
         &dir.join("status.json"),
@@ -126,7 +135,7 @@ pub(super) fn check_package(
                         atomic(&dir.join("baseline.json"), &snapshot)?;
                         write_status(dir, "already_checked", from, to)?;
                         return Ok(
-                            json!({"status":"already_checked","version":to,"scanned":false,"baselinePromoted":true}),
+                            json!({"status":"already_checked","type":if previous.is_some(){"update"}else{"baseline"},"version":to,"scanned":false,"baselinePromoted":true}),
                         );
                     }
                     _ => {

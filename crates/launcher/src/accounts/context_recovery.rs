@@ -101,6 +101,30 @@ impl Recovery {
     }
 }
 
+pub(super) fn recovery_contract_ok() -> bool {
+    use serde_json::json;
+    const ID: &str = "rs_0123456789abcdef";
+    let mut recovery = Recovery::default();
+    let before = json!({"input":[{"type":"compaction","encrypted_content":"checkpoint"},
+        {"type":"reasoning","id":ID,"encrypted_content":"rejected"},
+        {"type":"reasoning","encrypted_content":"old"},{"role":"user","content":"fixture"},
+        {"type":"reasoning","encrypted_content":"active"}, {"type":"function_call_output","output":"result"}]});
+    let mut sent = before.clone();
+    if recovery.project(&mut sent) != 0 || sent != before { return false; }
+    let index = recovery.sent_evidence();
+    let rejection = json!({"error":{"code":"invalid_encrypted_content","message":format!(
+        "The encrypted content for item {ID} could not be verified. Reason: Encrypted content could not be decrypted or parsed.")}});
+    recovery.observe(&rejection);
+    let mut projected = before.clone();
+    if recovery.project(&mut projected) != 2 || recovery.historical_removed() != 1 { return false; }
+    let expected = json!([before["input"][0],before["input"][3],before["input"][4],before["input"][5]]);
+    let comparison = super::relay_diagnostics::rejected_input(&rejection, Some(&index), Some(&recovery.sent_evidence()));
+    let mut clean = json!({"input":expected});
+    projected == clean && recovery.project(&mut clean) == 0 && clean == projected
+        && comparison.is_some_and(|value| value["requestItemPresent"] == true
+            && value["currentIndexItemPresent"] == false && value["payloadLogged"] == false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

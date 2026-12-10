@@ -219,6 +219,9 @@ export const style4 = String.raw`  .statusbar {
   .preview-market-section[hidden] { display: none; }
   .preview-extension[hidden] { display: none; }
   .preview-market-categories {
+    position: sticky;
+    top: 0;
+    z-index: 2;
     display: grid;
     width: fit-content;
     grid-template-columns: repeat(3, max-content);

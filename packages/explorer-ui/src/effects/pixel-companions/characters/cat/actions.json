@@ -1,0 +1,24 @@
+{
+  "frames": ["rest", "blink", "shakeLeft", "shakeRight", "shakeRightSoft", "shakeLeftSoft", "glance", "glanceLeft", "glanceRight", "held", "sleep", "tailLow", "tailSide", "tailHigh", "sleepZ", "sleepFade"],
+  "actions": {
+    "rest": [["rest"]],
+    "blink": [["blink", 115]],
+    "click": [
+      ["shakeLeft", 65], ["shakeRight", 60], ["shakeLeft", 55], ["shakeRightSoft", 55],
+      ["shakeLeftSoft", 55]
+    ],
+    "hover": [["glance", 420]],
+    "hoverLeft": [["glanceLeft", 420]],
+    "hoverRight": [["glanceRight", 420]],
+    "held": [["held"]],
+    "sleep": [["sleep", 650], ["sleepZ", 750], ["sleepFade", 650]],
+    "complete": [
+      ["tailLow", 99], ["tailSide", 94], ["tailHigh", 122], ["tailSide", 95],
+      ["tailLow", 103], ["tailSide", 94], ["tailHigh", 123], ["tailLow", 103],
+      ["tailLow", 99], ["tailSide", 94], ["tailHigh", 123], ["tailSide", 94],
+      ["tailLow", 104], ["tailSide", 94], ["tailHigh", 122], ["tailLow", 104],
+      ["tailLow", 99], ["tailSide", 94], ["tailHigh", 122], ["tailSide", 94],
+      ["tailLow", 104], ["tailSide", 94], ["tailHigh", 122], ["tailLow", 104]
+    ]
+  }
+}
