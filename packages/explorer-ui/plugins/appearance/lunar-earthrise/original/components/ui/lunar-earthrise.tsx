@@ -30,6 +30,7 @@ import {
 
 export { CyberpunkBootIntro };
 export type { LunarEarthriseOptions };
+export type StationStatus = "preparing" | "running" | "waiting-for-context" | "retrying" | "degraded";
 
 export interface LunarEarthriseProps extends Partial<LunarEarthriseOptions> {
   className?: string;
@@ -43,8 +44,12 @@ export interface LunarEarthriseProps extends Partial<LunarEarthriseOptions> {
   introReplay?: number;
   onOpeningFrame?: (() => void) | undefined;
   onStationReady?: () => void;
+  onStationStatus?: (status: StationStatus) => void;
+  settingsRevision?: { readonly current: number };
+  lifetimeSignal?: AbortSignal;
   onBootComplete?: () => void;
   onSceneReady?: () => void;
+  onSceneLost?: () => void;
   // Provide a frame on mount to enable the exhibit-only groups.
   stationExhibitFrame?: CrystalPalaceExhibitFrame;
   onStationExhibitPoints?: (points: readonly CrystalPalaceExhibitPoint[]) => void;
@@ -190,8 +195,12 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
   introReplay = 0,
   onOpeningFrame,
   onStationReady,
+  onStationStatus,
+  settingsRevision,
+  lifetimeSignal,
   onBootComplete,
   onSceneReady,
+  onSceneLost,
   stationExhibitFrame,
   onStationExhibitPoints,
   children,
@@ -200,7 +209,7 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stationCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stationMountRef = useRef<HTMLDivElement | null>(null);
   const [bootActive, setBootActive] = useState<boolean>(showBootIntro);
 
   useEffect(() => {
@@ -223,6 +232,9 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
   const sceneReadyRef = useRef(false);
   const bootEndRequested = useRef(false);
   const onSceneReadyRef = useRef(onSceneReady);
+  const onSceneLostRef = useRef(onSceneLost);
+  const stationCallbacks = useRef({ onStationReady, onStationStatus, settingsRevision });
+  const onStationSettingsChange = useRef<(() => void) | null>(null);
   const onBootCompleteRef = useRef(onBootComplete);
   const onErrorRef = useRef<LunarEarthriseProps["onError"]>(onError);
   const wakeLoopRef = useRef<(() => void) | null>(null);
@@ -240,6 +252,8 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
   bootActiveRef.current = bootActive;
   onErrorRef.current = onError;
   onSceneReadyRef.current = onSceneReady;
+  onSceneLostRef.current = onSceneLost;
+  stationCallbacks.current = { onStationReady, onStationStatus, settingsRevision };
   onBootCompleteRef.current = onBootComplete;
 
   useEffect(() => {
@@ -1139,7 +1153,7 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
       gl.uniform1i(bloomLocs.uPass, 2);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-      if (!sceneReadyRef.current) {
+      if (!sceneReadyRef.current && !gl.isContextLost() && gl.drawingBufferWidth > 0 && gl.drawingBufferHeight > 0) {
         notifySceneReady();
         landScanFrame = window.requestAnimationFrame(() => startLandScan());
       }
@@ -1219,9 +1233,11 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
 
     const handleContextLost = (e: Event) => {
       e.preventDefault();
+      if (disposed || contextLost) return;
       contextLost = true;
       pipelineReadyRef.current = false;
       sceneReadyRef.current = false;
+      onSceneLostRef.current?.();
       cleanupGpuResources();
       if (rafId) {
         window.cancelAnimationFrame(rafId);
@@ -1296,17 +1312,83 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
 
   useEffect(() => {
     const container = containerRef.current;
-    const stationCanvas = stationCanvasRef.current;
-    if (!container || !stationCanvas) return;
+    const stationMount = stationMountRef.current;
+    if (!container || !stationMount || lifetimeSignal?.aborted) return;
 
     let disposed = false;
     let stationHandle: ReturnType<typeof startCrystalPalace3DLayer> = null;
-    queueMicrotask(() => {
-      if (disposed) return;
+    let stationCanvas: HTMLCanvasElement | null = null;
+    let status: StationStatus = "preparing";
+    let retryCount = 0;
+    let generation = 0;
+    let lost = false;
+    let timer: number | undefined;
+    const publish = (next: StationStatus) => {
+      status = next;
+      stationCallbacks.current.onStationStatus?.(next);
+    };
+    const cancel = () => {
+      generation++;
+      window.clearTimeout(timer);
+      timer = undefined;
+    };
+    const releaseStationRenderer = () => {
+      wakeStationRef.current = null;
+      const handle = stationHandle;
+      stationHandle = null;
+      handle?.dispose();
+    };
+    const disposeStation = () => {
+      stationCanvas?.removeEventListener("webglcontextlost", handleLost);
+      stationCanvas?.removeEventListener("webglcontextrestored", handleRestored);
+      stationCanvas?.remove();
+      stationCanvas = null;
+      releaseStationRenderer();
+    };
+    const currentRevision = () => stationCallbacks.current.settingsRevision?.current ?? 0;
+    const isCurrent = (attempt: number, revision: number) =>
+      !disposed && !lost && attempt === generation && revision === currentRevision();
+    const scheduleRetry = () => {
+      if (disposed || lost || timer !== undefined) return;
+      if (retryCount >= 2) {
+        publish("degraded");
+        return;
+      }
+      publish("retrying");
+      const attempt = generation;
+      const revision = currentRevision();
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        if (!isCurrent(attempt, revision)) return;
+        retryCount++;
+        start();
+      }, 300 * (retryCount + 1));
+    };
+    const start = () => {
+      if (disposed || lost) return;
+      const attempt = ++generation;
+      const revision = currentRevision();
+      const needsFrame = Boolean(exhibitRef.current) || optionsRef.current.stationScale > 0.01;
+      let awaitingFrame = true;
+      const failed = () => {
+        if (disposed || lost || attempt !== generation) return;
+        if (status === "retrying" && !isCurrent(attempt, revision)) return;
+        cancel();
+        disposeStation();
+        scheduleRetry();
+      };
+      const canvas = document.createElement("canvas");
+      canvas.dataset.lunarStation = "true";
+      canvas.setAttribute("aria-hidden", "true");
+      canvas.style.cssText = "position:absolute;inset:0;z-index:1;display:block;width:100%;height:100%;pointer-events:none";
+      canvas.addEventListener("webglcontextlost", handleLost);
+      canvas.addEventListener("webglcontextrestored", handleRestored);
+      stationCanvas = canvas;
+      stationMount.append(canvas);
       try {
         stationHandle = startCrystalPalace3DLayer({
           container,
-          canvas: stationCanvas,
+          canvas,
           optionsRef,
           colorsRef,
           pausedRef,
@@ -1315,24 +1397,84 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
           strikeSystemRef,
           pipelineReadyRef,
           exhibitRef,
-          onFirstFrame: onStationReady,
+          onFirstFrame: () => {
+            if (!awaitingFrame || disposed || lost || attempt !== generation) return;
+            if (status === "retrying" && !isCurrent(attempt, revision)) return;
+            awaitingFrame = false;
+            window.clearTimeout(timer);
+            timer = undefined;
+            retryCount = 0;
+            publish("running");
+            stationCallbacks.current.onStationReady?.();
+          },
+          onError: failed,
           onExhibitPoints: exhibitRef.current ? points => onExhibitPointsRef.current?.(points) : undefined,
         });
-        if (!stationHandle && (exhibitRef.current || optionsRef.current.stationScale > 0.01 || optionsRef.current.missileRate > 0.01)) {
-          onErrorRef.current?.(new Error("The Crystal Palace requires WebGL 2."));
-        }
-      } catch (error) {
-        onErrorRef.current?.(error instanceof Error ? error : new Error(String(error)));
+      } catch {
+        failed();
+        return;
+      }
+      if (!stationHandle) {
+        failed();
+        return;
       }
       wakeStationRef.current = stationHandle?.wake ?? null;
-    });
-
-    return () => {
-      disposed = true;
-      wakeStationRef.current = null;
-      stationHandle?.dispose();
+      if (needsFrame) {
+        const checkFrame = () => {
+          timer = undefined;
+          if (disposed || lost || !awaitingFrame || attempt !== generation) return;
+          if (document.hidden || !pipelineReadyRef.current ||
+              (optionsRef.current.stationScale <= 0.01 && !exhibitRef.current)) return;
+          failed();
+        };
+        timer = window.setTimeout(checkFrame, 8000);
+      }
     };
-  }, []);
+    const handleLost = (event: Event) => {
+      event.preventDefault();
+      if (disposed || lost) return;
+      lost = true;
+      cancel();
+      // Keep only the canvas and its restoration listener while the driver recovers.
+      releaseStationRenderer();
+      publish("waiting-for-context");
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        if (disposed || !lost) return;
+        disposeStation();
+        publish("degraded");
+      }, 15000);
+    };
+    const handleRestored = () => {
+      if (disposed || !lost) return;
+      lost = false;
+      cancel();
+      disposeStation();
+      scheduleRetry();
+    };
+    onStationSettingsChange.current = () => {
+      if (lost || status === "running" || status === "preparing") return;
+      cancel();
+      retryCount = 0;
+      disposeStation();
+      scheduleRetry();
+    };
+    queueMicrotask(start);
+
+    const cleanup = () => {
+      disposed = true;
+      cancel();
+      onStationSettingsChange.current = null;
+      disposeStation();
+      lifetimeSignal?.removeEventListener("abort", cleanup);
+    };
+    lifetimeSignal?.addEventListener("abort", cleanup, { once: true });
+    return cleanup;
+  }, [lifetimeSignal]);
+
+  useEffect(() => {
+    onStationSettingsChange.current?.();
+  }, [settingsRevision?.current]);
 
   useEffect(() => {
     if (stationExhibitFrame) wakeStationRef.current?.();
@@ -1367,19 +1509,7 @@ export const LunarEarthrise: React.FC<LunarEarthriseProps> = ({
           height: "100%",
         }}
       />
-      <canvas
-        ref={stationCanvasRef}
-        aria-hidden="true"
-        style={{
-          position: "absolute",
-          inset: 0,
-          zIndex: 1,
-          display: "block",
-          width: "100%",
-          height: "100%",
-          pointerEvents: "none",
-        }}
-      />
+      <div ref={stationMountRef} style={{ display: "contents" }} />
       {children ? (
         <div
           style={{

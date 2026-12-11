@@ -1945,21 +1945,52 @@ export function startCrystalPalace3DLayer(params: {
   onExhibitPoints?: (points: readonly CrystalPalaceExhibitPoint[]) => void;
   studio?: boolean;
   onFirstFrame?: () => void;
+  onError?: (error: unknown) => void;
 }): CrystalPalaceHandle | null {
-  const { container, canvas, optionsRef, colorsRef, pausedRef, bootActiveRef, glitchFieldRef, strikeSystemRef, studio } = params;
+  const { canvas } = params;
+  const attributes = { alpha: true, antialias: false, powerPreference: "high-performance", premultipliedAlpha: true } as const;
+  const gl = canvas.getContext("webgl2", attributes);
+  if (!gl || gl.isContextLost()) return null;
 
   let renderer: THREE.WebGLRenderer;
   try {
-    renderer = new THREE.WebGLRenderer({
-      canvas,
-      alpha: true,
-      antialias: false,
-      powerPreference: "high-performance",
-      premultipliedAlpha: true,
-    });
+    renderer = new THREE.WebGLRenderer({ canvas, context: gl, ...attributes });
   } catch {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
     return null;
   }
+  const cleanup: Array<() => void> = [() => {
+    try { renderer.dispose(); }
+    finally { if (!canvas.isConnected) renderer.forceContextLoss(); }
+  }];
+  const release = () => {
+    let firstError: unknown;
+    for (const dispose of cleanup.splice(0).reverse()) {
+      try { dispose(); }
+      catch (error) { firstError ??= error; }
+    }
+    if (firstError) params.onError?.(firstError);
+  };
+  try {
+    const wake = initializeCrystalPalace(params, renderer, cleanup);
+    return { wake, dispose: release };
+  } catch (error) {
+    release();
+    if (!params.studio) renderer.forceContextLoss();
+    throw error;
+  }
+}
+
+function initializeCrystalPalace(
+  params: Parameters<typeof startCrystalPalace3DLayer>[0],
+  renderer: THREE.WebGLRenderer,
+  cleanup: Array<() => void>,
+) {
+  const { container, canvas, optionsRef, colorsRef, pausedRef, bootActiveRef, glitchFieldRef, strikeSystemRef, studio } = params;
+  const own = <T extends { dispose: () => void }>(resource: T): T => {
+    cleanup.push(() => resource.dispose());
+    return resource;
+  };
 
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1978,6 +2009,7 @@ export function startCrystalPalace3DLayer(params: {
   const disposableGeos: THREE.BufferGeometry[] = [];
   const disposableMats: THREE.Material[] = [];
   const disposableTexs: THREE.Texture[] = [];
+  cleanup.push(() => { for (const item of [...disposableGeos, ...disposableMats, ...disposableTexs]) item.dispose(); });
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     disposableGeos.push(g);
@@ -1994,41 +2026,44 @@ export function startCrystalPalace3DLayer(params: {
   };
 
   // === True Pitch-Black Cislunar Vacuum Specular IBL (ZERO front-fill cards -> genuine dark vacuum shadow side!) ===
-  const pmremGenerator = new THREE.PMREMGenerator(renderer);
+  const temporary: Array<{dispose: () => void}> = [];
+  const temporaryResource = <T extends { dispose: () => void }>(resource: T): T => {
+    temporary.push(resource);
+    return resource;
+  };
+  const releaseTemporary = () => { for (const item of temporary.splice(0).reverse()) item.dispose(); };
+  cleanup.push(releaseTemporary);
+  const pmremGenerator = temporaryResource(new THREE.PMREMGenerator(renderer));
   const envScene = new THREE.Scene();
   envScene.background = new THREE.Color(0x000000);
 
-  const envSunGeo = new THREE.SphereGeometry(1.1, 16, 12);
-  const envSunMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(12.0, 10.6, 8.4) });
+  const envSunGeo = temporaryResource(new THREE.SphereGeometry(1.1, 16, 12));
+  const envSunMat = temporaryResource(new THREE.MeshBasicMaterial({ color: new THREE.Color(12.0, 10.6, 8.4) }));
   const envSunMesh = new THREE.Mesh(envSunGeo, envSunMat);
   if (studio) envSunMesh.position.set(-4.0, 6.4, 7.2);
   else envSunMesh.position.set(0.6, -6.4, -7.2);
   envScene.add(envSunMesh);
 
-  const envRibbonGeo = new THREE.BoxGeometry(12.0, 1.1, 0.5);
-  const envCyanMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.18, 1.15, 1.75) });
+  const envRibbonGeo = temporaryResource(new THREE.BoxGeometry(12.0, 1.1, 0.5));
+  const envCyanMat = temporaryResource(new THREE.MeshBasicMaterial({ color: new THREE.Color(0.18, 1.15, 1.75) }));
   const envCyanMesh = new THREE.Mesh(envRibbonGeo, envCyanMat);
   if (studio) envCyanMesh.position.set(1.6, 5.0, -9.0);
   else envCyanMesh.position.set(0.0, -4.2, -9.8);
   envScene.add(envCyanMesh);
 
-  const envLunarMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.24, 0.26, 0.25) });
+  const envLunarMat = temporaryResource(new THREE.MeshBasicMaterial({ color: new THREE.Color(0.24, 0.26, 0.25) }));
   const envLunarMesh = new THREE.Mesh(envRibbonGeo, envLunarMat);
   envLunarMesh.position.set(0.0, -11.8, -3.2);
   envScene.add(envLunarMesh);
 
-  const envRT = pmremGenerator.fromScene(envScene, 0.02);
+  const envRT = own(pmremGenerator.fromScene(envScene, 0.02));
   scene.environment = envRT.texture;
-  envSunGeo.dispose();
-  envRibbonGeo.dispose();
-  envSunMat.dispose();
-  envCyanMat.dispose();
-  envLunarMat.dispose();
-  pmremGenerator.dispose();
+  releaseTemporary();
 
   // === Physically-Coupled Cislunar Vacuum Lighting (High-Contrast Terminator + Earthshine + Lunar Albedo Bounce) ===
   // 1. Grazing Back-Bottom Solar Key anchored to Earth's solar glint hotspot (casts crisp 2048x2048 shadows)
   const sunLight = new THREE.DirectionalLight(0xfff1dc, 5.8);
+  own(sunLight.shadow);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(studio ? 2048 : 1024, studio ? 2048 : 1024);
   sunLight.shadow.camera.near = studio ? 0.25 : 2.0;
@@ -4624,7 +4659,7 @@ void main() {
     (renderer.extensions.has("EXT_color_buffer_float") ||
       renderer.extensions.has("EXT_color_buffer_half_float"));
 
-  const stationRT = new THREE.WebGLRenderTarget(16, 16, {
+  const stationRT = own(new THREE.WebGLRenderTarget(16, 16, {
     type: canFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType,
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
@@ -4634,7 +4669,7 @@ void main() {
     stencilBuffer: false,
     resolveDepthBuffer: false, // The compositor samples only the resolved color texture.
     samples: isGL2 ? 2 : 0,
-  });
+  }));
 
   const trailDataBytes = new Uint8Array(TRAIL_GRID_W * TRAIL_GRID_H * 4);
   const trailDataTex = new THREE.DataTexture(
@@ -4654,14 +4689,14 @@ void main() {
   disposableTexs.push(trailDataTex);
   let uploadedTrailVersion = -1;
 
-  const lunarMaskRT = new THREE.WebGLRenderTarget(2048, 384, {
+  const lunarMaskRT = own(new THREE.WebGLRenderTarget(2048, 384, {
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     wrapS: THREE.ClampToEdgeWrapping,
     wrapT: THREE.ClampToEdgeWrapping,
     depthBuffer: false,
     stencilBuffer: false,
-  });
+  }));
   let cachedLunarMaskKey = "";
 
   const lunarBakeScene = new THREE.Scene();
@@ -5217,7 +5252,7 @@ void main() {
 
   const drawFrame = (nowMs: number) => {
     rafId = 0;
-    if (disposed || params.pipelineReadyRef?.current === false) {
+    if (disposed || renderer.getContext().isContextLost() || params.pipelineReadyRef?.current === false) {
       lastTimestamp = 0;
       return;
     }
@@ -5794,7 +5829,8 @@ void main() {
       }
       renderer.render(compositeScene, orthoCam);
       if (clipped) renderer.setScissorTest(false);
-      if (firstFrame) {
+      const gl = renderer.getContext();
+      if (firstFrame && !gl.isContextLost() && gl.drawingBufferWidth > 0 && gl.drawingBufferHeight > 0) {
         firstFrame = false;
         params.onFirstFrame?.();
       }
@@ -5804,16 +5840,24 @@ void main() {
     }
 
     if (!document.hidden && inViewport && (motionActive || parallaxSettling)) {
-      rafId = window.requestAnimationFrame(drawFrame);
+      rafId = window.requestAnimationFrame(renderFrame);
     } else {
       lastTimestamp = 0;
+    }
+  };
+
+  const renderFrame = (time: number) => {
+    try { drawFrame(time); }
+    catch (error) {
+      if (params.onError) params.onError(error);
+      else throw error;
     }
   };
 
   const scheduleFrame = () => {
     if (disposed || document.hidden || !inViewport) return;
     if (!rafId) {
-      rafId = window.requestAnimationFrame(drawFrame);
+      rafId = window.requestAnimationFrame(renderFrame);
     }
   };
 
@@ -5824,6 +5868,7 @@ void main() {
     scheduleFrame();
   };
   mediaQuery.addEventListener("change", handleMotion);
+  cleanup.push(() => mediaQuery.removeEventListener("change", handleMotion));
 
   const handleVisibility = () => {
     if (document.hidden) {
@@ -5850,8 +5895,10 @@ void main() {
   };
 
   const ro = new ResizeObserver(handleContainerResize);
+  cleanup.push(() => ro.disconnect());
   ro.observe(container);
   window.addEventListener("resize", handleContainerResize);
+  cleanup.push(() => window.removeEventListener("resize", handleContainerResize));
 
   const io = new IntersectionObserver(
     (entries) => {
@@ -5868,32 +5915,22 @@ void main() {
     },
     { threshold: 0.01 },
   );
+  cleanup.push(() => io.disconnect());
   io.observe(container);
 
   document.addEventListener("visibilitychange", handleVisibility);
-  if (studio) canvas.addEventListener("webglcontextrestored", handleStudioRestore);
+  cleanup.push(() => document.removeEventListener("visibilitychange", handleVisibility));
+  if (studio) {
+    canvas.addEventListener("webglcontextrestored", handleStudioRestore);
+    cleanup.push(() => canvas.removeEventListener("webglcontextrestored", handleStudioRestore));
+  }
+
+  cleanup.push(() => {
+    disposed = true;
+    if (rafId) window.cancelAnimationFrame(rafId);
+  });
 
   handleContainerResize();
 
-  return {
-    wake: scheduleFrame,
-    dispose: () => {
-      disposed = true;
-      if (rafId) window.cancelAnimationFrame(rafId);
-      mediaQuery.removeEventListener("change", handleMotion);
-      ro.disconnect();
-      io.disconnect();
-      window.removeEventListener("resize", handleContainerResize);
-      document.removeEventListener("visibilitychange", handleVisibility);
-      if (studio) canvas.removeEventListener("webglcontextrestored", handleStudioRestore);
-      for (const g of disposableGeos) g.dispose();
-      for (const m of disposableMats) m.dispose();
-      for (const t of disposableTexs) t.dispose();
-      stationRT.dispose();
-      lunarMaskRT.dispose();
-      envRT.dispose();
-      renderer.dispose();
-      if (!canvas.isConnected) renderer.forceContextLoss();
-    },
-  };
+  return scheduleFrame;
 }
