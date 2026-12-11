@@ -6,11 +6,12 @@ import {launchFixture, delay} from './browser-fixture.mjs';
 import {DEFAULTS, RANGES} from '../packages/explorer-ui/plugins/appearance/lunar-earthrise/original/components/ui/options.mjs';
 
 const root = resolve(import.meta.dirname, '..');
-const catalog = JSON.parse(readFileSync(resolve(root, 'packages/explorer-ui/dist/plugins/catalog.json'), 'utf8'));
+const pluginRoot = resolve(process.env.LUNAR_FIXTURE_PLUGIN_ROOT || resolve(root, 'packages/explorer-ui/dist/plugins'));
+const catalog = JSON.parse(readFileSync(resolve(pluginRoot, 'catalog.json'), 'utf8'));
 const plugin = catalog.find(entry => entry.id === 'lunar-earthrise');
 const output = resolve(root, 'artifacts', `lunar-earthrise-${plugin.version}`);
 mkdirSync(output, {recursive: true});
-const path = resolve(root, 'packages/explorer-ui/dist/plugins/appearance/lunar-earthrise', plugin.asset);
+const path = resolve(pluginRoot, 'appearance/lunar-earthrise', plugin.asset);
 const source = readFileSync(path);
 const server = createServer((req, res) => {
   if (req.url === '/plugin.js') {
@@ -205,6 +206,174 @@ try {
   await evaluate("renderer.dispose()");
   await delay(150);
   await check('disposing unmounts the original canvases and reports no errors', evaluate("!document.querySelector('[data-lunar-earthrise-original]')&&errors.length===0"));
+
+  if (!record && !process.argv.includes('--baseline-only')) {
+    await browser.command('Emulation.setDeviceMetricsOverride', {width:640,height:360,deviceScaleFactor:1,mobile:false});
+    await browser.command('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    await evaluate(`(() => {
+      const host = document.querySelector('#host');
+      const entry = window[Symbol.for('code-codex:background-modules:v1')].get('lunar-earthrise');
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      window.stationAttempts = [];
+      window.stationFailures = 0;
+      window.failPartialStation = false;
+      HTMLCanvasElement.prototype.getContext = function(kind, ...args) {
+        if (kind !== 'webgl2' || !this.hasAttribute('data-lunar-station')) return getContext.call(this, kind, ...args);
+        stationAttempts.push(this);
+        if (stationFailures > 0) {
+          stationFailures--;
+          return null;
+        }
+        const gl = getContext.call(this, kind, ...args);
+        if (gl && failPartialStation) {
+          failPartialStation = false;
+          window.partialStation = gl;
+          const createFramebuffer = gl.createFramebuffer.bind(gl);
+          gl.createFramebuffer = () => {
+            gl.createFramebuffer = createFramebuffer;
+            throw Error('Injected station framebuffer allocation failure');
+          };
+        }
+        return gl;
+      };
+      window.mainCanvas = () => host.querySelector('[data-lunar-earthrise-original] canvas:not([data-lunar-station])');
+      window.palaceCanvas = () => host.querySelector('[data-lunar-station]');
+      window.spawnLunar = () => {
+        renderer.dispose();
+        const placeholder = host.appendChild(document.createElement('canvas'));
+        window.renderer = new entry.exports.LunarEarthriseRenderer(host, placeholder, params, message => errors.push(message));
+      };
+      window.loseLayer = canvas => {
+        const gl = getContext.call(canvas, 'webgl2');
+        const ext = gl.getExtension('WEBGL_lose_context');
+        if (!ext) throw Error('Fixture requires WEBGL_lose_context');
+        window.restoreLayer = () => ext.restoreContext();
+        return new Promise(resolve => {
+          canvas.addEventListener('webglcontextlost', () => resolve(gl.isContextLost()), {once:true});
+          ext.loseContext();
+        });
+      };
+      window.waitForLunar = (predicate, ms = 12000) => new Promise((resolve, reject) => {
+        const deadline = performance.now() + ms;
+        function poll() {
+          if (predicate()) return resolve(true);
+          if (performance.now() >= deadline) return reject(Error(JSON.stringify(renderer.diagnostics)));
+          setTimeout(poll, 25);
+        }
+        poll();
+      });
+      window.onNextStationRetry = action => new Promise(resolve => {
+        const observer = new MutationObserver(() => {
+          if (renderer.diagnostics.stationStatus !== 'retrying') return;
+          observer.disconnect();
+          resolve(action());
+        });
+        observer.observe(host, {subtree:true, attributes:true, attributeFilter:['data-lunar-station-status']});
+      });
+    })()`);
+    const waitFor = condition => evaluate(`waitForLunar(() => ${condition})`);
+
+    await evaluate('stationFailures = 10; spawnLunar()');
+    await evaluate('renderer.ready.then(() => true)');
+    const mainOnly = await shot();
+    await check('station initialization failure preserves an actually drawn main background',
+      evaluate(`renderer.diagnostics.phase === 'running' && renderer.diagnostics.frames === 1 && !renderer.diagnostics.stationRendered && errors.length === 0`));
+    await waitFor("renderer.diagnostics.stationStatus === 'degraded'");
+    await delay(750);
+    await check('persistent station initialization failure stops after exactly two retries',
+      evaluate('stationAttempts.length === 3 && !palaceCanvas() && !!mainCanvas() && errors.length === 0'));
+
+    await evaluate('stationFailures = 0; failPartialStation = true; spawnLunar()');
+    await waitFor('renderer.diagnostics.stationRendered');
+    await check('partial station initialization releases the failed context and retries successfully',
+      evaluate('partialStation.isContextLost() && partialStation.drawingBufferWidth === 0 && errors.length === 0'));
+
+    await evaluate('window.savedMain = mainCanvas(); window.oldPalace = palaceCanvas()');
+    assert.equal(await evaluate('loseLayer(oldPalace)'), true);
+    await check('station context loss keeps the existing main canvas healthy',
+      evaluate(`mainCanvas() === savedMain && renderer.diagnostics.phase === 'running' &&
+        renderer.diagnostics.stationStatus === 'waiting-for-context' && !renderer.diagnostics.stationRendered`));
+    assert.notEqual(await shot(), await evaluate('savedMain.style.visibility = "hidden"').then(() => shot()),
+      'main background still contributes compositor pixels with station context lost');
+    await evaluate('savedMain.style.visibility = ""; restoreLayer()');
+    await waitFor('renderer.diagnostics.stationRendered && palaceCanvas() !== oldPalace');
+    await check('station restoration publishes after a fresh composited station frame', (await shot()) !== mainOnly);
+
+    assert.equal(await evaluate('loseLayer(savedMain)'), true);
+    await check('main context loss revokes the running status and frame flag',
+      evaluate(`renderer.diagnostics.phase === 'recovering' && renderer.diagnostics.frames === 0`));
+    await evaluate('window.stateAtRestore = null; savedMain.addEventListener("webglcontextrestored", () => { stateAtRestore = renderer.diagnostics }, {once:true}); restoreLayer()');
+    await waitFor("renderer.diagnostics.phase === 'running' && renderer.diagnostics.frames === 1");
+    await check('main recovery waits for the drawn frame after native restoration',
+      evaluate(`stateAtRestore.phase === 'recovering' && stateAtRestore.frames === 0 && mainCanvas() === savedMain && errors.length === 0`));
+
+    await evaluate('stationFailures = 10; stationAttempts = []');
+    assert.equal(await evaluate('loseLayer(palaceCanvas())'), true);
+    await evaluate('restoreLayer()');
+    await waitFor("renderer.diagnostics.stationStatus === 'degraded'");
+    await delay(750);
+    await check('station recovery after native loss also stops after two failed attempts',
+      evaluate("stationAttempts.length === 2 && mainCanvas() === savedMain && renderer.diagnostics.phase === 'running'"));
+
+    await evaluate('stationFailures = 0; spawnLunar()');
+    await waitFor('renderer.diagnostics.stationRendered');
+    assert.equal(await evaluate(`(async () => {
+      const nativeTimeout = window.setTimeout;
+      // Accelerate the production wait limit without changing native WebGL events.
+      window.setTimeout = (callback, ms, ...args) => nativeTimeout(callback, ms === 15000 ? 500 : ms, ...args);
+      window.expiredPalace = palaceCanvas();
+      window.stationAttempts = [];
+      try {
+        const lost = await loseLayer(expiredPalace);
+        renderer.setSettings({...params, stationTilt:29});
+        return lost;
+      } finally {
+        window.setTimeout = nativeTimeout;
+      }
+    })()`), true);
+    await waitFor("renderer.diagnostics.stationStatus === 'degraded'");
+    await evaluate('expiredPalace.dispatchEvent(new Event("webglcontextrestored"))');
+    await delay(750);
+    await check('missing restoration expires without retaining a station canvas or reviving a stale callback',
+      evaluate("!palaceCanvas() && !expiredPalace.isConnected && stationAttempts.length === 0 && renderer.diagnostics.phase === 'running'"));
+
+    const attemptsAtDisposal = await evaluate(`(() => {
+      stationFailures = 10; stationAttempts = [];
+      const observed = onNextStationRetry(() => { renderer.dispose(); return stationAttempts.length });
+      spawnLunar();
+      return observed;
+    })()`);
+    await delay(1000);
+    await check('dispose cancels scheduled retries and leaves no canvases',
+      attemptsAtDisposal === 1 && await evaluate('stationAttempts.length === 1 && !mainCanvas() && !palaceCanvas()'));
+
+    await evaluate(`(() => {
+      stationFailures = 1; stationAttempts = [];
+      const observed = onNextStationRetry(() => renderer.setSettings({...params, dpr:0.5, stationTilt:29}));
+      spawnLunar();
+      return observed;
+    })()`);
+    await waitFor('renderer.diagnostics.stationRendered');
+    await delay(750);
+    await check('a configuration change cancels the obsolete retry and renders only the latest configuration',
+      evaluate('stationAttempts.length === 2 && palaceCanvas().width === 320 && mainCanvas().width === 320'));
+
+    const released = await evaluate(`(async () => {
+      const contexts = [];
+      for (let i = 0; i < 3; i++) {
+        if (i) spawnLunar();
+        await waitForLunar(() => renderer.diagnostics.stationRendered);
+        contexts.push(mainCanvas().getContext('webgl2'), palaceCanvas().getContext('webgl2'));
+        renderer.dispose();
+        await waitForLunar(() => !mainCanvas() && !palaceCanvas() &&
+          contexts.every(gl => gl.isContextLost() && gl.drawingBufferWidth === 0));
+      }
+      return contexts.length;
+    })()`);
+    await check('three enable/dispose cycles release all six drawing buffers', released === 6);
+    await check('injected auxiliary failures and main restoration do not invoke the fatal callback',
+      evaluate('errors.length === 0'));
+  }
 } catch(error) {
   report.failures.push(String(error));
   if(browser) report.diagnostic=await browser.evaluate("({phase:renderer?.diagnostics,errors:window.errors})").catch(()=>null);
