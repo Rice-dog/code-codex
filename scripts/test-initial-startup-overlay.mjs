@@ -14,8 +14,8 @@ const bundle = await build({
       args.path.endsWith('runtime-events')
         ? 'export const runtimeEvent=(...args)=>events.push(args);export const lastStartupFailureOrSkip=()=>undefined;'
         : args.path.endsWith('startup-transition-plugin')
-          ? 'export const readStartupTransitionSettings=()=>({enabled});export const startupTransitionModule=()=>available?{}:undefined;export const startupDocumentReady=()=>false;export const startEarlyStartupTransition=async()=>controller;'
-          : '', loader: 'js' }));
+          ? 'export const readStartupTransitionSettings=()=>({enabled});export const startupTransitionModule=()=>available?{}:undefined;export const startupDocumentReady=()=>false;export const startEarlyStartupTransition=async()=>controller;export const getStartupTransitionController=()=>controller;'
+          : args.path.endsWith('startup-transition-managed') ? 'export const startManagedStartup=()=>{throw Error("Unexpected managed lease")};' : '', loader: 'js' }));
   } }],
 });
 

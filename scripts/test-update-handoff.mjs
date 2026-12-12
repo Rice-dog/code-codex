@@ -6,6 +6,9 @@ import {resolve} from 'node:path';
 import {launchFixture,delay} from './browser-fixture.mjs';
 const root=resolve(import.meta.dirname,'..');
 const version=JSON.parse(readFileSync(resolve(root,'packages/explorer-ui/package.json'),'utf8')).version;
+const notes=JSON.parse(readFileSync(resolve(root,'packages/explorer-ui/src/release-notes.json'),'utf8'));
+const published=notes.version===version;
+const previousCatalog=JSON.parse(readFileSync(resolve(root,'packages/explorer-ui/dist/plugins/catalog.json'),'utf8')).map(p=>p.id).filter(id=>id!=='white-cat-companion');
 const output=resolve(root,`artifacts/automatic-diagnostics-v${version}`);mkdirSync(output,{recursive:true});
 const base=readFileSync(resolve(root,'scripts/fixtures/import-home.html'),'utf8');
 const server=createServer((req,res)=>{
@@ -22,9 +25,15 @@ const server=createServer((req,res)=>{
    await new Promise(r=>setTimeout(r,${mode==='ready'?12500:500}));
    if(${JSON.stringify(mode)}==='exit')return {id,ok:false,error:{code:'UPDATE_INSTALLER_EARLY_EXIT',message:'fixture early exit'}};
    window.installFinished=performance.now();
-   return {latestVersion:'999.0.0',launched:true,...(${JSON.stringify(mode)}==='legacy'?{}:{windowReady:${mode==='ready'},tracking:${mode==='ready'}})};
+   return {latestVersion:'999.0.0',launched:true,...(${JSON.stringify(mode)}==='legacy'?{}:{windowReady:${mode==='ready'},tracking:${mode==='ready'||mode==='unconfirmed-activation'}})};
  }`;
  let html=base.replace('request:async({method,params})','request:async({id,method,params})').replace('__BUNDLE_URL__','/explorer.js').replace(' calls.push({method,params});',' calls.push({method,params});'+stub).replace('const calls=[];','const calls=window.calls=[];').replace('</style>','[data-app-shell-workspace-row]{height:calc(100% - 24px)}</style>');
+ if(mode==='legacy-upgrade') html=html.replace('<script src=',`<script>
+ localStorage.removeItem('code-codex:market-seen-plugins:v1');
+ localStorage.setItem('code-codex:market-seen-plugins:v1',JSON.stringify(${JSON.stringify(previousCatalog)}));
+ window[Symbol.for('code-codex:update-popover:v1')]={candidate:{status:'updateAvailable',currentVersion:'${notes.previousVersion}',latestVersion:${JSON.stringify(version)},tagName:'v${version}',releaseUrl:'https://github.com/Rice-dog/code-codex/releases/tag/v${version}'},message:'Installation complete. Reloading Code-Codex…',stage:5};
+ </script><script src=`);
+ if(mode==='fresh') html=html.replace('<script src=',`<script>localStorage.removeItem('code-codex:market-seen-plugins:v1');</script><script src=`);
  res.end(html);
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;const checks=[];
@@ -57,5 +66,30 @@ try{
  assert.ok(await e(`!${popover}.hidden && ${notice}.hidden`));checks.push('Unconfirmed window keeps the update panel open with a single status message');
  await open('legacy');await wait(`window.installFinished && ${message}.textContent.includes('has not been confirmed')`,'legacy result');checks.push('Legacy two-field response never falsely claims window readiness');
  await open('exit');await wait(`${message}.textContent.includes('exited before')`,'early exit');assert.ok(await e(`${notice}.hidden && !${popover}.hidden`));checks.push('Early installer exit appears only on the update panel');
+ await open('unconfirmed-activation');await wait(`window.installFinished`,'installation start');
+ await e(`window.emitUpdatePhase('activation unconfirmed');`);
+ assert.ok(await e(`${message}.textContent.includes('Installation completed') && ${shell}.querySelector('.update-install').hidden && !!window[Symbol.for('code-codex:update-popover:v1')]`));
+ checks.push('Committed install with unconfirmed activation retains the handoff and does not offer another install');
+ await browser.command('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/?case=legacy-upgrade`});
+ await wait(`location.search==='?case=legacy-upgrade' && document.querySelector('${builtExplorerTag(root)}') && !window[Symbol.for('code-codex:update-popover:v1')]`,'legacy handoff consumed');
+ if(published)await wait(`document.querySelector('dialog[data-code-codex-release-notes][open]')?.firstElementChild?.shadowRoot?.textContent.includes('${notes.previousVersion}')`,'legacy release notes');
+ else assert.ok(await e(`!document.querySelector('dialog[data-code-codex-release-notes]') && ${message}.textContent.includes('installed and running')`));
+ assert.ok(await e(`!window[Symbol.for('code-codex:update-popover:v1')] && !JSON.parse(localStorage.getItem('code-codex:market-seen-plugins:v1')).includes('white-cat-companion')`));
+ checks.push('The target renderer consumes the legacy update once and keeps the plugin new against the old catalog');
+ if(published)await e(`document.querySelector('dialog[data-code-codex-release-notes]').firstElementChild.shadowRoot.querySelector('button').click()`);
+ const marketButton=`${shell}.querySelector('.preview-market-button')`, market=`${shell}.querySelector('.preview-market-list')`;
+ const appearance=`${market}.querySelector('button[data-preview-market-category="appearance"]')`;
+ const tools=`${market}.querySelector('button[data-preview-market-category="developer-tools"]')`;
+ const cat=`${market}.querySelector('[data-appearance-plugin="code-codex.white-cat-companion"]')`;
+ await e(`${marketButton}.click();${tools}.click()`);
+ assert.ok(await e(`!${market}.querySelector('.market-first-look-cloud')`));
+ await e(`${appearance}.click()`);
+ await wait(`${cat}?.querySelector('.market-first-look-cloud')`,'new card cloud');
+ await e(`${marketButton}.click();${marketButton}.click();${appearance}.click()`);
+ assert.ok(await e(`!${market}.querySelector('.market-first-look-cloud')`));
+ checks.push('The first-look cloud appears only in the new plugin category and stays quiet after closing the market');
+ await browser.command('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/?case=fresh`});
+ await wait(`JSON.parse(localStorage.getItem('code-codex:market-seen-plugins:v1'))?.includes('white-cat-companion')`,'clean market baseline');
+ checks.push('A fresh install seeds the current catalog without claiming an upgrade');
  writeFileSync(resolve(output,'update-ui.json'),JSON.stringify({version,checks},null,2));console.log(JSON.stringify({passed:checks.length,checks}));
 }finally{await browser?.close();await new Promise(r=>server.close(r))}

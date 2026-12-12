@@ -149,6 +149,8 @@ try {
   const emptyValues = await evaluate(`JSON.parse(localStorage.getItem('code-codex:startup-transition:v1'))`);
   await evaluate(`${shadow}.querySelector('.startupTransition-close').click()`);
   await evaluate(`(async()=>{await new Promise((resolve,reject)=>{const request=indexedDB.open('code-codex-startup-transition',1);request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result,transaction=db.transaction('video','readwrite');transaction.objectStore('video').put(window.fixtureSavedVideo);transaction.oncomplete=()=>{db.close();resolve()};transaction.onerror=()=>{db.close();reject(transaction.error)}}})})()`);
+  // Deletion clears the selection. Restoring a blob alone must not select it.
+  await evaluate(`localStorage.setItem('code-codex:startup-transition:v1',JSON.stringify({...JSON.parse(localStorage.getItem('code-codex:startup-transition:v1')),selectedVideoId:'selected',videoOrder:['selected']}))`);
   await open();
   const restored = await snapshot();
   report.videoRestored = restored;

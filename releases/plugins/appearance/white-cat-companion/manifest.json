@@ -3,12 +3,12 @@
   "name": "Pixel Companions",
   "category": "appearance",
   "api": 1,
-  "version": "0.2.1",
-  "releaseTag": "plugin-assets-2026-12-08",
-  "asset": "CodeCodex-plugin-white-cat-companion-0.2.1.js",
-  "relativePath": "CodeCodex-plugin-white-cat-companion-0.2.1.js",
-  "size": 131038,
-  "sha256": "47e64ef6e5519d8dc788434168d90afaa25be17a1daeb8101126d98d033d4090",
+  "version": "0.2.2",
+  "releaseTag": "plugin-assets-2026-12-12",
+  "asset": "CodeCodex-plugin-white-cat-companion-0.2.2.js",
+  "relativePath": "CodeCodex-plugin-white-cat-companion-0.2.2.js",
+  "size": 146529,
+  "sha256": "1d828b3ca96398da565b1d00d055b266b316a42d6f68674e5688d0e26f0919d4",
   "resources": [],
   "capabilities": [
     "appearance"

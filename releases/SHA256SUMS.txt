@@ -1,7 +1,7 @@
-be47f35fef7735dd74b51f2f7d5c71053dfc822786b229a00a2945031b44521a  CodeCodex-0.7.18-x64-setup.exe
-5a50ac3509fb38cdaf345352af5c51e52daab9c96fb0140fdae90649aac46092  CodeCodex-0.7.18-x64.msi
-5beb6d279f26984999a59c161f001175ec3aea4e0e1d0e945176603c77c4b713  CodeCodex-0.7.18-x64.zip
-996112517310bd220d0bb26295bc8145f4c4b06be8bee4ae2efa19180e6630b4  Uninstall-CodeCodex.exe
+f7c24480aaf84e3fa3f6c760f85e2429c8bb8ec8afc79db8ba9e0bf38ee9d103  CodeCodex-0.7.20-x64-setup.exe
+aa9dba299aeec01dfd78f2a05ca528d29a21b0c0ffc84f3fb317e102022e4963  CodeCodex-0.7.20-x64.msi
+5a4b2b08154ea99c8d436151a66accf94c9c0404bc970a5916f2dff75f54c40f  CodeCodex-0.7.20-x64.zip
+73de98b7c2f81a6d04688b960aea3eccffac7028df3d416f031dcadfc7b60e67  Uninstall-CodeCodex.exe
 4bf3ebba5ac222851e7ba0f4318bd693fdb28109fd06bd4a12da591098b95106  plugins/appearance/glow-horizon/CodeCodex-background-glow-horizon-1.0.1.js
 ac2f4a1b14f21b2c944c1ffbcef01f63e7597cb08bc8721282ba1840f2d282e7  plugins/appearance/black-hole/CodeCodex-background-black-hole-1.0.6.js
 857fea5dd51f9bd4cb78a99e976858500d518855f1a7a3af28daeb00ae9ec864  plugins/appearance/heavenly-cloud/CodeCodex-background-heavenly-cloud-1.0.1.js
@@ -53,6 +53,6 @@ c14d7637b296134c4a9b6e63e8947ed57745f0bacb40dc5cb6fad2cf175644d2  plugins/file-p
 5735febb4249f2fea35481266e47668eb890404f83714ec3d12f68e80c95d72f  plugins/developer-tools/lan-remote/resources/CodeCodex-plugin-lan-remote-1.0.3-COPYING.txt
 244cee07744f0058fd1249bd2eb017ad09f61092a6c6742c14600e4a5cdabdfc  plugins/developer-tools/lan-remote/CodeCodex-plugin-lan-remote-1.0.3.js
 513a73d1f23874480f90e6f60c838cd957ed919453e4dd90ce2ad2787b5f1343  plugins/appearance/liquid-ascii/CodeCodex-background-liquid-ascii-1.0.2.js
-d0d3244b60747c3cf065f0ad367cda6f9086664722825f5a3a4f3b92ba1c659b  plugins/appearance/lunar-earthrise/CodeCodex-background-lunar-earthrise-1.0.10.js
-47e64ef6e5519d8dc788434168d90afaa25be17a1daeb8101126d98d033d4090  plugins/appearance/white-cat-companion/CodeCodex-plugin-white-cat-companion-0.2.1.js
-04c57daaaf7cb9ee6f6d0288e7f6b479e302e330a033ee41de39f881a4594b5e  plugins/catalog.json
+25857278c14d37ff7c3efade909119fa88e59433d1d30374007b902fd9b1bbb8  plugins/appearance/lunar-earthrise/CodeCodex-background-lunar-earthrise-1.0.11.js
+1d828b3ca96398da565b1d00d055b266b316a42d6f68674e5688d0e26f0919d4  plugins/appearance/white-cat-companion/CodeCodex-plugin-white-cat-companion-0.2.2.js
+d99c347befe966b994ee41c7d051d8c5fc2127190d9070304e52ae6d096e5995  plugins/catalog.json

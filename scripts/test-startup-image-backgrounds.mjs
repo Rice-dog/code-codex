@@ -27,7 +27,7 @@ const originalPixelImage = readFileSync(join(root, 'packages/explorer-ui/src/pix
 const startupPixelImage = readFileSync(join(root, 'packages/explorer-ui/src/pixel-sculpt-startup-default.webp'));
 const startupPixelURL = `data:image/webp;base64,${startupPixelImage.toString('base64')}`;
 const originalPixelURL = `data:image/png;base64,${originalPixelImage.toString('base64')}`;
-const earlyGate = 'window===window.top&&location.protocol==="app:"&&location.host==="-"&&location.pathname==="/index.html"&&!location.search';
+const earlyGate = 'window===window.top&&location.protocol==="app:"&&location.host==="-"&&location.pathname==="/index.html"';
 assert.equal(earlyBundle.toString('utf8').split(earlyGate).length, 2, 'actual early bundle has the one expected app-origin qualification gate');
 // The only adaptation to this ACTUAL production early bundle is its app:// gate,
 // required by the separate loopback test browser. No player/renderer code changes.

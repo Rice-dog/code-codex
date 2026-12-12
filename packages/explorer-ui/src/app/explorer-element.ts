@@ -45,7 +45,8 @@ import { PreviewEditingController } from "../features/workspace/preview-editing"
 import { PreviewRequestsController } from "../features/workspace/preview-requests";
 import { PreviewWorkspaceController } from "../features/workspace/preview-workspace";
 import { TreeInteractionController } from "../features/workspace/tree-interaction";
-import { UpdatesController } from "../features/workspace/updates";
+import { incomingUpdateVersion, UpdatesController } from "../features/workspace/updates";
+import releaseNotes from '../release-notes.json';
 import { openReleaseNotes } from "../first-run-welcome";
 import { NativeWindowBackground } from "../host/native-surfaces/native-window-background";
 import { requireConstructor } from '../plugin-host/api1';
@@ -232,8 +233,9 @@ export class CodeCodexElement extends HTMLElement {
           reconcileNative:()=>this.#reconcilePersistedWindowTransparency(),
           transferTheme:id=>{const target=entries.find(entry=>entry.id===id)?.id;const lease=readParticleThemeLease();if(lease?.owner&&target&&lease.owner!==target)transferParticleThemeLease(lease.owner,target);},
           observed:(id,stage,outcome)=>{
-            const version=PLUGIN_PACKAGES.find(info=>info.id===id)?.version;
-            if(version) runtimeEvent('background',stage,outcome,{id,version});
+            const packageId=entries.find(entry=>entry.id===id)?.packageId ?? id;
+            const version=PLUGIN_PACKAGES.find(info=>info.id===packageId)?.version;
+            if(version) runtimeEvent('background',stage,outcome,{id:packageId,version});
           },
           committed:()=>{
             if(entries.some(entry=>entry.runtime.enabled)){
@@ -902,7 +904,9 @@ export class CodeCodexElement extends HTMLElement {
         if (this.#connected)
             return;
         this.#connected = true;
-        this.#marketFirstLook.initialize();
+        const fromVersion = incomingUpdateVersion(__CODE_CODEX_VERSION__);
+        this.#marketFirstLook.initialize(releaseNotes.version === __CODE_CODEX_VERSION__ && fromVersion === releaseNotes.previousVersion
+            ? releaseNotes.newPluginIds : []);
         const appearanceInitializationGeneration = ++this.#appearanceInitializationGeneration;
         this.#requestedPlacement = this.dataset.placement || "inline";
         this.#rememberInlineMount();
@@ -1376,22 +1380,25 @@ export class CodeCodexElement extends HTMLElement {
         const card = this.#shadow.querySelector(`[data-appearance-plugin="${id}"][data-package-installed="true"][data-package-pending="false"]`);
         if (!card || layer()) return {status:"manual", detail:"An installed, inactive Glow Horizon package is required."};
         const saved = localStorage.getItem(APPEARANCE_PLUGIN_SETTINGS_KEY);
+        const controller = this.#glowHorizonBackgroundController;
+        if (controller.enabled || controller.pending || this.#enabledAppearancePlugins.size || readParticleThemeLease())
+            return {status:"manual", detail:"The background changed during preparation."};
+        const lease = this.#appearanceCoordinator.acquire();
+        if (!lease) return {status:"manual", detail:"Another background transition is in progress."};
         let rendered = false;
         try {
-            await this.#backgroundActions.toggle(id);
-            rendered = this.#enabledAppearancePlugins.has(id) && Boolean(layer());
+            // Exercise the installed renderer without persisting a temporary market selection across navigation.
+            await controller.enable();
+            lease.assertCurrent();
+            rendered = controller.enabled && Boolean(layer()?.checkVisibility());
             if (rendered) await inspect?.();
         } finally {
-            if (this.#enabledAppearancePlugins.has(id)) await this.#backgroundActions.toggle(id);
+            try { if (controller.enabled && !this.#enabledAppearancePlugins.has(id)) await controller.disable(); }
+            finally { lease.release(); }
         }
-        const stopped = !this.#enabledAppearancePlugins.size && !layer();
-        const themeRestored = stopped && await readCodexAppearanceTheme().catch(() => undefined) === original;
-        const current = localStorage.getItem(APPEARANCE_PLUGIN_SETTINGS_KEY);
-        if (themeRestored && current === "[]" && saved !== current) {
-            if (saved === null) localStorage.removeItem(APPEARANCE_PLUGIN_SETTINGS_KEY);
-            else localStorage.setItem(APPEARANCE_PLUGIN_SETTINGS_KEY, saved);
-        }
-        const restored = themeRestored && localStorage.getItem(APPEARANCE_PLUGIN_SETTINGS_KEY) === saved;
+        const restored = !controller.enabled && !layer() && !readParticleThemeLease()
+            && localStorage.getItem(APPEARANCE_PLUGIN_SETTINGS_KEY) === saved
+            && await readCodexAppearanceTheme().catch(() => undefined) === original;
         return rendered && restored
             ? {status:"passed", detail:"The installed background rendered, released its layer, and restored the official theme."}
             : {status:"issue", detail:restored ? "The installed background did not render." : "Restoration of the background or official theme was not confirmed."};

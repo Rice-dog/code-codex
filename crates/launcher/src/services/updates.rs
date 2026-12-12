@@ -456,6 +456,66 @@ pub(super) fn classify_update(
 pub(super) use crate::update_contract::{validate_release_url, select_update_asset, validate_update_asset, trusted_update_download_host};
 
 #[cfg(windows)]
+#[derive(Default)]
+struct InstallReceipt {
+    committed: bool,
+    terminal: bool,
+}
+
+#[cfg(windows)]
+impl InstallReceipt {
+    fn observe(&mut self, installed: &Path, activation: &Path, exited: bool, mut publish: impl FnMut(&str)) {
+        if self.terminal {
+            return;
+        }
+        let result = std::fs::read_to_string(activation).ok();
+        let phase = match result.as_deref() {
+            Some("ready") => Some("activation ready"),
+            Some("unconfirmed") => Some("activation unconfirmed"),
+            _ => None,
+        };
+        if !self.committed && (phase.is_some() || std::fs::read_to_string(installed).is_ok_and(|value| value == "committed")) {
+            self.committed = true;
+            publish("files installed");
+        }
+        if let Some(phase) = phase.or_else(|| exited.then_some(if self.committed {
+            "activation unconfirmed"
+        } else {
+            "installation failed"
+        })) {
+            self.terminal = true;
+            publish(phase);
+        }
+    }
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn installer_exit_recovers_coalesced_receipts_and_preserves_exact_commit() {
+    let directory = tempfile::tempdir().unwrap();
+    let installed = directory.path().join("files-installed");
+    let activation = directory.path().join("activation-result");
+    let mut phases = Vec::new();
+    let mut receipt = InstallReceipt::default();
+    std::fs::write(&installed, "committed").unwrap();
+    receipt.observe(&installed, &activation, false, |phase| phases.push(phase.to_owned()));
+    std::fs::write(&activation, "ready").unwrap();
+    receipt.observe(&installed, &activation, true, |phase| phases.push(phase.to_owned()));
+    receipt.observe(&installed, &activation, true, |phase| phases.push(phase.to_owned()));
+    assert_eq!(phases, ["files installed", "activation ready"]);
+
+    std::fs::write(&activation, "not ready").unwrap();
+    phases.clear();
+    InstallReceipt::default().observe(&installed, &activation, true, |phase| phases.push(phase.to_owned()));
+    assert_eq!(phases, ["files installed", "activation unconfirmed"]);
+
+    std::fs::remove_file(&installed).unwrap();
+    phases.clear();
+    InstallReceipt::default().observe(&installed, &activation, true, |phase| phases.push(phase.to_owned()));
+    assert_eq!(phases, ["installation failed"]);
+}
+
+#[cfg(windows)]
 pub(super) fn launch_downloaded_update(
     update: DownloadedUpdate,
     progress: UpdateProgress,
@@ -468,33 +528,18 @@ pub(super) fn launch_downloaded_update(
     let ready_path = directory.join("window-ready");
     let installed_path = directory.join("files-installed");
     let activation_path = directory.join("activation-result");
-    let reported = std::sync::Arc::new(std::sync::Mutex::new(false));
+    let receipt = std::sync::Arc::new(std::sync::Mutex::new(InstallReceipt::default()));
     let mut observer = notify::recommended_watcher({
         let installed = installed_path.clone();
         let activation = activation_path.clone();
         let progress = progress.clone();
-        let reported = reported.clone();
+        let receipt = receipt.clone();
         move |event: notify::Result<notify::Event>| {
             let Ok(event) = event else { return };
-            if event.paths.contains(&activation) {
-                let Ok(result) = std::fs::read_to_string(&activation) else { return };
-                let phase = match result.as_str() {
-                    "ready" => "activation ready",
-                    "unconfirmed" => "activation unconfirmed",
-                    _ => return,
-                };
-                if let Ok(mut reported) = reported.lock() {
-                    if !*reported {
-                        *reported = true;
-                        progress.publish(phase, json!({}));
-                    }
-                }
-            } else if event.paths.contains(&installed) && installed.is_file() {
-                if let Ok(reported) = reported.lock() {
-                    if !*reported {
-                        progress.publish("files installed", json!({}));
-                    }
-                }
+            if (event.paths.contains(&activation) || event.paths.contains(&installed))
+                && let Ok(mut receipt) = receipt.lock()
+            {
+                receipt.observe(&installed, &activation, false, |phase| progress.publish(phase, json!({})));
             }
         }
     }).ok();
@@ -528,15 +573,10 @@ pub(super) fn launch_downloaded_update(
     let retained_directory = update.directory.keep();
     let installer_path = update.installer_path;
     thread::spawn(move || {
-        let exit_status = child.wait();
+        let _ = child.wait();
         drop(observer);
-        if tracking && let Ok(reported) = reported.lock() && !*reported {
-            let phase = if installed_path.is_file() || exit_status.is_ok_and(|status| status.success()) {
-                "activation unconfirmed"
-            } else {
-                "installation failed"
-            };
-            progress.publish(phase, json!({}));
+        if tracking && let Ok(mut receipt) = receipt.lock() {
+            receipt.observe(&installed_path, &activation_path, true, |phase| progress.publish(phase, json!({})));
         }
         let _ = std::fs::remove_file(installed_path);
         let _ = std::fs::remove_file(activation_path);

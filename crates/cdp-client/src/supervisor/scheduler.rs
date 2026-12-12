@@ -216,6 +216,7 @@ where
         let mut qualified_targets = HashSet::new();
         let mut recently_qualified_targets: HashMap<String, Instant> = HashMap::new();
         let mut pending_candidates = HashMap::new();
+        let mut conflicting_targets: HashSet<String> = HashSet::new();
         let mut rejected_targets: HashMap<String, Instant> = HashMap::new();
         let (session_status_sender, mut session_status_receiver) =
             mpsc::unbounded_channel::<SessionStatus>();
@@ -327,9 +328,26 @@ where
                     && rejected_at.elapsed() < Duration::from_secs(10)
             });
             prune_recently_qualified_targets(&mut recently_qualified_targets);
+            // A second native window is not a replacement for the live document.
+            // On cold ambiguity, resume qualification only after the conflict clears.
+            conflicting_targets.retain(|id| {
+                targets
+                    .iter()
+                    .any(|target| &target.id == id && self.options.target_filter.accepts(target))
+            });
+            if conflicting_targets.len() > 1 {
+                sleep_or_cancel(self.options.poll_interval, &cancellation).await;
+                continue;
+            }
+            conflicting_targets.clear();
             let compatible: Vec<_> = targets
                 .into_iter()
                 .filter(|target| self.options.target_filter.accepts(target))
+                .filter(|target| {
+                    !keep_initial_waiting
+                        || qualified_targets.is_empty()
+                        || qualified_targets.contains(&target.id)
+                })
                 .filter(|target| !rejected_targets.contains_key(&target.id))
                 .collect();
             if validate_target_budget(discovered_target_count, compatible.len()).is_err() {
@@ -459,6 +477,17 @@ where
                 &compatible_targets,
             );
             if candidate_cohort_is_ambiguous(&qualified_targets, &pending_candidates) {
+                if keep_initial_waiting {
+                    conflicting_targets.extend(pending_candidates.keys().cloned());
+                    tracing::warn!(
+                        event = "renderer_qualification_ambiguous",
+                        candidates = conflicting_targets.len(),
+                        native_dispatch = "blocked"
+                    );
+                    pending_candidates.clear();
+                    stop_all_sessions(&mut sessions);
+                    continue;
+                }
                 for (_, approval) in pending_candidates.drain() {
                     let _ = approval.send(Err(CdpError::AmbiguousRenderer));
                 }

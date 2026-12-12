@@ -33,7 +33,7 @@ import {
   qualifiedWorkspaceRowForMain,
   SPLIT_MAIN_VIEW_SELECTOR,
 } from "./adapters/codex-26.715";
-import { isHomeWorkspaceView } from "./home-view";
+import { isWorkspaceDestination } from "./host/sidebar-navigation";
 import { isNativeDotView } from './host/native-dot-view';
 import { LOGIN_BACKGROUND_CSS, reconcileLoginBackground, isNativeLoginView } from "./native-login";
 import {observeNativeStructure} from './native-structure-changes';
@@ -455,7 +455,7 @@ function stableInlineMount(mainSurface: HTMLElement | null): MountPoint | null {
 }
 
 function canShowExplorer(): boolean {
-  return isHomeWorkspaceView() && !isNativeDotView();
+  return isWorkspaceDestination() && !isNativeDotView();
 }
 
 function chooseMount(): MountPoint | null {

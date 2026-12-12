@@ -1,5 +1,7 @@
 {
-  "frames": ["rest", "blink", "flutterUp", "flutterPeak", "flutterDown", "glance", "glanceLeft", "glanceRight", "held", "sleep", "celebratePrep", "celebrateSoar", "celebrateHover", "celebrateLand", "heldTuck", "heldSettle", "sleepZ", "sleepFade"],
+  "frames": ["rest", "blink", "flutterUp", "flutterPeak", "flutterDown", "glance", "glanceLeft", "glanceRight", "held", "sleep", "celebratePrep", "celebrateSoar", "celebrateHover", "celebrateLand", "heldTuck", "heldSettle", "sleepZ", "sleepFade",
+    "awake1", "awake2"
+  ],
   "actions": {
     "rest": [["rest"]],
     "blink": [["blink", 115]],
@@ -16,6 +18,7 @@
       ["celebratePrep", 150], ["celebrateSoar", 170], ["celebrateHover", 440], ["celebrateSoar", 180],
       ["celebrateHover", 440], ["celebrateSoar", 180], ["celebrateHover", 440], ["celebrateSoar", 180],
       ["celebrateLand", 320]
-    ]
+    ],
+    "awake": [["rest", 110], ["awake1", 135], ["awake2", 155], ["awake2", 220], ["awake1", 155], ["rest", 120]]
   }
 }

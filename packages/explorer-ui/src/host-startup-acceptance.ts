@@ -66,7 +66,7 @@ export async function runStartupAcceptance(version: string | null) {
       const frame = layer.querySelector<HTMLCanvasElement>('canvas:not([hidden])');
       const pixels = frame?.getContext('2d')?.getImageData(0, 0, 1, 1).data;
       expect(video.paused && video.currentTime >= settings.clipStart - 0.02 && pixels?.[3] === 255,
-        'The trimmed video did not supply an opaque, paused first frame.');
+        `Invalid startup frame: paused=${video.paused}, time=${video.currentTime}, start=${settings.clipStart}, alpha=${pixels?.[3]}.`);
 
       const width = Math.round(innerWidth * devicePixelRatio);
       const height = Math.round(innerHeight * devicePixelRatio);

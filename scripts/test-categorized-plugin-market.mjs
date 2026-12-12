@@ -110,7 +110,7 @@ await e(`${button('glow-horizon')}.click()`);await wait(`${button('glow-horizon'
 const lunarRuntime=`window[Symbol.for('code-codex:lunar-earthrise-background-controller:v1')]`;
 const lunarDefaults={...lunarWebDefaults,atmosphereIntensity:0.96,atmosphereThickness:0.89,glintIntensity:0.4,
   horizonRimGlow:0.44,earthshine:0,sceneBrightness:0.8,bloomStrength:1.3,cursorGlitch:0.94,cursorRadius:0.65,
-  dpr:2.5,stationScale:0,stationOrbitSpeed:0.02,stationOffsetX:-0.46,stationTilt:-15,
+  dpr:1.25,stationScale:0,stationOrbitSpeed:0.02,stationOffsetX:-0.46,stationTilt:-15,
   introDuration:6,introLogoScale:1.65,introGlitch:2.2,introChromatic:2.5,introScanlines:2};
 await browser.command('Emulation.setDeviceMetricsOverride',{width:800,height:650,deviceScaleFactor:1,mobile:false});
 await browser.command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});

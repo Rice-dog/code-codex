@@ -23,3 +23,11 @@ export function assertCatalogMatchesDeclarations(catalog,root){
  for(const item of catalog){assert.ok(!seen.has(item.id),`Duplicate catalog ID: ${item.id}`);seen.add(item.id);assert.ok(expected.has(item.id),`Undeclared catalog ID: ${item.id}`);assert.equal(item.category,expected.get(item.id),`Category mismatch: ${item.id}`);}
  assert.deepEqual([...seen].sort(),[...expected.keys()].sort(),'Catalog must contain every current builder declaration exactly once');return expected;
 }
+
+// Tighter than the packaging ceiling. The managed first-frame bridge is in the
+// loader, while image data and optional renderers remain separate resources.
+export function assertEarlyLoader(root) {
+ const early=readFileSync(resolve(root,'packages/explorer-ui/dist/startup-early.js'));
+ assert.ok(early.length>0 && early.length<48*1024,`Startup loader regression: ${early.length} bytes`);
+ assert.ok(!early.includes('data:image/webp;base64,')&&!early.includes('data:image/png;base64,'),'Unexpected inline startup image');
+}

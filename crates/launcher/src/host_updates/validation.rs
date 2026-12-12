@@ -9,14 +9,17 @@ static ENDPOINT: OnceLock<RwLock<Option<CdpEndpoint>>> = OnceLock::new();
 pub(crate) enum EdgeObservation { PageRead, ChatAccessDenied, ExtensionUnavailable }
 impl EdgeObservation {
     fn result(self, process:&crate::process_guard::AttachedProcess) -> Value {
-        let (status,outcome,detail)=match self {
-            Self::PageRead=>("passed","page-read","The operator read a page through the dedicated Edge connection in the sampled chat."),
-            Self::ChatAccessDenied=>("manual","chat-access-denied","The sampled chat did not receive authorization for the Edge connection. The cause of that authorization result is unverified."),
-            Self::ExtensionUnavailable=>("issue","extension-unavailable","The operator reached browser discovery in the sampled chat, but Edge was unavailable. Component attribution is unverified."),
-        };
+        let (status,outcome,detail)=self.classify();
         let mut result=check("host.edge-call-observation",status,"operator-observed-edge-call",detail);
         result["observation"]=json!({"outcome":outcome,"officialPid":process.pid(),"officialCreatedMs":process.created_ms(),"recordedAtMs":now()});
         result
+    }
+    fn classify(self) -> (&'static str,&'static str,&'static str) {
+        match self {
+            Self::PageRead=>("passed","page-read","The operator read a page through the dedicated Edge connection in the sampled chat."),
+            Self::ChatAccessDenied=>("manual","chat-access-denied","The sampled chat did not receive authorization for the Edge connection. The cause of that authorization result is unverified."),
+            Self::ExtensionUnavailable=>("issue","extension-unavailable","The operator reached browser discovery in the sampled chat, but Edge was unavailable. Component attribution is unverified."),
+        }
     }
 }
 pub(super) fn set_endpoint(endpoint: CdpEndpoint) {
@@ -238,6 +241,52 @@ fn browser_runtime_check(observation: Option<&browser_observation::BrowserObserv
     result["observations"] = evidence;
     result
 }
+fn isolated_contract(id: &str, valid: bool, detail: &str) -> Value {
+    let mut row = check(&format!("isolated.{id}"), if valid { "passed" } else { "issue" }, "local-synthetic-contract", detail);
+    row["evidenceFor"] = json!(id);
+    row
+}
+
+fn runtime_contracts() -> [Value; 4] {
+    let package = runtime::RuntimePackage { package: "fixture".into(), version: "1".into(), root: "C:/Primary".into() };
+    let matched = runtime::observed_packages(&[package], &[(1,"C:/Primary-old/codex.exe".into()), (2,"c:/primary/bin/codex.exe".into())]);
+    let promotion = |port: u16, started: u64, state: &str, code: &str| {
+        let row = primary_promotion_check(Some(json!({"rendererPort":port,"startedAtMs":started,"state":state,"errorCode":code})),Some((7,20)));
+        row["status"].clone()
+    };
+    let mut browser = browser_observation::BrowserObservation::default();
+    browser.observe_line(" bundled_plugin_chrome_extension_sync_decision browserExtensions=[{\"browserFamily\":\"edge\"}] isExtensionInstalled=true");
+    browser.observe_line(" windows_core_runtime_component_resolved component=chrome-extension-host runtimeSource=app-package");
+    let ready = browser_runtime_check(Some(&browser));
+    browser.observe_line("Local browser access is unavailable for this chat");
+    let denied = browser_runtime_check(Some(&browser));
+    [
+        isolated_contract("host.active-primary-runtime", matched == [json!({"pid":2,"package":"fixture","version":"1","image":"bin/codex.exe"})],
+            "Registered child attribution includes the matching package and excludes sibling paths."),
+        isolated_contract("host.primary-promotion-receipt", promotion(7,20,"completed","")=="passed"
+            && promotion(8,20,"completed","")=="manual" && promotion(7,19,"completed","")=="manual"
+            && promotion(7,20,"failed","ACCOUNT_TURN_ACTIVE")=="manual" && promotion(7,20,"mismatch","ACCOUNT_PRIMARY_IDENTITY_MISMATCH")=="issue",
+            "Receipt classification checked success, stale process, wrong port, busy task and identity mismatch. No login changed."),
+        isolated_contract("host.edge-connection-evidence", ready["observations"]["extensionSyncInstalled"]==true
+            && ready["observations"]["extensionHostRuntime"]=="app-package" && ready["observations"]["chatAccessGateRejectionObserved"]==false
+            && denied["observations"]["chatAccessGateRejectionObserved"]==true && ready["status"]=="manual",
+            "Edge installation and access denial markers are distinguished; neither proves page access."),
+        isolated_contract("host.edge-call-observation", EdgeObservation::PageRead.classify().0=="passed"
+            && EdgeObservation::ChatAccessDenied.classify().0=="manual" && EdgeObservation::ExtensionUnavailable.classify().0=="issue",
+            "Checked Edge read, chat denial and unavailable-extension classification only; no browser call."),
+    ]
+}
+
+const COMPANION_ACTIONS: [&str;4] = ["click","complete","held","awake"];
+
+fn probe_result(row: &Value) -> Value {
+    if matches!(row["status"].as_str(),Some("passed" | "manual" | "issue"))
+        && row["scope"].is_string() && row["detail"].is_string() { return row.clone(); }
+    let mut pending=check(row["id"].as_str().unwrap_or_default(),"manual","unavailable","Probe error: malformed result. Business behavior remains unverified.");
+    if row["evidenceFor"].is_string(){pending["evidenceFor"]=row["evidenceFor"].clone();}
+    pending
+}
+
 fn summarize(report: &Value, executed: &[Value]) -> Value {
     summarize_with_registry(report, executed, registry())
 }
@@ -269,9 +318,14 @@ fn summarize_with_registry(report: &Value, executed: &[Value], registry: Value) 
                 feature_checks.extend(evidence.iter().filter(|c|c["evidenceFor"] == requested).cloned());
             }
             else {
-                let missing = check(requested, "manual", "unavailable", "This automatic check did not execute. Recheck with the qualified official document available.");
+                let reason=if !executed_by_id.contains_key("host.layout") {
+                    "A qualified official document is required for this check."
+                } else if !executed_by_id.contains_key("host.background-preview-acceptance") {
+                    "No sample yet. The isolated renderer batch has not completed."
+                } else {"Probe error: the completed batch returned no result for this check."};
+                let missing = check(requested, "manual", "unavailable", reason);
                 feature_checks.push(missing.clone());
-                if !checks.iter().any(|c| c["id"] == requested) { checks.push(missing); }
+                checks.push(missing);
             }
         }
         for (n, required) in rule["checks"].as_array().into_iter().flatten().enumerate() {
@@ -288,34 +342,74 @@ fn summarize_with_registry(report: &Value, executed: &[Value], registry: Value) 
             }).collect();
             let evidence_status=if linked.is_empty(){"unlinked"}
                 else if linked.iter().any(|check|check["status"]=="issue"){"issue"}
-                else if linked.iter().all(|check|check["status"]=="passed"){"observed"}
+                else if linked.iter().all(|check|check["status"]=="passed" && mapping["requiredScope"].as_str().is_none_or(|scope|check["scope"]==scope)){"observed"}
                 else{"pending"};
             let status=if evidence_status=="issue"{"issue"}
                 else if mapping["complete"]==true&&evidence_status=="observed"
-                && mapping["requiredScope"].as_str().is_none_or(|scope| linked.iter().all(|check| check["scope"]==scope))
                 {"passed"}else{"manual"};
             feature_checks.push(json!({"id":scenario,"legacyId":format!("{id}.scenario.{n}"),"status":status,
                 "scope":"behavioral-acceptance","evidenceStatus":evidence_status,"detail":required,
-                "reason":rule["manualReason"],"steps":rule["manualSteps"],"evidence":linked}));
+                "reason":if linked.is_empty(){json!("No check is mapped to this scenario.")}else{rule["manualReason"].clone()},"steps":rule["manualSteps"],"evidence":linked}));
         }
         let state = if feature_checks.iter().any(|c| c["status"] == "issue") { "issue" } else if feature_checks.is_empty() || feature_checks.iter().any(|c| c["status"] != "passed") { "manual" } else { "passed" };
         features.push(json!({"id":id,"area":rule["area"].as_str().unwrap_or("Other"),"feature":rule["feature"],"affected":affected.contains(id),"status":state,"checks":feature_checks,"sourceFiles":rule["sources"],"developmentTests":rule["tests"]}));
     }
-    let changes: Vec<_> = report["changes"].as_array().into_iter().flatten().map(|c| {
-        let unchanged = report["complete"] == true && c["change"] == "dependency_mapping_changed" && c["before"]["sha256"].is_string() && c["before"]["sha256"] == c["after"]["sha256"] && c["before"]["size"] == c["after"]["size"];
+    let delta=report["changes"].as_array().into_iter().flatten();
+    let comparable=report["complete"]==true && report["type"]!="baseline";
+    let rules_changed=report["dependencyRevision"].is_number() && report["dependencyRevision"]!=registry["revision"];
+    let added:BTreeSet<_>=delta.clone().filter(|c|comparable && c["change"]=="added")
+        .filter_map(|c|Some((c["after"]["sha256"].as_str()?,c["after"]["size"].as_u64()?))).collect();
+    let changes: Vec<_> = delta.map(|c| {
+        let unchanged = report["complete"] == true && c["change"] == "dependency_mapping_changed" && c["before"]["sha256"].is_string() && c["before"]["sha256"] == c["after"]["sha256"] && c["before"]["size"].is_u64() && c["before"]["size"] == c["after"]["size"];
         let ids: Vec<_> = c["dependencyIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         let relevant:Vec<_> = features.iter().filter(|f| ids.contains(&f["id"].as_str().unwrap_or(""))).collect();
         let state = if unchanged { "no_impact" } else if relevant.iter().any(|f| f["status"] == "issue") { "issue" } else if !ids.is_empty() && !relevant.is_empty() && relevant.iter().all(|f| f["status"] == "passed") { "passed" } else { "manual" };
-        json!({"path":c["path"],"change":c["change"],"classification":if unchanged{"no_impact"}else{"involved"},"status":state,"component":c["component"],"dependencyIds":ids,"historicalDependencyIds":c["historicalDependencyIds"],"basis":if unchanged{"Only the classification changed; the official byte fingerprint and size are identical. Feature compatibility is reported separately."}else if ids.is_empty(){"No dependency mapping is proven. Unknown code/resources remain involved and require review; absence of a match is not no-impact evidence."}else{"Linked checks and behavioral scenarios determine this status; a partial pass cannot certify the change."}})
+        let moved=c["change"]=="removed" && c["before"]["sha256"].as_str().zip(c["before"]["size"].as_u64()).is_some_and(|key|added.contains(&key));
+        let basis=if report["complete"]!=true||c["change"]=="not_observed" {"Incomplete observation; removal cannot be inferred."}
+            else if report["type"]=="baseline" {"First inventory; there is no prior version to compare."}
+            else if rules_changed {"Rule fingerprints differ; do not infer a regression from old matches."}
+            else if unchanged {"Only classification changed; size and fingerprint match."}
+            else if ids.is_empty() {"Unknown dependency; impact requires review."}
+            else if moved {"Identical content at a new path. Review the old matcher; use feature results for compatibility."}
+            else {"Linked checks and behavioral scenarios determine this status; a partial pass cannot certify the change."};
+        json!({"path":c["path"],"change":c["change"],"classification":if unchanged{"no_impact"}else{"involved"},"status":state,"component":c["component"],"dependencyIds":ids,"historicalDependencyIds":c["historicalDependencyIds"],"basis":basis})
     }).collect();
     let count = |state: &str| changes.iter().filter(|c| c["status"] == state).count();
     let counts = json!({"all":changes.len(),"noImpact":count("no_impact"),"passed":count("passed"),"issues":count("issue"),"manual":count("manual"),"manualGroups":features.iter().filter(|f|f["checks"].as_array().is_some_and(|c|c.iter().any(|c|c["status"]=="manual"))).count()+usize::from(unknown)});
     let check_counts = json!({"passed":checks.iter().filter(|c|c["status"]=="passed").count(),"issues":checks.iter().filter(|c|c["status"]=="issue").count(),"manual":checks.iter().filter(|c|c["status"]=="manual").count()});
     let evidence_counts=json!({"passed":evidence.iter().filter(|c|c["status"]=="passed").count(),"issues":evidence.iter().filter(|c|c["status"]=="issue").count(),"manual":evidence.iter().filter(|c|c["status"]=="manual").count()});
-    json!({"changes":changes,"features":features,"automatedChecks":checks,"isolatedEvidence":evidence,"evidenceCounts":evidence_counts,"counts":counts,"checkCounts":check_counts,"problemCount":problem_ids.len(),"scenarioCount":scenarios.len(),"unknownChangesRequireReview":unknown,"coverage":"Live host reads, isolated regressions and complete behavioral acceptance have distinct evidence. Confirmed window actions record their navigation and restoration separately. Account cards may reuse cached state."})
+    // A contract can run even when its live surface is not mounted. Keep the original
+    // result for consent, follow-up observations and scope-sensitive scenario mapping.
+    let mut alternatives = Vec::new();
+    let mut uncovered = Vec::new();
+    let mut direct = 0usize;
+    for row in &checks {
+        let Some(id) = row["id"].as_str() else { continue; };
+        if problem_ids.contains(id) { continue; }
+        if row["status"] == "passed" { direct += 1; continue; }
+        let target = format!("isolated.{id}");
+        let sample = executed_by_id.get(target.as_str()).filter(|item| item["evidenceFor"]==id && item["status"]=="passed");
+        let fallback = match id {
+            "host.account-panel-quota" => Some("regression.account-quota-card"),
+            "host.live-background-switch" => Some("background.surface-transitions"),
+            _ => None,
+        };
+        if let Some(item) = sample.or_else(|| fallback.and_then(|key|executed_by_id.get(key)).filter(|item|item["status"]=="passed")) {
+            alternatives.push(json!({"id":id,"evidence":item["id"],"scope":item["scope"]}));
+        } else { uncovered.push(id); }
+    }
+    let compatibility = json!({"total":checks.len(),"direct":direct,"alternative":alternatives.len(),
+        "issues":problem_ids.len(),"uncovered":uncovered.len()});
+    json!({"compatibilityCounts":compatibility,"alternativeChecks":alternatives,"uncoveredChecks":uncovered,"changes":changes,"features":features,"automatedChecks":checks,"isolatedEvidence":evidence,"evidenceCounts":evidence_counts,"counts":counts,"checkCounts":check_counts,"problemCount":problem_ids.len(),"scenarioCount":scenarios.len(),"unknownChangesRequireReview":unknown,"coverage":"Live host reads, isolated regressions and complete behavioral acceptance have distinct evidence. Confirmed window actions record their navigation and restoration separately. Account cards may reuse cached state."})
 }
 fn markdown(result: &Value) -> String {
     let mut s = format!("# Official Codex compatibility validation\n\nReport: {}. Official version: {}.\n\n{} recorded changes: {} no impact, {} passed, {} found issues, {} require manual acceptance.\n\nAutomatic checks: {} passed, {} found issues, {} unavailable. Partial checks do not mean a full functional pass.\n\nRules: {}; engine: {}.\n\n{}\n\n## Executed automatic checks\n\n",result["identity"]["reportId"],result["version"],result["counts"]["all"],result["counts"]["noImpact"],result["counts"]["passed"],result["counts"]["issues"],result["counts"]["manual"],result["checkCounts"]["passed"],result["checkCounts"]["issues"],result["checkCounts"]["manual"],result["identity"]["registryHash"],result["identity"]["engineHash"],result["coverage"].as_str().unwrap_or(""));
+    let totals=&result["compatibilityCounts"];
+    s += &format!("Compatibility: {} direct, {} alternative, {} issues, {} untested ({} total). Alternatives do not certify live actions.\n\n",totals["direct"],totals["alternative"],totals["issues"],totals["uncovered"],totals["total"]);
+    for row in result["alternativeChecks"].as_array().into_iter().flatten() {
+        s += &format!("- **contract only** `{}` via `{}` ({})\n",row["id"].as_str().unwrap_or_default(),row["evidence"].as_str().unwrap_or_default(),row["scope"].as_str().unwrap_or_default());
+    }
+    s += "\n### Direct observations\n\n";
     for c in result["automatedChecks"].as_array().into_iter().flatten() { s += &format!("- **{}** `{}` ({}): {}\n",c["status"].as_str().unwrap_or("manual"),c["id"].as_str().unwrap_or(""),c["scope"].as_str().unwrap_or(""),c["detail"].as_str().unwrap_or("")); }
     if let Some(samples) = result["automatedChecks"].as_array().into_iter().flatten()
         .find(|check| check["id"] == "host.background-preview-acceptance")
@@ -380,7 +474,13 @@ fn markdown(result: &Value) -> String {
     }
     if result["unknownChangesRequireReview"]==true { s += "\n## Unmapped changes\n\nReview the paths below as one source/dependency review. Trace changed exports, imports, call sites and consumers; add a rule and an executable check where possible, then revalidate. No source match means unknown, not harmless.\n"; }
     s += "\n## Every recorded change\n\n";
-    for c in result["changes"].as_array().into_iter().flatten() { s += &format!("- {} `{}`; dependencies {}\n",c["status"].as_str().unwrap_or("manual"),c["path"].as_str().unwrap_or("").replace(['`','\n','\r'],"_"),c["dependencyIds"]); }
+    if result["comparisonType"]=="baseline" { s+="First inventory: no previous version to compare.\n\n"; }
+    if result["comparisonRegistryHash"]!=result["identity"]["registryHash"] { s+="Rules changed since the comparison snapshot. Recheck previous matches.\n\n"; }
+    for c in result["changes"].as_array().into_iter().flatten() {
+        s+=&format!("- {} `{}`; dependencies {}",c["status"].as_str().unwrap_or("manual"),c["path"].as_str().unwrap_or("").replace(['`','\n','\r'],"_"),c["dependencyIds"]);
+        if matches!(c["change"].as_str(),Some("removed"|"not_observed")) {s+=&format!("; {}",c["basis"].as_str().unwrap_or_default());}
+        s.push('\n');
+    }
     s += &format!("\nObserved components: {}. Document: {}.\n",result["components"],result["observedDocument"]);
     s += "\nThe inventory baseline is not a compatibility certificate. Supporting report/snapshot bytes and the latest five complete validations are retained.\n";
     s
@@ -437,16 +537,19 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
     if lock.try_lock().is_err() { return Ok(json!({"status":"busy"})); }
     let latest=read_json(&dir.join("latest.json"))?;
     let previous=read_json(&dir.join("validation-latest.json")).ok().filter(|record|
-        record["identity"]["inventoryId"]==latest["id"]&&record["identity"]["registryHash"]==registry_hash()
+        record["identity"]["registryHash"]==registry_hash()
             &&record["identity"]["engineHash"]==engine_hash());
-    if !force && previous.as_ref().is_some_and(|record|record["hostObserved"]!=false
+    if !force && previous.as_ref().is_some_and(|record|record["identity"]["inventoryId"]==latest["id"] && record["hostObserved"]!=false
         && (!deep || record["deepBackgroundAcceptance"] == true)) { return status(&dir); }
     if cancel.as_ref().is_some_and(|c|c.is_cancelled()) { return Ok(json!({"status":"cancelled"})); }
     let current=read_inventory(&id_path(&dir,latest["id"].as_str().ok_or_else(||io::Error::other("HOST_UPDATE_REPORT_PENDING"))?)?)?;
     let (id,report)=anchor_from(&dir,&latest,&current)?;
     let identity=identity_for(&dir,&id,&latest,&current)?;
     let mut checks = vec![check("package.inventory",if report["complete"]==true{"passed"}else{"issue"},"inventory-integrity",if report["complete"]==true{"The recorded official inventory is complete. This is not functional validation."}else{"The inventory is incomplete; removed files and no-impact results cannot be certified."})];
-    if id != latest["id"] {
+    if report["type"] == "update" && id == latest["id"] && report["complete"] == true {
+        checks.push(check("package.compatibility-anchor", "passed", "inventory-integrity",
+            "The current complete inventory is itself the update being validated. No earlier anchor was substituted."));
+    } else if id != latest["id"] {
         // anchor_from already qualified the update and its exact component set.
         checks.push(check("package.compatibility-anchor", "passed", "inventory-integrity",
             "The current inventory refresh retained a distinct update anchor matching the official desktop package and registered Runtime set."));
@@ -580,7 +683,10 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
     }
     runtime_check["processes"]=json!(active_runtime);
     runtime_check["toolchains"]=json!(runtime::impacted_tools(report["changes"].as_array().map_or(&[],Vec::as_slice),&runtime_manifest,&active_runtime));
+    checks.push(check("host.running-backend", if desktop_backend.is_some() || !active_runtime.is_empty() {"passed"} else {"manual"},
+        "verified-official-process", runtime_check["detail"].as_str().unwrap_or_default()));
     checks.push(runtime_check);
+    checks.extend(runtime_contracts());
     let handoff_host=endpoint.zip(verified_host.as_ref()).map(|(endpoint,host)|(endpoint.port(),host.created_ms()));
     let mut primary=primary_promotion_check(crate::accounts::promotion_receipt().ok().flatten(),handoff_host);
     primary["historicalFailures"]=json!(history);
@@ -608,7 +714,7 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
             Ok(value) if value["checks"].is_array() && value["checks"].as_array().is_some_and(|checks|checks.iter().any(|check|check["id"]!="host.document")) => {
                 host_observed=true;
                 observed_document=value["document"].clone();
-                for c in value["checks"].as_array().into_iter().flatten() { checks.push(c.clone()); }
+                for c in value["checks"].as_array().into_iter().flatten().filter(|c|c["id"].is_string()) { checks.push(probe_result(c)); }
             }
             _ => checks.push(check("host.connection","manual","actual-host-read-only","The qualified official document could not be observed. Independent package and startup results are retained.")),
         }
@@ -627,15 +733,26 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
         let (run,events)=crate::runtime_log::plugin_observations();
         let phases=plugin_phase_check(&observed_document,&checks,&run,&events);
         checks.push(phases);
-        if let Some(prior) = previous.as_ref().filter(|prior| prior["identity"] == identity)
+        if let Some(prior) = previous.as_ref().filter(|prior| prior["hostObserved"]==true && (prior["identity"]==identity || checks.iter().any(probe_gap)))
             .and_then(|prior| prior["reportPath"].as_str())
             .and_then(|path| read_validation(&dir, path).ok()) {
             retain_live_window_results(&mut checks, &prior, &identity, &observed_document);
+            if !deep && prior["identity"]==identity && !observed_document.is_null() && prior["observedDocument"] == observed_document && prior["deepBackgroundAcceptance"] == true {
+                // Adding an operator receipt must not erase completed renderer samples on the same build.
+                for row in ["automatedChecks", "isolatedEvidence"].iter().flat_map(|key|prior[*key].as_array().into_iter().flatten()) {
+                    if (row["scope"] == "isolated-production-renderer" || row["scope"] == "local-loopback") && !checks.iter().any(|c|c["id"]==row["id"]) {
+                        checks.push(row.clone());
+                    }
+                }
+            }
         }
     }
     if deep && let Some(cancel) = cancel.as_ref() {
         let initial = publish(&dir, &report, &latest, identity.clone(), &checks, observed_document.clone(), host_observed)?;
         drop(lock);
+        if host_observed && let Some(endpoint)=endpoint {
+            let _=crate::accounts::host::evaluate(endpoint,"window.dispatchEvent(new Event('code-codex:validation-published'))").await;
+        }
         let result = super::background_acceptance::run(cancel).await;
         if cancel.is_cancelled() {
             return Ok(json!({"status":"cancelled"}));
@@ -646,7 +763,8 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
         let expected = crate::plugin_store::compatibility_background_packages();
         let observed = samples.as_array().map_or(0, Vec::len);
         let issues = samples.as_array().into_iter().flatten().any(|sample|sample["status"]=="issue");
-        let complete = expected != 0 && expected == observed;
+        let complete = complete_sample_set(&expected, samples);
+        let expected = expected.len();
         let kind = if issues { "issue" } else if complete && samples.as_array().into_iter().flatten()
             .all(|sample| sample["status"]=="passed") { "passed" } else { "manual" };
         let mut outcome = check("host.background-preview-acceptance", kind, "isolated-production-renderer",
@@ -676,6 +794,16 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
             "isolated-production-renderer", startup["detail"].as_str().unwrap_or("The isolated startup playback check did not return a result."));
         checks.retain(|result| result["id"] != startup_check["id"]);
         checks.push(startup_check);
+        for action in COMPANION_ACTIONS {
+            let sample=&packet["companions"][action];
+            if !sample.is_object(){continue;}
+            let id=format!("isolated.host.plugin-white-cat-companion.{action}");
+            let mut evidence=check(&id,sample["status"].as_str().unwrap_or("manual"),"isolated-production-renderer",
+                sample["detail"].as_str().unwrap_or("Probe error: no companion result."));
+            evidence["evidenceFor"]=json!("host.plugin-white-cat-companion");
+            checks.retain(|row|row["id"]!=id);
+            checks.push(evidence);
+        }
         if let Some(backgrounds) = samples.as_array() {
             for sample in backgrounds {
                 let (Some(id), Some(state), Some(detail)) =
@@ -700,12 +828,12 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
                 }
             }
         }
-        let offer_dot=host_observed&&checks.iter().any(|check|check["id"].as_str().is_some_and(|id|(LIVE_WINDOW_CHECKS.contains(&id)||LIVE_WINDOW_OBSERVATIONS.contains(&id)))&&check["status"]=="manual");
+        let offer_dot=host_observed&&checks.iter().any(|check|check["id"].as_str().is_some_and(|id|(LIVE_WINDOW_CHECKS.contains(&id)||LIVE_WINDOW_OBSERVATIONS.contains(&id)))&&live_pending(check));
         let published=publish(&dir,&report,&latest,identity,&checks,observed_document,host_observed)?;
         drop(lock);
         if offer_dot && !cancel.is_cancelled() {
             if let (Some(endpoint),Some(path))=(endpoint,published["reportPath"].as_str()) {
-                let needs_navigation=checks.iter().any(|check| check["status"]=="manual" &&
+                let needs_navigation=checks.iter().any(|check| live_pending(check) &&
                     matches!(check["id"].as_str(),Some("host.dot-tree-visibility"|"host.dot-background-paint"|
                         "host.dot-panels-paint"|"host.live-appearance-setting"|"host.settings-paint")));
                 let expression=format!("(()=>{{{PROBE_SOURCE};codeCodexHostUpdateProbe.offerLiveDotCheck({},{});return true;}})()",
@@ -719,6 +847,16 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
 }
 
 const PROBE_SOURCE:&str=include_str!("../../../../packages/explorer-ui/dist/host-update-probes.js");
+fn complete_sample_set(expected: &BTreeSet<String>, samples: &Value) -> bool {
+    let Some(rows) = samples.as_array() else {return false;};
+    !expected.is_empty() && rows.len() == expected.len() && rows.iter().filter_map(|row|row["id"].as_str())
+        .collect::<BTreeSet<_>>().into_iter().eq(expected.iter().map(String::as_str))
+}
+
+fn live_pending(row: &Value) -> bool {
+    row["status"] == "manual" || (row["status"] == "issue" && row["scope"] == "actual-host-confirmed-action")
+}
+
 const LIVE_WINDOW_CHECKS:&[&str]=&["host.dot-tree-visibility","host.preview-titlebar-clearance","host.live-appearance-setting","host.live-background-switch"];
 const LIVE_WINDOW_OBSERVATIONS:&[&str]=&[
     "host.dot-background-paint","host.dot-panels-paint","host.settings-paint",
@@ -733,11 +871,19 @@ fn read_validation(dir: &Path, relative: &str) -> io::Result<Value> {
     read_json(&dir.join(file))
 }
 
+fn probe_gap(row:&Value)->bool {
+    row["status"]=="manual" && row["detail"].as_str().is_some_and(|s|s.starts_with("Probe error:"))
+}
 fn retain_live_window_results(checks: &mut [Value], prior: &Value, identity: &Value, document: &Value) {
-    if document.is_null() || prior["identity"] != *identity || prior["observedDocument"] != *document {
-        return;
+    let same_document=!document.is_null() && prior["identity"]==*identity && prior["observedDocument"]==*document;
+    let previous=prior["automatedChecks"].as_array().into_iter().flatten();
+    for current in checks.iter_mut().filter(|c|probe_gap(c)) {
+        if previous.clone().any(|row|row["id"]==current["id"] && row["scope"]==current["scope"] && row["status"]=="passed") {
+            current["detail"]=json!(format!("{} Previously measured in the same scope.",current["detail"].as_str().unwrap()));
+        }
     }
-    for row in prior["automatedChecks"].as_array().into_iter().flatten() {
+    if !same_document { return; }
+    for row in previous {
         let Some(id) = row["id"].as_str() else { continue; };
         if !(LIVE_WINDOW_CHECKS.contains(&id) || LIVE_WINDOW_OBSERVATIONS.contains(&id))
             || row["scope"] != "actual-host-confirmed-action"
@@ -745,7 +891,7 @@ fn retain_live_window_results(checks: &mut [Value], prior: &Value, identity: &Va
             continue;
         }
         if let Some(current) = checks.iter_mut().find(|check| check["id"] == id
-            && check["status"] == "manual") {
+            && check["status"] == "manual" && !probe_gap(check)) {
             *current = row.clone();
         }
     }
@@ -756,13 +902,13 @@ pub(crate) async fn observe(scope:&str, consent_report:Option<&str>)->io::Result
     let dir=directory()?;
     let latest=read_json(&dir.join("latest.json"))?;
     let current=status(&dir)?;
-    if !matches!(current["status"].as_str(),Some("manual_required"|"issues_found"))||current["hostObserved"]!=true {
+    if !matches!(current["status"].as_str(),Some("manual_required"|"issues_found"|"passed"))||current["hostObserved"]!=true {
         return Ok(json!({"status":"unchanged"}));
     }
     let relative = current["reportPath"].as_str().ok_or_else(||io::Error::other("HOST_UPDATE_REPORT_PENDING"))?;
     let mut previous = read_validation(&dir, relative)?;
     let requested: &[&str] = match scope {
-        "account" => &["host.account-execution-owner","host.account-execution-route","host.account-hot-handoff"],
+        "account" => &["host.account-reset-cache","host.account-primary-receipt","host.account-continuation-receipt","host.account-compaction-receipt","host.account-reset-receipt","host.account-execution-owner","host.account-execution-route","host.account-hot-handoff"],
         "market" => &["host.market-scroll","host.background-hover-preview"],
         "live-dot" if current["deepBackgroundAcceptance"] == true => {
             let Some(consent) = consent_report else { return Ok(json!({"status":"stale_document"})); };
@@ -779,9 +925,8 @@ pub(crate) async fn observe(scope:&str, consent_report:Option<&str>)->io::Result
         _ => return Err(io::Error::other("HOST_UPDATE_SCOPE")),
     };
     let mut checks = previous["automatedChecks"].as_array().cloned().unwrap_or_default();
-    let handoff=|c:&Value| c["id"]=="host.account-hot-handoff";
     let refreshable=|c:&Value| c["id"].as_str().is_some_and(|id| requested.contains(&id) || (scope=="live-dot" && LIVE_WINDOW_OBSERVATIONS.contains(&id)))
-        && (c["status"]=="manual" || (handoff(c) && c["status"]=="issue"));
+        && (scope=="account" || c["status"]=="manual" || (scope=="live-dot" && live_pending(c)));
     if !checks.iter().any(refreshable){
         return Ok(json!({"status":"unchanged"}));
     }
@@ -805,7 +950,7 @@ pub(crate) async fn observe(scope:&str, consent_report:Option<&str>)->io::Result
     if lock.try_lock().is_err() { return Ok(json!({"status":"busy"})); }
     let recent = status(&dir)?;
     if recent["reportPath"] != current["reportPath"] {
-        if scope != "live-dot" || recent["identity"] != current["identity"] {
+        if recent["identity"] != current["identity"] {
             return Ok(json!({"status":"busy"}));
         }
         let newest = read_validation(&dir, recent["reportPath"].as_str().ok_or_else(||io::Error::other("HOST_UPDATE_REPORT_PENDING"))?)?;
@@ -815,9 +960,10 @@ pub(crate) async fn observe(scope:&str, consent_report:Option<&str>)->io::Result
     }
     let mut advanced=false;
     for item in latest_view["checks"].as_array().into_iter().flatten() {
-        if item["status"]=="manual" && !handoff(item) && scope!="live-dot"{continue;}
+        if item["status"]=="manual" && scope=="market" && !probe_gap(item){continue;}
         if let Some(check)=checks.iter_mut().find(|c| c["id"]==item["id"] && refreshable(c) && *c!=item){
-            *check=item.clone();
+            if check["status"]=="issue" && item["status"]=="manual" {continue;}
+            *check=probe_result(item);
             advanced=true;
         }
     }
@@ -881,7 +1027,7 @@ fn publish(dir:&Path,report:&Value,latest:&Value,identity:Value,checks:&[Value],
         "deepBackgroundAcceptance":deep,
         "scenarioCount":result["scenarioCount"],"identity":result["identity"],"version":result["version"],
         "observedMs":result["observedMs"],"counts":result["counts"],"checkCounts":result["checkCounts"],
-        "evidenceCounts":result["evidenceCounts"],"reportPath":format!("{relative}/validation.md")});
+        "compatibilityCounts":result["compatibilityCounts"],"evidenceCounts":result["evidenceCounts"],"reportPath":format!("{relative}/validation.md")});
     let scan_lock=fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join("scan.lock"))?;
     if scan_lock.try_lock().is_err() || read_json(&dir.join("latest.json"))?["id"]!=latest["id"] {
         return Ok(json!({"status":"superseded","reportPath":index["reportPath"]}));
@@ -945,7 +1091,8 @@ fn plugin_phase_check(document:&Value,checks:&[Value],run:&str,events:&[Value])-
         receipts.insert((id,stage),json!({"id":id,"version":version,"stage":stage,"outcome":outcome,
             "run":run,"sequence":event["sequence"],"observedMs":event["time"]}));
     }
-    let mut result=check("host.plugin-phase-observation",if receipts.is_empty(){"manual"}else{"passed"},"runtime-receipts",
+    let failed = receipts.values().any(|receipt|receipt["outcome"]=="failed");
+    let mut result=check("host.plugin-phase-observation",if failed {"issue"}else if receipts.is_empty() || receipts.values().any(|receipt|receipt["outcome"]=="unconfirmed"){"manual"}else{"passed"},"runtime-receipts",
         if receipts.is_empty(){"No current matching plugin operation receipt is available."}
         else{"Matching plugin operation receipts are listed per package and stage. Unobserved stages retain their own acceptance scope."});
     result["receipts"]=json!(receipts.into_values().collect::<Vec<_>>());
