@@ -108,7 +108,8 @@ export async function startManagedStartup(
       if (active.phase === 'complete' || !overlay?.isConnected) return 'player-ended';
       if (lease.committed) return 'revealed';
       if (Date.now() >= lease.expiresAt) return 'expired';
-      if (prepared) return 'frame-ready';
+      // loadeddata can start playback after the poster was captured but before the play listener pauses it.
+      if (prepared) return media && !media.paused ? 'video-decoding' : 'frame-ready';
       if (background) {
         if (!backgroundReady || !overlay.classList.contains('codex-startup--has-video')) return 'background-preparing';
       } else {

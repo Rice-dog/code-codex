@@ -4,23 +4,35 @@ import {inspectSidePanelOpacity} from './native-side-panel-opacity';
 import {unexpectedPaint} from './host-paint-inspection';
 import type {ProbeResult} from './host-update-background';
 
-const railSelector='[data-app-navigation-rail]';
+import {SIDEBAR_NAV, isWorkspaceDestination} from './host/sidebar-navigation';
 const secondaryPaint={
   header:NATIVE_SECONDARY_STICKY_HEADER,
   edge:NATIVE_SECONDARY_TOP_FADE,
-  content:NATIVE_SECONDARY_CONTENT_BACKING,
+  content:`${NATIVE_SECONDARY_CONTENT_BACKING}, ${MAIN_SURFACE_SELECTOR} [data-app-shell-main-pane]:not(:has([data-codex-composer-root],.messaging-embedded)) [data-app-shell-focus-area="main"]`,
 } as const;
 const visible=(node:Element)=>node.checkVisibility()&&node.getBoundingClientRect().height>0;
 const manual=(detail:string):ProbeResult=>({status:'manual',detail});
 
 export function inspectNavigationDestination(doc:Document,id:string):ProbeResult {
-  const rails=activePageElements(doc,railSelector).filter(visible);
-  if(rails.length!==1)return manual('A unique visible native navigation rail is required.');
+  const legacy=activePageElements(doc,'[data-app-navigation-rail]').filter(visible);
+  const rails=legacy.length?legacy:activePageElements(doc,SIDEBAR_NAV).filter(visible);
+  if(rails.length!==1)return manual('A unique visible native navigation rail or sidebar is required.');
   const selector=id==='explore'?'button[data-slot="popover-trigger"][aria-haspopup="dialog"]':
+    id==='customize'?':is(button,a):is([data-sidebar-destination="builtin:customize"],[data-sidebar-destination="builtin:skills"])':
     `:is(button,a)[data-sidebar-destination="builtin:${id}"]`;
-  const visibleEntries=[...rails[0]!.querySelectorAll(selector)].filter(visible);
-  const namedExplore=id==='explore'?visibleEntries.filter(entry=>/^(explore|探索)$/i.test((entry.getAttribute('aria-label')||entry.textContent||'').trim())):[];
-  const entries=namedExplore.length?namedExplore:visibleEntries;
+  const entries=[...rails[0]!.querySelectorAll(selector)].filter(entry=>visible(entry)&&!entry.closest('[inert],[data-app-shell-active-page="false"]')&&
+    (id!=='explore'||/^(explore|探索)$/i.test((entry.getAttribute('aria-label')||entry.textContent||'').trim())));
+  if (!legacy.length && (id==='automations'||id==='sites')) {
+    for (const trigger of rails[0]!.querySelectorAll('button[aria-haspopup="menu"][aria-expanded="true"][aria-controls]')) {
+      const menu = doc.getElementById(trigger.getAttribute('aria-controls')!);
+      if (!trigger.id || !visible(trigger) || menu?.getAttribute('aria-labelledby')!==trigger.id || !menu.matches('[role="menu"]')) continue;
+      entries.push(...[...menu.querySelectorAll(`[role="menuitem"][data-sidebar-destination="builtin:${id}"]:not([aria-disabled="true"],[data-disabled])`)].filter(visible));
+    }
+  }
+  if(id==='home'&&!legacy.length&&!entries.length&&isWorkspaceDestination(doc)&&
+     activePageElements(doc,'[data-app-action-sidebar-thread-active="true"]').filter(visible).length===1&&
+     activePageElements(doc,`${MAIN_SURFACE_SELECTOR} [data-codex-composer-root]`).filter(visible).length===1)
+    return {status:'passed',detail:'Integrated sidebar: a single active thread and its visible workspace composer are mounted. No separate Home button was exercised.'};
   if(!entries.length)return manual(`Native navigation destination ${id} is not available for this host or account.`);
   const accessible=entries.length===1&&!!(entries[0]!.getAttribute('aria-label')?.trim()||entries[0]!.textContent?.trim());
   return {status:accessible?'passed':'issue',detail:`Native navigation destination ${id}: ${entries.length} visible entries. Navigation was not triggered.`};
@@ -40,7 +52,7 @@ export function inspectSecondaryPaint(doc:Document,kind:keyof typeof secondaryPa
 export function inspectSecondaryPaintCoverage(doc: Document): ProbeResult {
   if (!doc.documentElement.matches(NATIVE_SECONDARY_PAINT_SCOPE)) return manual('No supported background or native window transparency is active.');
   const pages = activePageElements(doc, MAIN_SURFACE_SELECTOR).filter(page => visible(page) &&
-    page.querySelector('[data-app-shell-main-content-layout="default"], [data-app-shell-main-content-layout="full-bleed"]') &&
+    page.querySelector('[data-app-shell-main-pane], [data-app-shell-main-content-layout="default"], [data-app-shell-main-content-layout="full-bleed"]') &&
     !page.querySelector('[data-codex-composer-root], [data-app-shell-main-content-layout="thread-edge-scroll"]'));
   if (pages.length !== 1) return manual('A unique visible native secondary page is required for region paint inspection.');
   const page = pages[0]!;

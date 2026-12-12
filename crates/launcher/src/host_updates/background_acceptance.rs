@@ -59,7 +59,7 @@ impl Session {
                 json!({"backgrounds":self.packages,"startupVersion":self.startup_version}).to_string()),
             (&Method::GET, Some(path)) if path.starts_with("packages/") => {
                 let id = &path["packages/".len()..];
-                if (id == STARTUP_PACKAGE && self.startup_version.is_some())
+                if id == "white-cat-companion" || (id == STARTUP_PACKAGE && self.startup_version.is_some())
                     || self.packages.iter().chain(&self.previews).any(|package| package["id"] == id) {
                     let id = id.to_owned();
                     return match tokio::task::spawn_blocking(move || crate::plugin_store::sources(&id)).await {

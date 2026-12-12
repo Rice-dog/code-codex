@@ -122,13 +122,64 @@ async function run(packages: Package[]): Promise<Result[]> {
   return results;
 }
 
+// Only this isolated package receives a deterministic animation clock. No global timers change.
+async function companionActions() {
+  const stage=document.createElement('div');
+  const results:Record<string,{status:string;detail:string}>={};
+  try {
+    if(document.hidden||matchMedia('(prefers-reduced-motion: reduce)').matches)return results;
+    const response=await fetch('packages/white-cat-companion');
+    if(response.status===404)return results;
+    if(!response.ok)throw Error('Companion package integrity check failed.');
+    const timers=new Map<number,{step:()=>void;ms:number}>();
+    let sequence=0;
+    const schedule=(step:()=>void,ms:number)=>{timers.set(++sequence,{step,ms});return sequence;};
+    new Function('setTimeout','clearTimeout',await response.text())(schedule,(n:number)=>timers.delete(n));
+    const module=Reflect.get(window,Symbol.for('code-codex:plugin-modules:v1')).get('white-cat-companion');
+    document.body.append(stage);
+    for(const [character,click] of Object.entries({cat:290,claude:700,deepseek:800,chatgpt:650,naiwa:900})){
+      const actor=module.exports.mount(stage,{character});
+      try {
+        const host=stage.querySelector<HTMLElement>('[data-pixel-companion]')!;
+        const state=()=>host.dataset.state,rest=host.dataset.frame;
+        actor.setWorking(true);
+        for(const [action,duration] of Object.entries({click,complete:2500,held:0,awake:0})){
+          try {
+            if(action==='click')host.shadowRoot!.querySelector('button')!.click();else actor.play(action);
+            if(state()!==(action==='click'?'shake':action))throw Error('Action did not start.');
+            if(action==='held'){
+              if(host.dataset.frame===rest)throw Error('Lifted pose missing.');
+              actor.play('rest');
+            }else{
+              let elapsed=0,changed=false;
+              while(state()!=='rest'){
+                const tick=timers.get(sequence);
+                if(!tick||!(tick.ms>0)||elapsed>2500)throw Error('Invalid frame sequence.');
+                changed ||= host.dataset.frame!==rest;
+                elapsed+=tick.ms;timers.delete(sequence);tick.step();
+              }
+              if(!changed||duration&&elapsed!==duration)throw Error('Pose or duration mismatch.');
+              if(action==='awake')actor.play('sleep');
+            }
+            if(state()!=='rest')throw Error('Did not return to awake rest.');
+            results[action]??={status:'passed',detail:`All five installed sprites: ${action} pose and return to rest on an isolated clock. No live gesture or task.`};
+          }catch(error){results[action]={status:'issue',detail:`${character} ${action}: ${String(error)}`};}
+        }
+      }finally{actor.dispose();}
+    }
+  }catch(error){for(const name of ['click','complete','held','awake'])results[name]={status:'issue',detail:String(error)};}
+  finally{stage.remove();}
+  return results;
+}
+
 void (async () => {
   try {
     const catalog = await (await fetch('catalog')).json() as { backgrounds: Package[]; startupVersion: string | null };
     const startup = await runStartupAcceptance(catalog.startupVersion);
     const results = await run(catalog.backgrounds);
     const previews = await runFilePreviews();
-    await fetch('result', { method: 'POST', body: JSON.stringify({results, previews, startup}) });
+    const companions = await companionActions();
+    await fetch('result', { method: 'POST', body: JSON.stringify({results, previews, startup, companions}) });
   } catch (error) {
     await fetch('result', { method: 'POST', body: JSON.stringify({error: String(error)}) });
   }

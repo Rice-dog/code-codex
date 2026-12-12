@@ -2,7 +2,8 @@
   "frames": [
     "rest", "blink", "peek", "crouch", "jumpRise", "jumpWave",
     "held", "heldTuck", "sleep", "sleepZ", "sleepFade",
-    "laughSmall", "laugh", "laughLeft", "laughRight", "landWave", "lowerHand"
+    "laughSmall", "laugh", "laughLeft", "laughRight", "landWave", "lowerHand",
+    "awake1", "awake2"
   ],
   "actions": {
     "rest": [["rest"]],
@@ -20,6 +21,7 @@
       ["laugh", 150], ["laughLeft", 160], ["laugh", 150], ["laughRight", 160],
       ["laugh", 150], ["laughLeft", 160], ["laugh", 150], ["laughRight", 160],
       ["laughSmall", 80]
-    ]
+    ],
+    "awake": [["rest", 95], ["awake1", 210], ["awake2", 135], ["awake1", 260], ["awake1", 140], ["rest", 145]]
   }
 }

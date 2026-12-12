@@ -29,6 +29,10 @@ fn live_window_results_survive_same_document_recheck() {
     assert_eq!(rows[0]["status"],"passed");
     assert_eq!(rows[1]["status"],"manual");
     assert_eq!(rows[2]["status"],"issue");
+    let mut gap=[check(id,"manual","actual-host-confirmed-action","Probe error: missing target.")];
+    retain_live_window_results(&mut gap,&prior,&identity,&document);
+    assert_eq!(gap[0]["status"],"manual");
+    assert!(gap[0]["detail"].as_str().unwrap().contains("Previously measured"));
 }
 
 #[test]
@@ -81,7 +85,7 @@ fn primary_handoff_reports_real_failure_and_ignores_unrelated_receipts() {
     assert_eq!(primary_promotion_check(Some(interrupted),Some((59360,1000)))["status"],"manual");
 }
 fn fixture() -> Value { json!({"complete":true,"changes":[
- {"path":"same.js","change":"dependency_mapping_changed","before":{"sha256":"same","kind":"code"},"after":{"sha256":"same","kind":"code"},"dependencyIds":["ok"]},
+ {"path":"same.js","change":"dependency_mapping_changed","before":{"sha256":"same","size":1024,"kind":"code"},"after":{"sha256":"same","size":1024,"kind":"code"},"dependencyIds":["ok"]},
  {"path":"ok.js","dependencyIds":["ok"]},
  {"path":"bad.js","dependencyIds":["bad"]},
  {"path":"partial.js","dependencyIds":["partial"]},
@@ -125,6 +129,26 @@ fn scenario_evidence_reports_missing_failed_and_exact_completed_checks() {
     }
 }
 
+#[test]
+fn probe_gaps_do_not_certify_business_or_turn_renames_into_failures() {
+    let mut data=registry_fixture();
+    let id=hash(b"A real provider/tool turn needs deliberate execution.");
+    data["scenarioEvidence"]=json!({(id):{"checks":["ok-check"],"complete":true,"requiredScope":"live"}});
+    let mut report=fixture();
+    report["changes"]=json!([
+        {"path":"old","change":"removed","before":{"sha256":"abc","size":7},"dependencyIds":["ok"]},
+        {"path":"new","change":"added","after":{"sha256":"abc","size":7},"dependencyIds":["ok"]}
+    ]);
+    let rows=[check("ok-check","passed","fixture","ok"),check("host.layout","passed","actual-host-read-only","mounted"),check("host.background-preview-acceptance","passed","isolated-production-renderer","done")];
+    let result=summarize_with_registry(&report,&rows,data);
+    assert_eq!(result["changes"][0]["status"],"passed");
+    assert!(result["changes"][0]["basis"].as_str().unwrap().contains("new path"));
+    assert_eq!(result["features"][2]["checks"][1]["evidenceStatus"],"pending");
+    let gap=&result["features"][1]["checks"][0];
+    assert_eq!(gap["status"],"manual");
+    assert!(gap["detail"].as_str().unwrap().starts_with("Probe error:"));
+    assert_eq!(probe_result(&json!({"id":"ok-check","status":"passed"}))["status"],"manual");
+}
 #[test]
 fn validation_pointer_keeps_previous_index_when_initial_publication_cannot_finish() {
     let dir=tempfile::tempdir().unwrap();
@@ -238,7 +262,25 @@ fn registry_check_references_resolve_and_manual_steps_are_concrete() {
     let native = include_str!("validation.rs");
     let browser = include_str!("../../../../packages/explorer-ui/src/host-update-probes.ts");
     let background = include_str!("../../../../packages/explorer-ui/src/host-update-background.ts");
-    for rule in registry()["rules"].as_array().unwrap() {
+    let data=registry();
+    let rules=data["rules"].as_array().unwrap();
+    let descriptions:BTreeSet<_>=rules.iter().flat_map(|r|r["checks"].as_array().unwrap()).map(|v|hash(v.as_str().unwrap().as_bytes())).collect();
+    let ids:BTreeSet<_>=rules.iter().flat_map(|r|r["automatedChecks"].as_array().unwrap()).map(|v|v.as_str().unwrap()).collect();
+    let backgrounds=crate::plugin_store::compatibility_background_packages();
+    for (digest,mapping) in data["scenarioEvidence"].as_object().unwrap() {
+        assert!(descriptions.contains(digest),"Orphaned scenario: {digest}");
+        let linked=mapping.as_array().or_else(||mapping["checks"].as_array()).unwrap();
+        assert!(!linked.is_empty());
+        for link in linked {
+            let id=link.as_str().unwrap();
+            let isolated=id.strip_prefix("isolated.host.").is_some_and(|suffix| {
+                let parent=suffix.strip_suffix(".render").unwrap_or(suffix);
+                ids.contains(format!("host.{parent}").as_str()) || suffix.strip_prefix("plugin-white-cat-companion.").is_some_and(|name|COMPANION_ACTIONS.contains(&name))
+            });
+            assert!(ids.contains(id) || isolated || id.strip_prefix("isolated.background.").and_then(|s|s.strip_suffix(".render")).is_some_and(|name|backgrounds.contains(name)),"Unresolved evidence: {id}");
+        }
+    }
+    for rule in rules {
         let automatic = rule["automatedChecks"].as_array().unwrap();
         assert!(!automatic.is_empty());
         for id in automatic {
@@ -248,6 +290,7 @@ fn registry_check_references_resolve_and_manual_steps_are_concrete() {
                 || native.contains(&format!("let id = \"{id}\";"))
                 || browser.contains(&format!("inspect('{id}',"))
                 || browser.contains(&format!("regression('{id}',"))
+                || browser.contains(&format!("{{id:'{id}',scope:"))
                 || background.contains(&browser_call), "Missing check: {id}");
         }
         assert!(!rule["manualReason"].as_str().unwrap().is_empty());
@@ -292,4 +335,29 @@ fn zero_delta_refresh_uses_current_snapshot_mapping_instead_of_historical_labels
     assert_eq!(report["changes"][0]["dependencyIds"], json!([]));
     assert_eq!(report["changes"][0]["historicalDependencyIds"], json!(["desktop"]));
     assert_eq!(report["changes"][0]["category"], "needs_review");
+}
+
+#[test]
+fn renderer_samples_require_exact_package_set() {
+    let expected = BTreeSet::from(["a".to_owned(),"b".to_owned()]);
+    assert!(complete_sample_set(&expected, &json!([{"id":"b"},{"id":"a"}])));
+    assert!(!complete_sample_set(&expected, &json!([{"id":"a"},{"id":"a"}])));
+    assert!(!complete_sample_set(&expected, &json!([{"id":"a"},{"id":"other"}])));
+    assert!(!complete_sample_set(&expected, &json!([{"id":"a"},{}])));
+}
+
+#[test]
+fn contract_coverage_keeps_real_failures_and_missing_proof_visible() {
+    assert!(runtime_contracts().iter().all(|row| row["status"] == "passed"));
+    let mut sample=isolated_contract("ok-check",true,"fixture");
+    let mut live=check("ok-check","manual","actual-host-read-only","not mounted");
+    let report=|live:&Value,sample:&Value| summarize_with_registry(&fixture(),&[live.clone(),sample.clone()],registry_fixture());
+    let result=report(&live,&sample);
+    assert_eq!(result["compatibilityCounts"],json!({"direct":0,"alternative":1,"issues":0,"uncovered":1,"total":2}));
+    assert_eq!(result["automatedChecks"][0]["status"],"manual");
+    live["status"]=json!("issue");
+    assert_eq!(report(&live,&sample)["compatibilityCounts"]["alternative"],0);
+    live["status"]=json!("passed");
+    sample["status"]=json!("issue");
+    assert_eq!(report(&live,&sample)["compatibilityCounts"]["issues"],1);
 }

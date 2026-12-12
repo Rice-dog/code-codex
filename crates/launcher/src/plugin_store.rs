@@ -164,9 +164,9 @@ fn error(code: &str, message: impl Into<String>) -> BridgeError {
 pub(crate) fn catalog() -> Result<Vec<Package>, BridgeError> {
     parse_catalog(CATALOG)
 }
-pub(crate) fn compatibility_background_packages() -> usize {
-    catalog().map_or(0, |packages| packages.into_iter().filter(|package|
-        package.capabilities.iter().any(|capability| capability == "background")).count())
+pub(crate) fn compatibility_background_packages() -> std::collections::BTreeSet<String> {
+    catalog().map_or_else(|_| Default::default(), |packages| packages.into_iter().filter(|package|
+        package.capabilities.iter().any(|capability| capability == "background")).map(|package|package.id).collect())
 }
 fn parse_catalog(source: &str) -> Result<Vec<Package>, BridgeError> {
     let packages: Vec<Package> = serde_json::from_str(source).map_err(|parse| {

@@ -2860,16 +2860,16 @@
         "name": "Lunar Earthrise Background",
         "category": "appearance",
         "api": 1,
-        "version": "1.0.10",
-        "releaseTag": "plugin-assets-2026-12-05",
+        "version": "1.0.11",
+        "releaseTag": "plugin-assets-2026-12-12",
         "capabilities": [
           "background",
           "preview"
         ],
-        "asset": "CodeCodex-background-lunar-earthrise-1.0.10.js",
-        "relativePath": "CodeCodex-background-lunar-earthrise-1.0.10.js",
-        "size": 1062352,
-        "sha256": "d0d3244b60747c3cf065f0ad367cda6f9086664722825f5a3a4f3b92ba1c659b",
+        "asset": "CodeCodex-background-lunar-earthrise-1.0.11.js",
+        "relativePath": "CodeCodex-background-lunar-earthrise-1.0.11.js",
+        "size": 1065223,
+        "sha256": "25857278c14d37ff7c3efade909119fa88e59433d1d30374007b902fd9b1bbb8",
         "resources": [],
         "source": "https://github.com/Rice-dog/code-codex"
       },
@@ -2898,18 +2898,18 @@
         "plugins/appearance/lunar-earthrise/original/components/ui/cursor-glitch-field.ts": "27a28a9794abaafe9fa45b0c80aca91a586d3e6c04b97012e4135d76f4b4b21c",
         "plugins/appearance/lunar-earthrise/original/components/ui/planetary-strike-system.ts": "e10f49538262b66df0075d7970ff65aa480e6a8f4874bb6823ce0b619b25244a",
         "plugins/appearance/lunar-earthrise/original/components/ui/cruise-missile-3d.ts": "33da98182fc2cb9f1ca1b0ae83887ce9f2db2279d7cc6a273bab3de2073aafec",
-        "plugins/appearance/lunar-earthrise/original/components/ui/crystal-palace-3d.ts": "e2e5c3f9d94bf05d7473cf43abbabb991bee6e8f21c1ea27004b3cc8c70708b7",
+        "plugins/appearance/lunar-earthrise/original/components/ui/crystal-palace-3d.ts": "2fd4c60b6d67a515bf1e64b8bb3c25331343e62a02f997ba4a934fa7098bc9ec",
         "node_modules/react/cjs/react-jsx-runtime.production.js": "1e46f15002696985e80c61d47aaa30dabb03c954270a690f5f7dfbbacfa9002b",
         "node_modules/react/jsx-runtime.js": "b392951a77d0a2e6a6bd017e49d768481ae5b63c4109c6c31f622cf7b2433edc",
         "plugins/appearance/lunar-earthrise/original/components/ui/cyberpunk-boot-intro.tsx": "8d0bb3d8c3838432eeef6cc7c0c674073b7e5802960029e59958d80d7a1c833a",
-        "plugins/appearance/lunar-earthrise/original/components/ui/lunar-earthrise.tsx": "5bdb2547c02208d21ecf0ff20150eb800b256b9d4df525ffb9fa7cb6d179662f",
+        "plugins/appearance/lunar-earthrise/original/components/ui/lunar-earthrise.tsx": "669bdc7081009a06fbb27257824bc48a13f4978dd5bccddc981170334a8be06e",
         "src/runtime-redaction.ts": "6f046115b791f2aad2876da586dc2971b76651f97a773ab9cdc938dc90ad8132",
         "src/runtime-events.ts": "a88fa5db62c357d24a0bd72d3f16c38627238fc8739b2a4968a9153eb280d586",
         "src/runtime-operations.ts": "23f5bb64aa6e41f146354b36d53410eed9e9b9eda4918fa6bbd7ed5a967dc460",
         "src/effects/lunar-earthrise/model.ts": "6393c0df9e2dcc3b17b2785c291d0323db618f98fa080d71d9883c7ae003877e",
         "src/background-startup-hold.ts": "5f5501a52a9986e186aed47bc958c4e4146df02e55d342e334043d0354277f88",
         "src/core/lifecycle/resource-scope.ts": "a2b0afe829ecbc32ee9576d9fac969c0b30a9076231c5a59c1a102276e34d5d3",
-        "plugins/appearance/lunar-earthrise/renderer.tsx": "c27e64a62f43d10d254549d5fdfd336f3a9be3484730fe1218e6bf0e43088296",
+        "plugins/appearance/lunar-earthrise/renderer.tsx": "a9187e28147627a01ff97ae64cdae1054eaabb4ad6ed00276ed063f7048fad22",
         "scripts/build-lunar-earthrise.mjs": "829fe1d39d4beb298a995af2537127ecba546403a73ce545d18ff9522bd02f15",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
@@ -2921,7 +2921,7 @@
       },
       "inputFormat": "lf-v1",
       "buildMetadata": {
-        "definition": "16f5eb2dca03441ad955def04891884afb847d2e4d7f96d20c7f11da8384d854",
+        "definition": "edb6d4562b235e1eb8ec1f97dc42f6cdce3347acdc8d731a254bfef80ecbc23d",
         "compiler": "0.25.12"
       },
       "artifactRoot": "releases/plugins/appearance/lunar-earthrise"
@@ -2932,12 +2932,12 @@
         "name": "Pixel Companions",
         "category": "appearance",
         "api": 1,
-        "version": "0.2.1",
-        "releaseTag": "plugin-assets-2026-12-08",
-        "asset": "CodeCodex-plugin-white-cat-companion-0.2.1.js",
-        "relativePath": "CodeCodex-plugin-white-cat-companion-0.2.1.js",
-        "size": 131038,
-        "sha256": "47e64ef6e5519d8dc788434168d90afaa25be17a1daeb8101126d98d033d4090",
+        "version": "0.2.2",
+        "releaseTag": "plugin-assets-2026-12-12",
+        "asset": "CodeCodex-plugin-white-cat-companion-0.2.2.js",
+        "relativePath": "CodeCodex-plugin-white-cat-companion-0.2.2.js",
+        "size": 146529,
+        "sha256": "1d828b3ca96398da565b1d00d055b266b316a42d6f68674e5688d0e26f0919d4",
         "resources": [],
         "capabilities": [
           "appearance"
@@ -2946,8 +2946,8 @@
       },
       "inputs": {
         "src/effects/pixel-companions/catalog.json": "4afa2fa5744e30a49ccfea77c137e2f5d3a2e11b132d72dfe12fee03fb21baa9",
-        "src/effects/pixel-companions/sprites.generated.json": "81b36e300d3abdee6fe73d4cf712ff1fcf7bd318b5e09ba1d37a7180e6b7fb09",
-        "src/white-cat-runtime.js": "d3231514a9153e969ed31576b352d052b37fba195ff3d7514d96783d9d09408e",
+        "src/effects/pixel-companions/sprites.generated.json": "5aa9a6f93a98bca38cca432355f6f90a83a6620db3ad908e6b05d6a2e2fff688",
+        "src/white-cat-runtime.js": "069a6e9afbef0dbdfed060d0b934c4acce4e07f6dd7d4e2034cef1b1dcaaa5f2",
         "scripts/utility-packages.mjs": "fd7637b051029748c0174c68a8b2336f5a07eb724e2255e6e4c99f2b2b8c284e",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
@@ -2958,7 +2958,7 @@
       },
       "inputFormat": "lf-v1",
       "buildMetadata": {
-        "definition": "246d81c0b2a8a783bae137e8e369cd7681b8541eaab10f64a09abca4befb8970",
+        "definition": "06b367c9012154a30196abb0f132c984f4fced73dcb99cb3520fb34b5ff7ece0",
         "compiler": "0.25.12"
       },
       "artifactRoot": "releases/plugins/appearance/white-cat-companion"

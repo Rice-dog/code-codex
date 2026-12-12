@@ -33,6 +33,7 @@ sprites.generated.json
 | 动作 | 播放方式 |
 |---|---|
 | `rest` | 默认姿势，例 `[["rest"]]` |
+| `awake` | 清醒待机时按独立随机间隔播放一遍。任务执行时仍可播放，交互优先，减少动态效果时省略 |
 | `blink` | 待机时按清单播放一遍 |
 | `click` | 点击后播放一遍 |
 | `hover` | 停留达到阈值后播放一遍，可另给 `hoverLeft` 和 `hoverRight` |

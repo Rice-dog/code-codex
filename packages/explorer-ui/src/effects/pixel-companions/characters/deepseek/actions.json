@@ -1,5 +1,7 @@
 {
-  "frames": ["rest", "blink", "spraySmall", "sprayHigh", "sprayFall", "glance", "glanceLeft", "glanceRight", "held", "sleep", "tailLow", "tailSide", "tailHigh", "sleepZ", "sleepFade"],
+  "frames": ["rest", "blink", "spraySmall", "sprayHigh", "sprayFall", "glance", "glanceLeft", "glanceRight", "held", "sleep", "tailLow", "tailSide", "tailHigh", "sleepZ", "sleepFade",
+    "awake1", "awake2", "awake3"
+  ],
   "actions": {
     "rest": [["rest"]],
     "blink": [["blink", 115]],
@@ -19,6 +21,7 @@
       ["tailLow", 104], ["tailSide", 94], ["tailHigh", 122], ["tailLow", 104],
       ["tailLow", 99], ["tailSide", 94], ["tailHigh", 122], ["tailSide", 94],
       ["tailLow", 104], ["tailSide", 94], ["tailHigh", 122], ["tailLow", 104]
-    ]
+    ],
+    "awake": [["rest", 100], ["awake1", 140], ["awake2", 220], ["awake3", 145], ["rest", 110]]
   }
 }

@@ -1,23 +1,27 @@
-# Code-Codex v0.7.18
+# Code-Codex v0.7.20
 
-相比 v0.7.0 的累计更新
+相比 v0.7.18 的累计更新
 
-- **新增像素伙伴** 小 C、小克、小蓝、龙娘和奶蛙可同时陪在输入框上沿。支持点击、悬停和长按拖动，任务成功时各有庆祝动作。
-- **插件市场初见动效** 进入新插件所属分类时，市场会定位到卡片，并持续显示流动云雾。关掉市场后，已看过的卡片恢复普通显示。
-- **启动动画衔接更顺** 动画与 Codex 加载同时进行，最大化窗口从首帧铺满，主界面就绪后淡入。选中的启动视频会在下次启动时保留。
-- **兼容检测更全面** 开启检测后，官方客户端更新时会自动做后台检查。确认后可实测 Dot、设置、文件预览与背景切换，并查看进度和待测项目。 本机保留最近五次完整报告及其所需快照。
-- **查看本次更新** 从顶部 Code-Codex 菜单打开更新介绍。通过底栏版本号更新并确认新版生效后，也会自动显示一次。
+- **适配新版 Codex 界面** 修复自定义背景下聊天、Dot 和插件页顶部的灰黑遮罩，调整 Dot 编辑面板和侧栏功能页的背景。多个窗口同时打开时，文件树保持连接原窗口。
+- **修复月海地出场景加载** 空间站模型加载失败时，地球和月面仍可显示。临时加载失败会有限重试，切换背景后停止旧场景的加载。
+- **更新进度更准确** 区分安装完成和新版生效，减少安装成功后仍提示重复更新的情况。新版生效后显示更新介绍，并修复升级后新插件的首次定位。
+- **像素伙伴有了待机小动作** 五位伙伴会随机做出各自的小动作。任务运行时保持清醒，任务结束且没有输入后才开始计算睡眠时间。
+- **兼容检测结果更清楚** 补充侧栏页面、Dot 编辑和背景遮罩检查。报告区分实际窗口验证、隔离测试和待验证项，方便定位受影响的功能。
 
 已安装用户可点击文件树右下角版本号检查更新，或下载下面的 Windows 安装包。
 
 ## English
 
-Cumulative changes since v0.7.0.
+Cumulative changes since v0.7.18.
 
-- **Meet the Pixel Companions** CCat, Crab, Blue Whale, White Dragon, and Naiwa can sit together above the message box. Click, hover, or hold to drag them. Each celebrates when a task succeeds.
-- **New plugin cards get a first look** When you enter a category with a new plugin, the market scrolls to its card and shows flowing clouds. Cards you have seen return to their usual appearance after you close the market.
-- **Smoother startup animations** The animation plays while Codex loads, fills a maximized window from the first frame, and fades into the app once it is ready. Your selected video is remembered for the next launch.
-- **Broader compatibility checks** When enabled, background checks run after an official Codex update. With your confirmation, Code-Codex can test Dot, settings, file previews, and background switching. You can see progress and pending checks. The local ledger keeps the latest five complete checks and their required snapshots.
-- **See what changed** Open the release notes from the top Code-Codex menu. They also appear once after an update started from the footer version button takes effect.
+- **Support for the new Codex layout** Removed dark bands over custom backgrounds in chats, Dot, and Plugins. Adjusted backgrounds in the Dot editor and sidebar pages. The file tree stays attached to its original window when another window opens.
+- **More reliable Lunar Earthrise loading** Earth and the lunar surface can still render if the space station model fails to load. Temporary failures get limited retries, and switching backgrounds stops loading the old scene.
+- **Clearer update progress** Installation and activation are tracked separately to avoid repeated install prompts. Release notes appear after activation, and the market can locate newly added plugins on first visit after an upgrade.
+- **New idle gestures for Pixel Companions** All five companions have their own random idle gestures. They stay awake during tasks. The sleep timer starts after work finishes and input stops.
+- **Clearer compatibility reports** Added checks for sidebar pages, the Dot editor, and background overlays. Reports distinguish live window checks, isolated tests, and items still awaiting verification.
 
 Existing users can click the version in the file-tree footer or download a Windows installer below.
+
+感谢 @xijiahe172-art 在 #98 中贡献月海地出修复。 / Thanks to @xijiahe172-art for the Lunar Earthrise fix in #98.
+
+[v0.7.18 → v0.7.20](https://github.com/Rice-dog/code-codex/compare/v0.7.18...v0.7.20)
