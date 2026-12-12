@@ -1,7 +1,7 @@
 import {builtExplorerTag} from './ui-build-identity.mjs';
 
 
-import {assertCatalogMatchesDeclarations} from './plugin-catalog-contract.mjs';
+import {assertCatalogMatchesDeclarations,assertEarlyLoader} from './plugin-catalog-contract.mjs';
 import {pluginAssetPath,verifiedPluginSources} from './plugin-package-files.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
@@ -15,7 +15,7 @@ const version=JSON.parse(readFileSync(resolve(ui,'package.json'),'utf8')).versio
 const tag=builtExplorerTag(root);
 const directory=resolve(ui,'dist/plugins');
 for(const p of catalog){for(const asset of [p,...p.resources]){const b=readFileSync(pluginAssetPath(directory,p,asset));assert.equal(b.length,asset.size);assert.equal(createHash('sha256').update(b).digest('hex'),asset.sha256);const sizeMiB=p.id==='lan-remote'&&asset.kind==='native'?64:4;assert.ok(asset.size<=sizeMiB*1024*1024,asset.asset);}}
-assertCatalogMatchesDeclarations(catalog,root);assert.ok(readFileSync(resolve(ui,'dist/startup-early.js')).length<40*1024);
+assertCatalogMatchesDeclarations(catalog,root);assertEarlyLoader(root);
 const packageSources=Object.fromEntries(catalog.filter(p=>!p.resources.some(asset=>asset.kind==='native')).map(p=>[p.id,verifiedPluginSources(directory,p)]));
 const setup=`window.errors=[];addEventListener('error',e=>errors.push(e.message));addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));window.calls=[];window.packages=${JSON.stringify(catalog)};window.packageSources=${JSON.stringify(packageSources)};window.packageJobs={};window.installed=new Set(JSON.parse(localStorage.getItem('fixture-packages')||'[]'));window.__CODE_CODEX_BOOTSTRAP__={token:'fixture',codexVersion:'26.930.7945.0',supported:true};window.__codeCodex={request:async({method,params})=>{
 calls.push({method,params});
@@ -44,9 +44,17 @@ try{
  await wait(`${button}.textContent==='Download'`);await e(`${button}.click()`);await wait(`${button}.textContent==='Enable'`);
  await check('Download retains inactive state',`!${runtime}.enabled&&!document.querySelector('[data-code-codex-shallow-ocean-layer]')`);
  await e(`${card}.querySelector('.plugin-pin').click()`);await check('Shared Pin places the new plugin first and uses its own wave icon',`${card}.parentElement.firstElementChild===${card}&&${card}.querySelector('[data-plugin-icon]').dataset.pluginIcon==='shallow-ocean'`);await e(`${card}.querySelector('.plugin-pin').click()`);
- await e(`${button}.click()`);
- await wait(`!!document.querySelector('[data-code-codex-shallow-ocean-layer]')`);
- await check('Preparing the first worker frame does not expose the solid ocean background',`!${runtime}.enabled&&document.querySelector('[data-code-codex-shallow-ocean-layer]').style.opacity==='0'&&!document.documentElement.hasAttribute('data-code-codex-particle-image-background')`);
+ await e(`window.oceanMounted = new Promise(resolve => {
+  const observer = new MutationObserver(() => {
+   const layer = document.querySelector('[data-code-codex-shallow-ocean-layer]');
+   if (!layer) return;
+   observer.disconnect();
+   resolve(${runtime}.pending && !${runtime}.enabled && getComputedStyle(layer).opacity === '0');
+  });
+  observer.observe(document.body, {childList:true});
+ }); ${button}.click()`);
+ assert.equal(await e('oceanMounted'),true,'The layer must be transparent before the worker paints, even after the theme lease is acquired');
+ report.checks.push('Preparing the first worker frame does not expose the solid ocean background');
  await wait(`${runtime}.enabled&&!${runtime}.pending&&!${button}.disabled`);
  await wait(`!!document.querySelector('[data-ocean-opening-title]')?.getAnimations().length`);
  await e(`window.oceanReveal=document.querySelector('[data-code-codex-shallow-ocean-layer]').getAnimations()[0];window.introTitle=document.querySelector('[data-ocean-opening-title]');window.titleTrack=introTitle.getAnimations()[0];oceanReveal.pause();titleTrack.pause();oceanReveal.currentTime=350;titleTrack.currentTime=350;`);

@@ -33,6 +33,7 @@ mod outcome;
 mod relay;
 mod relay_diagnostics;
 
+pub(crate) async fn check_relay_stream_contract() -> bool { relay::check_stream_contract().await }
 pub(crate) fn check_relay_header_contract() -> bool { relay::check_relay_header_contract() }
 pub(crate) fn check_relay_payload_contract() -> bool { relay::check_relay_payload_contract() }
 pub(crate) fn check_context_checkpoint() -> bool { official_context::checkpoint_contract_ok() }

@@ -115,23 +115,18 @@ const SNAPSHOT: &str = r#"JSON.stringify((()=>{
     const q=window[Symbol.for('code-codex:runtime-events:v1')];
     const events=q?q.events.filter(e=>e.source==='startup-animation'):[];
     if(q)q.events=q.events.filter(e=>e.source!=='startup-animation');
-    const host=document.querySelector('.code-codex-startup-host[popover]');
+    const host=document.querySelector('[data-code-codex-startup-presentation]');
     return {status,presentation,readyState:document.readyState,bodyPresent:!!document.body,
         videoPresent:!!host?.shadowRoot?.querySelector('video'),events};
 })())"#;
 const MARK_COMPOSITION: &str = r#"((width,height)=>{
-    const layer=document.querySelector('.code-codex-startup-host[popover]')?.shadowRoot?.querySelector('.codex-startup--has-video');
-    if(!layer||getComputedStyle(layer).opacity!=='1')return null;
+    const layer=document.querySelector('[data-code-codex-startup-presentation]')?.shadowRoot?.querySelector('.codex-startup--has-video');
+    if(!layer?.querySelector('[data-code-codex-paint-probe]')||getComputedStyle(layer).opacity!=='1')return null;
     const {left,top,right,bottom}=layer.getBoundingClientRect();
     const dpr=window.devicePixelRatio;
     if(Math.abs(left*dpr)>2||Math.abs(top*dpr)>2||Math.abs(right*dpr-width)>2||Math.abs(bottom*dpr-height)>2)return null;
-    const marker=document.createElement('span');
-    marker.dataset.codeCodexPaintProbe='';
-    marker.style.cssText='position:absolute;inset:auto 0 0 auto;width:8px;height:8px;background:#233c4c;z-index:2147483647;pointer-events:none';
-    layer.append(marker);
     return {x:Math.floor(right)-4,y:Math.floor(bottom)-4,width:2,height:2,scale:1};
 })"#;
-const CLEAR_COMPOSITION: &str = "document.querySelector('.code-codex-startup-host[popover]')?.shadowRoot?.querySelector('[data-code-codex-paint-probe]')?.remove()";
 
 #[cfg(windows)]
 async fn confirm_composition(
@@ -145,27 +140,20 @@ async fn confirm_composition(
     let Some(clip) = marker.pointer("/result/value").filter(|value| value.is_object()) else { return Ok(false); };
     let screenshot=command(socket,id,"Page.captureScreenshot",json!({
         "format":"png","fromSurface":true,"clip":clip
-    })).await;
-    let sample=screenshot.as_ref().ok().and_then(|reply|reply["data"].as_str())
-        .filter(|value| value.len() <= 8192 && value.bytes().all(|b|b.is_ascii_alphanumeric()||b"+/=".contains(&b)));
-    let expression=match sample {
-        Some(sample)=>format!(r#"(async()=>{{
-            try{{
-                const bytes=Uint8Array.from(atob({sample}),c=>c.charCodeAt(0));
-                const bitmap=await createImageBitmap(new Blob([bytes],{{type:'image/png'}}));
-                const ctx=new OffscreenCanvas(1,1).getContext('2d');
-                ctx.drawImage(bitmap,0,0,1,1);
-                bitmap.close();
-                const [r,g,b,a]=ctx.getImageData(0,0,1,1).data;
-                if(a!==255||Math.abs(r-35)>3||Math.abs(g-60)>3||Math.abs(b-76)>3)return false;
-                return window.__CODE_CODEX_STARTUP_PRESENTATION__?.reveal?.()==='revealed';
-            }}finally{{{CLEAR_COMPOSITION};}}
-        }})()"#,sample=json!(sample)),
-        None=>format!("(()=>{{{CLEAR_COMPOSITION};return false;}})()"),
-    };
-    let result=command(socket,id,"Runtime.evaluate",json!({"expression":expression,"awaitPromise":true,"returnByValue":true})).await;
-    screenshot?;
-    Ok(result?.pointer("/result/value").and_then(Value::as_bool)==Some(true))
+    })).await?;
+    let Some(sample)=screenshot["data"].as_str().filter(|value| value.len() <= 8192) else { return Ok(false); };
+    let expression=format!(r#"(async()=>{{
+        const bytes=Uint8Array.from(atob({sample}),c=>c.charCodeAt(0));
+        const bitmap=await createImageBitmap(new Blob([bytes],{{type:'image/png'}}));
+        const ctx=new OffscreenCanvas(1,1).getContext('2d');
+        ctx.drawImage(bitmap,0,0,1,1);
+        bitmap.close();
+        const [r,g,b,a]=ctx.getImageData(0,0,1,1).data;
+        if(a!==255||Math.abs(r-35)>3||Math.abs(g-60)>3||Math.abs(b-76)>3)return false;
+        return window.__CODE_CODEX_STARTUP_PRESENTATION__?.reveal?.()==='revealed';
+    }})()"#,sample=json!(sample));
+    let result=command(socket,id,"Runtime.evaluate",json!({"expression":expression,"awaitPromise":true,"returnByValue":true})).await?;
+    Ok(result.pointer("/result/value").and_then(Value::as_bool)==Some(true))
 }
 
 pub struct Worker {

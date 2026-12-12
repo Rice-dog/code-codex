@@ -153,12 +153,16 @@ try {
   assert.notEqual(stills.sleep, rest);
   assert.deepEqual(await headOutline(6), restingHead);
   assert.deepEqual(await pixelArea(25,3), restingPaws);
-  const sleepMark = await evaluate(`(()=>{const c=(${select}).shadowRoot.querySelector('canvas').getContext('2d');
-    const image=c.getImageData(29,8,11,7).data;
-    const marked=Array.from(image).filter((value,index)=>index%4===3&&value>0);
-    return {pixels:marked.length,soft:marked.every(value=>value===80)};
+  const sleepMark = () => evaluate(`(()=>{
+    const c=(${select}).shadowRoot.querySelector('canvas').getContext('2d');
+    const alpha=c.getImageData(29,8,11,7).data;
+    return Array.from(alpha).filter((value,index)=>index%4===3&&value>0);
   })()`);
-  assert.deepEqual(sleepMark, {pixels:10,soft:true});
+  assert.deepEqual(await sleepMark(), []);
+  await wait(`(${select}).dataset.frame==='sleepZ'`);
+  assert.deepEqual(await sleepMark(), Array(7).fill(124));
+  await wait(`(${select}).dataset.frame==='sleepFade'`);
+  assert.deepEqual(await sleepMark(), Array(7).fill(83));
   assert.equal(await evaluate("catStates.has('blink')"), true);
   await evaluate("cat.activity(); cat.play('complete'); true");
   await wait(`(${select}).dataset.frame==='tailHigh'`);
@@ -242,6 +246,22 @@ try {
     assert.notEqual(await pose(), idle);
     assert.equal(await evaluate(`cat.dispose();${select}===null`), true);
   }
+  for (const character of ['cat', 'claude', 'deepseek', 'chatgpt', 'naiwa']) {
+    await evaluate(`(() => {
+      window.awakeStates=[];
+      const {mount}=window[Symbol.for('code-codex:plugin-modules:v1')].get('${id}').exports;
+      window.cat=mount(document.querySelector('#anchor'),{character:${JSON.stringify(character)},
+        awakeDelay:()=>90,blinkDelay:55,sleepDelay:150,onStateChange:state=>awakeStates.push(state)});
+      cat.setWorking(true);
+    })()`);
+    await wait(`(${select}).dataset.frame==='awake1'`);
+    assert.ok(await evaluate(`awakeStates.includes('awake') && !awakeStates.includes('sleep')`));
+    await evaluate(`cat.setWorking(false)`);
+    await wait(`(${select}).dataset.state==='sleep'`);
+    await evaluate(`cat.setWorking(true)`);
+    assert.equal(await evaluate(`(${select}).dataset.state`),'rest');
+    await evaluate(`cat.dispose()`);
+  }
   if (process.env.CODE_CODEX_WHITE_CAT_STILLS) {
     const board = await evaluate(`(async()=>{
       const canvas=document.createElement('canvas');canvas.width=1120;canvas.height=178;
@@ -259,7 +279,7 @@ try {
     })()`);
     writeFileSync(process.env.CODE_CODEX_WHITE_CAT_STILLS, Buffer.from(board, 'base64'));
   }
-  console.log('Verified six interactions, 38px CCat, 48px Crab and Blue Whale, exact crab symmetry, notice overlap, drag and cleanup.');
+  console.log('Verified existing interactions and dimensions, plus awake-idle, task sleep suppression, countdown after task and wake on task for five companions.');
 } finally {
   await fixture.close();
 }

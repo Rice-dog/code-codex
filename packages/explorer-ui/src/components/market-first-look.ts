@@ -86,9 +86,9 @@ export class MarketFirstLook {
     } catch { /* Unreadable history is treated like the first run. */ }
   }
 
-  initialize(): void {
+  initialize(newSincePreviousRelease: readonly string[] = []): void {
     const known = this.#readKnown();
-    this.#known = new Set(known ?? this.#catalog);
+    this.#known = new Set(known ?? [...this.#catalog].filter(id => !newSincePreviousRelease.includes(id)));
     if (!known) this.storage.setItem(MARKET_SEEN_PLUGINS_KEY, JSON.stringify([...this.#known]));
   }
 

@@ -31,7 +31,7 @@ return {entries:[{name:'docs',relativePath:'docs',kind:'directory'},{name:'READM
 if(method==='explorer.preview')return {kind:'text',text:params.relativePath==='README.md'?'# Preview':'const value = 1;',sizeBytes:10,truncated:false,editable:true,version:'a'.repeat(64),lineEnding:'lf'};
 if(method==='explorer.watch.start'){await new Promise(r=>setTimeout(r,1500));watchFinished=true;return {watching:true};}
 return {};}};
-window.testErrors=[];addEventListener('error',e=>testErrors.push(e.message));addEventListener('unhandledrejection',e=>testErrors.push(String(e.reason)));
+window.testErrors=[];addEventListener('error',e=>testErrors.push(e.error?.stack||e.message));addEventListener('unhandledrejection',e=>testErrors.push(e.reason?.stack||String(e.reason)));
 `;
 const checks=`
 (async()=>{const delay=ms=>new Promise(r=>setTimeout(r,ms));const wait=async(f)=>{for(let i=0;i<160&&!f();i++)await delay(25);if(!f())throw Error('wait failed');};

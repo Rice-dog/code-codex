@@ -11,7 +11,7 @@ import {inspectComposerBackdrop} from './native-composer-backdrop';
 import {inspectSidePanelOpacity} from './native-side-panel-opacity';
 import {welcomeSurfaceState} from './welcome-surface';
 import {missingQuickTourTargets} from './quick-tour';
-import {discoverCodexAppearanceAdapter,readCodexAppearanceTheme} from './host/appearance/appearance-actions';
+import {discoverCodexAppearanceAdapter,readCodexAppearanceTheme,selectCodexAppearanceAdapter,runCodexAppearanceAction} from './host/appearance/appearance-actions';
 import {BACKGROUND_PLUGIN_IDS,inspectComposerAccountLayout,inspectAccountExecution,inspectAccountPanel,inspectClosedMenuIndicators,inspectMarketCards,inspectMenuActions,inspectTreeControl,inspectTreeShortcuts,inspectTreeTitlebarClearance,inspectTreeVersionControl} from './host-update-feature-inspection';
 import {wrapOfficialUpdateService} from './official-update-service';
 import {UpdatesController,type UpdatesControllerPorts} from './features/workspace/updates';
@@ -27,7 +27,7 @@ import {canRetainWorkspaceMount} from './host-update-mount';
 import {ApplicationDialog} from './components/application-dialog';
 import {showCompatibilityProgress,updateCompatibilityProgress} from './components/compatibility-progress';
 import {isNativeDotView} from './host/native-dot-view';
-import {NATIVE_DOT_CUSTOMIZE,NATIVE_DOT_EDITOR} from './native-workspace-background';
+import {NATIVE_DOT_CUSTOMIZE,NATIVE_DOT_EDITOR,NATIVE_DOT_EDIT_ACTION,NATIVE_DOT_PROFILE_PAINT,NATIVE_DOT_PAINT_SCOPE} from './native-workspace-background';
 
 const documentOwnerKey=Symbol.for('code-codex:document-connection-owner:v2');
 const livePromptKey=Symbol.for('code-codex:compatibility-live-prompt:v1');
@@ -165,13 +165,26 @@ async function inspectLiveDotPanel(): Promise<Pick<Check,'status'|'detail'>> {
  if (panel()) return inspectDotPanelsPaint(document);
  const controls = activePageElements<HTMLButtonElement>(document,
   'main button[data-orbit-profile-trigger]').filter(button=>!button.disabled&&visibleNative(button));
- if (controls.length !== 1) return {status:'manual',detail:'A unique native Dot profile control was not available.'};
- const control = controls[0]!;
- control.click();
- const opened=await afterNativeMount(()=>Boolean(panel()));
- const paint=opened?inspectDotPanelsPaint(document):{status:'manual' as const,detail:'The native Dot profile panel did not mount.'};
- if (panel()?.matches(NATIVE_DOT_EDITOR)) dismissNativePopup();
- else if (control.getAttribute('aria-expanded')==='true') control.click();
+ const avatars = controls.length > 1 ? controls.filter(button=>button.matches('[class~="group/orbit-profile"] > [aria-expanded]')) : controls;
+ if (avatars.length !== 1) return {status:'manual',detail:'A unique native Dot profile control was not available.'};
+ const control = avatars[0]!;
+ const group = control.closest('[class~="group/orbit-profile"]');
+ const edit = () => {
+  const button = group?.querySelector<HTMLButtonElement>(NATIVE_DOT_EDIT_ACTION);
+  return button && !button.disabled && visibleNative(button) ? button : undefined;
+ };
+ if (control.ariaExpanded==='true') return {status:'manual',detail:'The Dot activity panel was already open.'};
+ let paint: Pick<Check,'status'|'detail'>;
+ try {
+  control.click();
+  const opened = await afterNativeMount(()=>Boolean(panel() || edit()));
+  if (opened && !panel()) edit()?.click();
+  paint = opened && await afterNativeMount(()=>Boolean(panel())) ? inspectDotPanelsPaint(document)
+   : {status:'manual',detail:'The native Dot profile panel did not mount.'};
+ } finally {
+  if (panel()?.matches(NATIVE_DOT_EDITOR)) dismissNativePopup();
+  else if (control.getAttribute('aria-expanded')==='true') control.click();
+ }
  if (!await afterNativeMount(()=>!panel()&&control.getAttribute('aria-expanded')!=='true'))
   return {status:'issue',detail:'The test could not close the native Dot profile panel.'};
  return paint;
@@ -202,20 +215,27 @@ export async function runLiveDotCheck(ids: readonly string[] = ['host.dot-tree-v
   }
  }
  if (!alreadyOnDot) dot[0]!.click();
- const opened = await afterNativeMount(mounted);
+ let opened = false;
  let tree = {status:'manual',detail:'The official Dot conversation did not mount.'} as Pick<Check,'status'|'detail'>;
+ try {
+ opened = await afterNativeMount(mounted);
  if (opened) {
-  // The file tree follows the native route after its initial paint.
-  await afterNativeMount(() => inspectDotTree(document).status === 'passed');
+  // The tree and the profile label can mount on different frames of the same route.
+  const needsBadge = (ids.includes('host.dot-background-paint') || ids.includes('host.dot-panels-paint')) &&
+   document.documentElement.matches(NATIVE_DOT_PAINT_SCOPE);
+  await afterNativeMount(() => inspectDotTree(document).status === 'passed' &&
+   (!needsBadge || activePageElements<HTMLElement>(document,NATIVE_DOT_PROFILE_PAINT).some(visibleNative)));
   tree = inspectDotTree(document);
   if (ids.includes('host.dot-background-paint')) add('host.dot-background-paint', inspectDotBackgroundPaint(document));
   if (ids.includes('host.dot-panels-paint')) add('host.dot-panels-paint', await inspectLiveDotPanel());
  }
+ } finally {
  if (!alreadyOnDot && (opened || isNativeDotView()) &&
      (Reflect.get(window,documentOwnerKey) !== owner || owner.pending || !await restoreNativeThread(thread!, () => !isNativeDotView()))) {
   tree = {status:'issue',detail:'The original conversation could not be confirmed after the official Dot action.'};
  } else if (tree.status === 'passed') {
   tree.detail += alreadyOnDot ? ' The original Dot page remained open.' : ' The original conversation was restored.';
+ }
  }
  if (ids.includes(id) || tree.status === 'issue') checks.unshift({id,...tree,scope:'actual-host-confirmed-action'});
  return result();
@@ -440,10 +460,14 @@ export async function runLiveWindowChecks(ids:readonly string[]){
     const wasClosed=market.hidden;
     const focus=tree.shadowRoot?.activeElement ?? document.activeElement;
     if (wasClosed) tree.openPreviewMarket(false);
-    const scroll=inspectMarketScroll(document);
-    const hover=inspectBackgroundHoverPreview(document);
-    if (wasClosed) close.click();
-    if (wasClosed && focus instanceof HTMLElement && focus.isConnected) focus.focus({preventScroll:true});
+    let scroll,hover;
+    try {
+     scroll=inspectMarketScroll(document);
+     hover=inspectBackgroundHoverPreview(document);
+    } finally {
+     if (wasClosed) close.click();
+     if (wasClosed && focus instanceof HTMLElement && focus.isConnected) focus.focus({preventScroll:true});
+    }
     record('host.market-scroll',wasClosed&&!market.hidden?{status:'issue',detail:'The compatibility check did not close the market.'}:scroll);
     record('host.background-hover-preview',hover);
    } else for (const id of ['host.market-scroll','host.background-hover-preview'])
@@ -453,21 +477,21 @@ export async function runLiveWindowChecks(ids:readonly string[]){
  updateCompatibilityProgress('compatibility.progressSaving');
  return {document:documentObservation(),checks};
 }
-function watchAccountHandoff():{settled:Promise<void>;dispose:()=>void}|undefined {
- const globals=window as unknown as Record<symbol,{retainedAccounts?:unknown}|undefined>;
- const original=globals[documentOwnerKey];
- if(!original?.retainedAccounts)return;
- const controller=new AbortController();
- let dispose:()=>void=()=>{};
- const settled=new Promise<void>(resolve=>{
-  dispose=()=>{controller.abort();clearTimeout(timer);resolve();};
-  const timer=setTimeout(dispose,4000);
-  const changed=()=>{if(globals[documentOwnerKey]!==original||!original.retainedAccounts)dispose();};
-  for(const name of [ACCOUNT_UI_CHANGED,'code-codex:accounts-connected','code-codex:account-handoff-committed'])
-    window.addEventListener(name,changed,{signal:controller.signal});
-  window.addEventListener('pagehide',dispose,{once:true,signal:controller.signal});
+export function inspectCompanionDock(tree:HTMLElement|undefined):Pick<Check,'status'|'detail'> {
+ const choices=[...tree?.shadowRoot?.querySelectorAll<HTMLElement>('[data-pixel-character]')??[]];
+ const partners=activePageElements<HTMLElement>(document,'[data-pixel-companion]').filter(visibleNative);
+ if (!partners.length) return {status:'manual',detail:'No pixel companion is visible on the current composer.'};
+ const selected=new Set(choices.filter(n=>n.getAttribute('aria-pressed')==='true').map(n=>n.dataset.pixelCharacter));
+ const surfaces=activePageElements<HTMLElement>(document,'[data-codex-composer-root] :is([data-composer-surface-variant],[data-composer-radius-variant])').filter(visibleNative);
+ if (surfaces.length!==1) return {status:'manual',detail:'The active composer edge is not unique.'};
+ const edge=surfaces[0]!.getBoundingClientRect();
+ const valid=partners.length===selected.size && partners.every(node=>{
+  const rect=node.getBoundingClientRect();
+  return !!node.dataset.pixelCompanion && selected.delete(node.dataset.pixelCompanion) && rect.width>0 &&
+   Math.abs(rect.bottom-edge.top)<=1 && rect.left>=edge.left-1 && rect.right<=edge.right+1 &&
+   !!node.shadowRoot?.querySelector('canvas')?.checkVisibility();
  });
- return {settled,dispose};
+ return {status:valid?'passed':'issue',detail:valid?`All ${partners.length} selected companion hosts align with the current composer edge. Gesture and task events were not simulated.`:'The visible companion identities, canvases or bounds disagree with the selection and active composer.'};
 }
 
 function inspectCachedAccountCards():Check[] {
@@ -503,12 +527,19 @@ function checkAccountRoutingContract():Check[] {
   }},
  };
  const retained=inspectAccountExecution(globals);
+ const handoff=globals[accountHandoffKey]={binding:'new',state:'waiting'};
+ const waiting=inspectAccountHandoff(globals);
+ handoff.state='committed';
+ const mismatch=inspectAccountHandoff(globals);
  globals[documentOwnerKey]={nativeBinding:'new'};
  globals[Symbol.for('code-codex:accounts-capability:v1')]={request:{runtimeIdentity:'new'}};
  const committed=inspectAccountExecution(globals);
  info.nativeRoutes.fixture='host';
  const stale=inspectAccountExecution(globals);
  return [
+  {id:'isolated.host.account-hot-handoff',evidenceFor:'host.account-hot-handoff',scope:'controlled-production-regression',
+   status:waiting.status==='manual'&&mismatch.status==='issue'&&inspectAccountHandoff(globals).status==='passed'?'passed':'issue',
+   detail:'A pending account binding, a mismatched commit and the correct commit were distinguished.'},
   {id:'isolated.host.account-execution-owner',evidenceFor:'host.account-execution-owner',scope:'controlled-production-regression',
    status:retained.owner.status==='manual'&&committed.owner.status==='passed'?'passed':'issue',
    detail:'The account owner probe distinguishes a retained executor from a committed endpoint.'},
@@ -522,7 +553,10 @@ export {inspectCollapsedTreePaint} from './host-update-background';
 
 type Check={id:string;status:'passed'|'issue'|'manual';scope:string;detail:string;evidenceFor?:string;packages?:string[]};
 export function inspectMarketScroll(root:Document):Pick<Check,'status'|'detail'> {
- const lists=Array.from(root.querySelectorAll<HTMLElement>('[data-code-codex-owned="true"]')).flatMap(h=>Array.from(h.shadowRoot?.querySelectorAll<HTMLElement>('.preview-market-list')??[])).filter(e=>!e.hidden&&e.getBoundingClientRect().height>0);
+ const roots=Array.from(root.querySelectorAll<HTMLElement>('[data-code-codex-owned="true"]'),h=>h.shadowRoot);
+ const lists=roots.flatMap(r=>Array.from(r?.querySelectorAll<HTMLElement>('.preview-market-list')??[])).filter(e=>!e.hidden&&e.getBoundingClientRect().height>0);
+ if(!lists.length&&roots.some(r=>r?.querySelector('.preview-market-popover:not([hidden])')?.getBoundingClientRect().height))
+  return {status:'manual',detail:'Probe error: the open market has no measurable list.'};
  if(!lists.length)return {status:'manual',detail:'Open Plugin Market to inspect its native scroll container; wheel, keyboard and scrollbar interaction need their separate scenario.'};
  const blocked=lists.some(e=>!['auto','scroll'].includes(getComputedStyle(e).overflowY));
  return {status:blocked?'issue':'passed',detail:blocked?'The mounted plugin list blocks native vertical scrolling.':'The mounted plugin list permits native vertical scrolling. This read-only check does not move it.'};
@@ -536,10 +570,10 @@ export function inspectBackgroundHoverPreview(root: Document): Pick<Check, 'stat
 }
 const observationKey=Symbol.for('code-codex:host-update-observation:v1');
 const accountHandoffKey=Symbol.for('code-codex:account-handoff-observation:v1');
-function inspectAccountHandoff() {
- const owner=Reflect.get(window,documentOwnerKey);
- const observation=Reflect.get(window,accountHandoffKey);
- const capability=Reflect.get(window,Symbol.for('code-codex:accounts-capability:v1'))?.request;
+function inspectAccountHandoff(source:object=window) {
+ const owner=Reflect.get(source,documentOwnerKey);
+ const observation=Reflect.get(source,accountHandoffKey);
+ const capability=Reflect.get(source,Symbol.for('code-codex:accounts-capability:v1'))?.request;
  const version=(value:unknown)=>typeof value==='string'&&/^\d+\.\d+\.\d+$/.test(value)?value:'unobserved';
  const ui=version(owner?.version), endpoint=version(capability?.runtimeVersion);
  const status=owner?.nativeBinding&&observation?.binding===owner.nativeBinding?observation.state:undefined;
@@ -564,47 +598,111 @@ const documentObservation=()=>{
   buildId:window.__codeCodexRuntimeOwner?.tagName.match(/-b([a-f0-9]{12})$/)?.[1],
  }:null;
 };
+const receiptKey=Symbol.for('code-codex:account-acceptance-events:v1');
+type AccountReceipts=Map<string,{start:number;value:string}>;
+function currentReceipts():AccountReceipts|undefined {
+ const observer=Reflect.get(window,receiptKey);
+ return observer?.owner===Reflect.get(window,documentOwnerKey)?observer?.receipts:undefined;
+}
+function accountObservations():Check[]{
+ const adapter=Reflect.get(window,Symbol.for('code-codex:multi-account-runtime:v1'))?.adapter as {info:AccountsInfo;usage:AccountUsageStore}|undefined;
+ let known=0,missing=0,available=0,expired=0,invalid=0;
+ if(adapter?.info&&!Array.isArray(adapter.info.connections))invalid++;
+ else if(adapter?.info&&adapter.usage?.assets){
+  const ids=['host',...adapter.info.connections.filter(c=>!c.api).map(c=>c.id)];
+  for(const id of ids){
+   const {cards,availableCount}=adapter.usage.assets(id);
+   if(availableCount==null||cards===null){missing++;continue;}
+   known++;
+   if(!Array.isArray(cards)||!Number.isInteger(availableCount)||cards.some(c=>!c||typeof c.id!=='string'||typeof c.status!=='string')){invalid++;continue;}
+   const usable=cards.filter(c=>c.status==='available');
+   available+=usable.length;
+   expired+=usable.filter(c=>c.expiresAt!==null&&c.expiresAt*1000<=Date.now()).length;
+   if(new Set(cards.map(c=>c.id)).size!==cards.length||availableCount!==usable.length)invalid++;
+  }
+ }
+ const receipts=currentReceipts();
+ const receipt=(name:string,expected:string)=>{
+  const value=receipts?.get(name)?.value;
+  const status:Check['status']=value==='confirmed'?'passed':value==='failed'||value==='refresh-failed'||value==='contract-mismatch'?'issue':'manual';
+  return {status,detail:`${expected}: ${value??'not observed in this document'}.`};
+ };
+ return [{id:'host.account-reset-cache',scope:'actual-host-read-only',status:invalid?'issue':known?'passed':'manual',
+  detail:`Cached reset inventories: ${known} readable, ${missing} unknown, ${available} listed available, ${expired} past expiry, ${invalid} inconsistent. No request sent.`},
+  {id:'host.account-primary-receipt',scope:'actual-host-read-only',...receipt('primary','Primary identity readback against requested account')},
+  {id:'host.account-continuation-receipt',scope:'actual-host-read-only',...receipt('continuation','Single continuation after terminal quota exhaustion with matching execution route')},
+  {id:'host.account-compaction-receipt',scope:'actual-host-read-only',...receipt('compaction','Completed compact-only turn without a user message')},
+  {id:'host.account-reset-receipt',scope:'actual-host-read-only',...receipt('reset','User redemption and matching quota readback')}];
+}
 export function observeHostUpdate(scope:'account'|'market'){
  const observed=scope==='account'?(()=>{
    const account=inspectAccountExecution(window as unknown as Record<symbol,unknown>);
    return [['host.account-execution-owner',account.owner],['host.account-execution-route',account.route],
     ['host.account-hot-handoff',inspectAccountHandoff()]] as const;
  })():[['host.market-scroll',inspectMarketScroll(document)],['host.background-hover-preview',inspectBackgroundHoverPreview(document)]] as const;
- return {document:documentObservation(),checks:observed.map(([id,result])=>({id,...result,scope:'actual-host-read-only'}))};
+ const checks:Check[]=observed.map(([id,result])=>({id,...result,scope:'actual-host-read-only'}));
+ if(scope==='account')checks.push(...accountObservations());
+ return {document:documentObservation(),checks};
 }
 function observePendingScenes(checks:Check[]):void {
+ const receipts:AccountReceipts=currentReceipts()??new Map();
  Reflect.get(window,observationKey)?.abort();
- const controller=new AbortController();
+ const controller=new AbortController(),{signal}=controller;
  Reflect.set(window,observationKey,controller);
- window.addEventListener('pagehide',()=>controller.abort(),{once:true,signal:controller.signal});
- const group = (scope:'account'|'market',name:string) => {
-  const ids=scope==='account'?['host.account-execution-owner','host.account-execution-route','host.account-hot-handoff']:
-    ['host.market-scroll','host.background-hover-preview'];
-  if(!checks.some(check=>ids.includes(check.id)&&(check.status==='manual'||scope==='account'&&check.status==='issue')))return;
-  window.addEventListener(name,()=>{
-   const slot=Reflect.get(window,Symbol.for('code-codex:application-menu-capability:v1'));
-   void slot?.request?.('explorer.host.updates.observe',{scope}).catch(()=>undefined);
-  },{once:true,signal:controller.signal});
+ window.addEventListener('pagehide',()=>controller.abort(),{once:true,signal});
+ const request=(scope:string)=>Reflect.get(window,Symbol.for('code-codex:application-menu-capability:v1'))?.request?.('explorer.host.updates.observe',{scope});
+ if(checks.some(c=>['host.market-scroll','host.background-hover-preview'].includes(c.id)&&c.status==='manual'))
+  window.addEventListener('code-codex:update-market-opened',()=>void request('market')?.catch(()=>undefined),{once:true,signal});
+ const owner=Reflect.get(window,documentOwnerKey);
+ // Cache occupancy fluctuates during ordinary refreshes; only consistency changes warrant a new report.
+ const fingerprint=(rows:Check[])=>JSON.stringify(rows.map(row=>row.id==='host.account-reset-cache'?row.status==='issue':[row.id,row.status,row.detail]));
+ let saved=fingerprint(observeHostUpdate('account').checks),pending=false,again=false;
+ const refresh=async()=>{
+  if(signal.aborted)return;
+  if(Reflect.get(window,documentOwnerKey)!==owner){controller.abort();return;}
+  if(pending){again=true;return;}
+  const current=fingerprint(observeHostUpdate('account').checks);
+  if(current===saved)return;
+  pending=true;
+  try{
+   const result=await request('account');
+   if(result&&!['busy','superseded','stale_document','unavailable'].includes(result.status))saved=current;
+  }catch{/* The next account change can use the replacement connection. */}
+  finally{pending=false;if(again){again=false;void refresh();}}
  };
- group('account','code-codex:account-handoff-committed');
- if(checks.some(check=>check.id==='host.account-hot-handoff'&&check.status!=='passed')){
-  window.addEventListener('code-codex:account-handoff-observed',()=>{
-   const slot=Reflect.get(window,Symbol.for('code-codex:application-menu-capability:v1'));
-   void slot?.request?.('explorer.host.updates.observe',{scope:'account'}).catch(()=>undefined);
-  },{signal:controller.signal});
- }
- group('market','code-codex:update-market-opened');
+ for(const name of [ACCOUNT_UI_CHANGED,'code-codex:accounts-connected','code-codex:account-handoff-committed','code-codex:account-handoff-observed','code-codex:validation-published'])
+  window.addEventListener(name,refresh,{signal});
+ const observe=(events:import('./runtime-events').RuntimeEvent[])=>{
+  let changed=false;
+  for(const {source,action,outcome,details} of events){
+   if(source!=='accounts')continue;
+   const name=action==='account.primary-result'&&details.stage==='identity-readback'?'primary':
+    action==='account.quota'&&details.stage==='reset-post-read'?'reset':
+    action==='account.native-compaction'&&details.stage==='compact-terminal'?'compaction':
+    action==='account.auto'&&details.stage==='continuation-terminal'?'continuation':'';
+   const start=details.operationStart;
+   if(!name||typeof start!=='number')continue;
+   const prior=receipts.get(name);
+   if(prior&&start<=prior.start)continue;
+   const value=['confirmed','failed','unconfirmed','alreadyRedeemed','nothingToReset','noCredit','refresh-failed','contract-mismatch','cancelled'].includes(outcome)?outcome:'contract-mismatch';
+   receipts.set(name,{start,value});
+   if(prior?.value!==value)changed=true;
+  }
+  if(changed)void refresh();
+ };
+ Reflect.set(window,receiptKey,Object.assign(observe,{receipts,owner}));
+ signal.addEventListener('abort',()=>Reflect.deleteProperty(window,receiptKey),{once:true});
 }
 export async function probeHostUpdate(manifest:any, options?:{version:string;background:string[]}):Promise<{checks:Check[];documentVersion:string|null;document?:ReturnType<typeof documentObservation>}>{
  const checks:Check[]=[];
- const add=(id:string,status:Check['status'],detail:string,scope='actual-host-read-only')=>checks.push({id,status,scope,detail});
+ const add=(id:string,status:Check['status'],detail:string,scope='actual-host-read-only')=>checks.push({id,status,scope,detail,...(id.startsWith('isolated.host.')?{evidenceFor:id.slice(9)}:{})});
  const inspect=(id:string,run:()=>Pick<Check,'status'|'detail'|'packages'>)=>{
   try{checks.push({id,scope:'actual-host-read-only',...run()});}
-  catch{add(id,'manual','The mounted surface could not be measured; other observations are independent.');}
+  catch{add(id,'manual','Probe error: the mounted surface could not be measured. Business behavior remains unverified.');}
  };
  if(location.href!=='app://-/index.html')return {checks:[{id:'host.document',status:'manual',scope:'actual-host-read-only',detail:'The qualified official main document is not available.'}],documentVersion:null};
  const readiness = options ? waitForUpdateMount(options.version) : undefined;
- const accountHandoff=options ? watchAccountHandoff() : undefined;
+
  // Controlled regressions reuse production functions in private objects and
  // detached DOM, so future update checks execute the negative cases too.
  const assert=(v:unknown)=>{if(!v)throw Error('probe regression');};
@@ -665,6 +763,22 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
   try{await run();add(id,'passed',detail,controlled);}
   catch{add(id,'issue',detail+' The controlled scenario failed.',controlled);}
  }
+ await regression('isolated.host.live-appearance-setting','Exercised the Appearance adapter with local get, change, readback and restore actions; no host setting changed.',async()=>{
+  let mode='system';
+  const adapter=selectCodexAppearanceAdapter({service:{clientCoordination:{invalidateQueryCache(){}},appActions:{
+   runInPrimaryWindow:async({action}:{action:{type:string;mode:string}})=>{
+    if(action.type==='app.appearance.set_mode')mode=action.mode;
+    else assert(action.type==='app.appearance.get');
+    return {mode};
+   },
+  }}});
+  if(!adapter)throw Error('Appearance adapter not found');
+  const original=await readCodexAppearanceTheme(adapter);
+  for(const target of ['dark',original] as const){
+   const applied=await runCodexAppearanceAction({type:'app.appearance.set_mode',mode:target},adapter);
+   assert(applied.mode===target&&await readCodexAppearanceTheme(adapter)===target);
+  }
+ });
  await regression('regression.lunar-brightness-settings','The production lunar settings preserve explicit neutral and dim brightness values and restore the desktop default of 80 percent.',()=>{
   assert(normalizeLunarSettings({sceneBrightness:1}).sceneBrightness===1);
   assert(normalizeLunarSettings({sceneBrightness:0.55}).sceneBrightness===0.55);
@@ -876,6 +990,7 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  add('host.plugin-surface-opacity',...marketCards('surface-opacity'));
  add('host.plugin-transparent-background',...marketCards('transparent-background'));
  add('host.plugin-white-cat-companion',...marketCards('white-cat-companion'));
+ inspect('host.companion-dock',()=>inspectCompanionDock(explorer));
  add('host.plugin-markdown-preview',...marketCards('markdown-preview'));
  add('host.plugin-csv-preview',...marketCards('csv-preview'));
  add('host.plugin-diagram-preview',...marketCards('diagram-preview'));
@@ -1040,12 +1155,8 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
   checks.push(...runBackgroundChecks(new Set(options.background),explorer));
   checks.push(...inspectCachedAccountCards(),...checkAccountRoutingContract());
  }
- let accountExecution=inspectAccountExecution(window as unknown as Record<symbol,unknown>);
- if(accountHandoff&&accountExecution.owner.status==='manual'){
-  await accountHandoff.settled;
-  accountExecution=inspectAccountExecution(window as unknown as Record<symbol,unknown>);
- }
- accountHandoff?.dispose();
+ const accountExecution=inspectAccountExecution(window as unknown as Record<symbol,unknown>);
+ for(const row of accountObservations())add(row.id,row.status,row.detail,row.scope);
  add('host.account-execution-owner',...fields(accountExecution.owner));
  add('host.account-execution-route',...fields(accountExecution.route));
  inspect('host.account-hot-handoff',inspectAccountHandoff);

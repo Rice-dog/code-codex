@@ -46,6 +46,8 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 process-wrap.workspace = true
 rand.workspace = true
 reqwest.workspace = true
+bytes = "1"
+http-body = "1"
 rustls.workspace = true
 regex-automata = "0.4"
 semver.workspace = true

@@ -63,10 +63,27 @@ try{
  const openedDot=await run();
  assert.equal(state('host.dot-background-paint',openedDot),'passed');
  assert.equal(state('host.dot-panels-paint',openedDot),'passed');
+ await browser.evaluate(`(()=>{
+  const shell=document.createElement('section');shell.id='modal-masked-shell';shell.inert=true;shell.setAttribute('aria-hidden','true');
+  const rail=document.querySelector('aside');rail.removeAttribute('aria-hidden');rail.before(shell);shell.append(rail,document.querySelector('main'));
+  shell.insertAdjacentHTML('beforeend','<div id="dot-anchor" aria-hidden="true" class="pointer-events-none w-[anchor-size(width)] bg-[image:var(--app-shell-content-fade)]" style="height:144px;background:linear-gradient(black,transparent)"></div>');
+ })()`);
+ assert.equal(state('host.dot-panels-paint',await run()),'passed');
+ await browser.evaluate(`document.querySelector('#dot-anchor').style.setProperty('background','black','important')`);
+ assert.equal(state('host.dot-panels-paint',await run()),'issue');
+ await browser.evaluate(`(()=>{document.querySelector('#dot-anchor').remove();const shell=document.querySelector('#modal-masked-shell');shell.replaceWith(...shell.children);document.querySelector('aside').setAttribute('aria-hidden','true')})()`);
  for (const alpha of [0,1]) {
   await browser.evaluate(`document.documentElement.style.setProperty('--code-codex-mask-utility','${alpha}')`);
   assert.equal(state('host.dot-panels-paint',await run()),'passed');
  }
+ await browser.evaluate(`(()=>{
+  const trigger=document.querySelector('[data-orbit-profile-trigger]');trigger.ariaExpanded='false';
+  trigger.insertAdjacentHTML('afterend','<button class="group/edit-appearance">Edit</button>');
+ })()`);
+ assert.equal(state('host.dot-panels-paint',await run()),'manual');
+ await browser.evaluate(`document.querySelector('.codex-dialog [role=group]').outerHTML='<div role="group" class="grid" aria-label="Characters"><button aria-pressed="true">A</button><button aria-pressed="false">B</button></div>'`);
+ assert.equal(state('host.dot-panels-paint',await run()),'passed');
+ checks.push('Dot editor keeps its mask after Activity closes; unrelated option groups are excluded');
  await browser.evaluate(`document.querySelector('.codex-dialog-overlay').style.setProperty('background-color','black','important')`);
  assert.equal(state('host.dot-panels-paint',await run()),'issue');
  await browser.evaluate(`document.querySelector('[data-orbit-profile-trigger]').removeAttribute('aria-expanded')`);
@@ -110,13 +127,17 @@ try{
   return await run();
  };
  for(const [binding,retained,actual,blocked,ownerStatus,routeStatus,adapterBinding,nativeRouting] of [
-  ['new',false,'api',false,'passed','passed'],['new',false,'host',true,'passed','manual'],['new',false,'host',false,'passed','issue'],
+  ['new',false,'api',false,'passed','passed'],['new',false,[],false,'passed','issue'],['new',false,'host',true,'passed','issue'],['new',false,'host',false,'passed','issue'],
   ['old',true,'api',false,'manual','manual'],['old',false,'api',false,'issue','manual'],
   ['new',false,'api',false,'issue','manual','old'],['new',false,'host',false,'passed','manual','new',false]]){
   const observed=await observe(binding,retained,actual,blocked,adapterBinding,nativeRouting);
   assert.equal(state('host.account-execution-owner',observed),ownerStatus);
   assert.equal(state('host.account-execution-route',observed),routeStatus);
  }
+ await browser.evaluate(`window[Symbol.for('code-codex:multi-account-runtime:v1')]={enabled:true,error:'ACCOUNT_HOST_TIMEOUT'}`);
+ const failedStartup=await run();
+ assert.equal(state('host.account-execution-owner',failedStartup),'issue');
+ assert.equal(state('host.account-execution-route',failedStartup),'manual');
  assert.equal(await browser.evaluate('window.rpc'),0);
  await browser.evaluate(`for(const name of ['document-connection-owner:v2','accounts-capability:v1','multi-account-runtime:v1'])delete window[Symbol.for('code-codex:'+name)]`);
  checks.push('Account endpoint and saved-route observations catch stale ownership and unsafe fallback without calling native services');
@@ -206,8 +227,8 @@ try{
  for(const id of backgroundIds)assert.equal(state(id),'passed',JSON.stringify(r.checks.find(c=>c.id===id)));
  assert.equal(state('host.market-scroll'),'manual');assert.equal(state('host.split-layout'),'manual');
  const sceneEvidence=r.checks.filter(check=>check.scope==='isolated-mounted-regression'&&check.evidenceFor?.startsWith('host.'));
- assert.equal(sceneEvidence.length,23);
- assert.equal(new Set(sceneEvidence.map(item=>item.evidenceFor)).size,23);
+ assert.equal(sceneEvidence.length,27);
+ assert.equal(new Set(sceneEvidence.map(item=>item.evidenceFor)).size,27);
  for(const item of sceneEvidence){
   assert.equal(item.status,item.evidenceFor==='host.menu-closed-indicators'?'manual':'passed',JSON.stringify(item));
  }
@@ -225,26 +246,50 @@ try{
  assert.equal(state('host.menu-closed-indicators'),'manual');
  assert.equal(state('isolated.host.menu-closed-indicators'),'passed');
  await browser.evaluate(`document.querySelector('#code-codex-language-popup').remove();document.querySelector('style[data-code-codex-application-menu-style]').remove();`);
- checks.push('All 23 isolated interface scenarios have individual evidence, including Dot, preview titlebar clearance and the closed language indicator');
+ checks.push('All 27 isolated interface scenarios have individual evidence, including Dot, preview titlebar clearance and the closed language indicator');
  await browser.evaluate(`(()=>{
   const doc=window[Symbol.for('code-codex:document-connection-owner:v2')];
   doc.nativeBinding='new';doc.retainedAccounts={nativeBinding:'old'};
   window[Symbol.for('code-codex:accounts-capability:v1')]={request:{runtimeIdentity:'old',runtimeVersion:'0.6.122'}};
   window[Symbol.for('code-codex:account-handoff-observation:v1')]={binding:'new',from:'0.6.122',state:'waiting'};
   window[Symbol.for('code-codex:multi-account-runtime:v1')]={enabled:true,adapter:{
-   request:{runtimeIdentity:'new'},info:{owner:{id:'owner',label:'isolated@example.test'},connections:[],activeConversations:[],nativeRouting:true,selected:{fixture:'host'}},
+   request:{runtimeIdentity:'new'},info:{owner:{id:'owner',label:'isolated@example.test'},connections:[],activeConversations:[],nativeRouting:true,selected:{fixture:'host'},nativeRoutes:{}},
    status:()=>({supported:true,active:true,conversationId:'fixture'}),
    usage:{remaining:()=>({fiveHour:0,weekly:99.2}),resetTimes:()=>({fiveHour:null,weekly:null}),diagnostics:()=>{window.accountCacheObserved=true;return {phase:'ready'};}}
   }};
   window.accountHandoffProbe=probe.probeHostUpdate({initial:[],shared:[]},{version:'test',background:[]}).then(value=>{window.accountProbeDone=true;return value;});
  })()`);
- assert.equal(await browser.evaluate(`(async()=>{for(let i=0;i<60&&!window.accountCacheObserved;i++)await new Promise(requestAnimationFrame);return !!window.accountCacheObserved&&!window.accountProbeDone;})()`),true);
+ const initialAccount=await browser.evaluate('window.accountHandoffProbe');
+ assert.equal(state('host.account-execution-owner',initialAccount),'manual');
+ await browser.evaluate(`window.receipts=[];window[Symbol.for('code-codex:application-menu-capability:v1')]={request:async(method,params)=>{receipts.push(probe.observeHostUpdate(params.scope));return {status:'manual_required'};}};`);
  assert.equal(state('host.account-hot-handoff',await browser.evaluate("probe.observeHostUpdate('account')")),'manual');
  await browser.evaluate(`Object.assign(window[Symbol.for('code-codex:account-handoff-observation:v1')],{state:'retrying-error',code:'ACCOUNT_BACKEND_ERROR'});`);
  assert.equal(state('host.account-hot-handoff',await browser.evaluate("probe.observeHostUpdate('account')")),'issue');
- await browser.evaluate(`delete window[Symbol.for('code-codex:document-connection-owner:v2')].retainedAccounts;Object.assign(window[Symbol.for('code-codex:accounts-capability:v1')].request,{runtimeIdentity:'new',runtimeVersion:'0.6.123'});window[Symbol.for('code-codex:account-handoff-observation:v1')].state='committed';window.dispatchEvent(new Event('code-codex:account-handoff-committed'));`);
- const finishedAccount=await browser.evaluate('window.accountHandoffProbe');
- for(const id of ['host.account-execution-owner','host.account-execution-route','host.account-hot-handoff','isolated.host.account-panel-identity','isolated.host.account-panel-quota']){
+ await browser.evaluate(`delete window[Symbol.for('code-codex:document-connection-owner:v2')].retainedAccounts;Object.assign(window[Symbol.for('code-codex:accounts-capability:v1')].request,{runtimeIdentity:'new',runtimeVersion:'0.6.123'});window[Symbol.for('code-codex:account-handoff-observation:v1')].state='committed';const accountRuntime=window[Symbol.for('code-codex:multi-account-runtime:v1')];accountRuntime.pending=true;window.dispatchEvent(new Event('code-codex:account-handoff-committed'));`);
+ assert.equal(state('host.account-execution-owner',await browser.evaluate('receipts.at(-1)')),'manual');
+ await browser.evaluate(`window[Symbol.for('code-codex:multi-account-runtime:v1')].pending=false;window.dispatchEvent(new Event('code-codex:accounts-state-changed'));`);
+ const finishedAccount=await browser.evaluate('receipts.at(-1)');
+ finishedAccount.checks.push(...initialAccount.checks.filter(c=>c.id.startsWith('isolated.')));
+ await browser.evaluate(`window.dispatchEvent(new Event('code-codex:accounts-state-changed'));`);
+ assert.equal(await browser.evaluate('receipts.length'),2);
+ await browser.evaluate(`window.inventory=n=>{window[Symbol.for('code-codex:multi-account-runtime:v1')].adapter.usage.assets=()=>({availableCount:n,cards:n===null?null:[]});window.dispatchEvent(new Event('code-codex:accounts-state-changed'));};inventory(0);inventory(null);inventory(0)`);
+ assert.equal(await browser.evaluate('receipts.length'),2);
+ await browser.evaluate('inventory(1)');
+ assert.equal(state('host.account-reset-cache',await browser.evaluate('receipts.at(-1)')),'issue');
+ await browser.evaluate('inventory(0)');
+ assert.equal(state('host.account-reset-cache',await browser.evaluate('receipts.at(-1)')),'passed');
+ const emit=(action,stage,outcome,start)=>browser.evaluate(`window[Symbol.for('code-codex:account-acceptance-events:v1')]([{source:'accounts',action:'${action}',outcome:'${outcome}',details:{stage:'${stage}',operationStart:${start},card:'not-public'}}]);receipts.at(-1)`);
+ const onlyCompact=await emit('account.native-compaction','compact-terminal','confirmed',1);
+ assert.equal(state('host.account-compaction-receipt',onlyCompact),'passed');
+ for(const name of ['primary','continuation','reset'])assert.equal(state(`host.account-${name}-receipt`,onlyCompact),'manual');
+ for(const [start,outcome,expected] of [[3,'failed','issue'],[2,'confirmed','issue'],[4,'unconfirmed','manual'],[5,'confirmed','passed']]){
+  assert.equal(state('host.account-primary-receipt',await emit('account.primary-result','identity-readback',outcome,start)),expected);
+ }
+ assert.equal(state('host.account-reset-receipt',await emit('account.quota','reset-post-read','noCredit',6)),'manual');
+ assert.equal(state('host.account-reset-receipt',await emit('account.quota','reset-post-read','confirmed',7)),'passed');
+ assert(!JSON.stringify(await browser.evaluate('receipts.at(-1)')).includes('not-public'));
+ checks.push('Independent account receipts, stale identity rejection, no-credit and privacy');
+ for(const id of ['host.account-execution-owner','host.account-execution-route','host.account-hot-handoff','isolated.host.account-hot-handoff','isolated.host.live-appearance-setting','isolated.host.account-panel-identity','isolated.host.account-panel-quota']){
   assert.equal(state(id,finishedAccount),'passed',JSON.stringify(finishedAccount.checks.find(c=>c.id===id)));
  }
  await browser.evaluate(`delete window[Symbol.for('code-codex:accounts-capability:v1')];delete window[Symbol.for('code-codex:multi-account-runtime:v1')];`);
@@ -327,6 +372,13 @@ try{
   r=await runBackground([]);
   assert.equal(state('host.conversation-top-paint'),'passed',`conversation alpha ${alpha}`);
  }
+ await browser.evaluate(`document.querySelector('main[data-app-shell-main-surface]').insertAdjacentHTML('afterbegin','<section data-app-shell-main-pane="true"><div data-app-shell-fade="true" style="pointer-events:none;height:40px;background:linear-gradient(black,transparent)"></div><div data-codex-composer-root></div></section>')`);
+ assert.equal(state('host.conversation-top-paint',await runBackground([])),'passed');
+ await browser.evaluate(`document.querySelector('[data-app-shell-fade]').removeAttribute('data-app-shell-fade')`);
+ assert.equal(state('host.conversation-top-paint',await runBackground([])),'issue');
+ await browser.evaluate(`document.querySelector('[data-app-shell-main-pane] > div').style.cssText='height:40px;pointer-events:none;box-shadow:0 4px 4px black'`);
+ assert.equal(state('host.conversation-top-paint',await runBackground([])),'issue');
+ await browser.evaluate(`document.querySelector('[data-app-shell-main-pane]').remove()`);
  assert.equal(await browser.evaluate(`getComputedStyle(document.getElementById('top-control')).backgroundColor`),'rgb(0, 0, 0)');
  await browser.evaluate(`document.documentElement.removeAttribute('data-code-codex-ui-mask-active')`);
  r=await runBackground([]);
@@ -453,6 +505,23 @@ try{
  r=await runBackground([]);
  assert.equal(state('host.toolbar-summary'),'passed');
  assert.equal(state('host.nav-explore'),'passed');
+ await browser.evaluate(`(()=>{
+   document.querySelector('[data-app-navigation-rail]').hidden=true;
+   const sidebar=document.createElement('aside');sidebar.className='app-shell-left-panel';sidebar.id='modern-test';
+   sidebar.innerHTML='<div id="app-shell-sidebar"><nav role="navigation"><button data-sidebar-destination="builtin:skills">Plugins</button><button data-slot="popover-trigger" aria-haspopup="dialog">Search</button><button data-sidebar-destination="builtin:pull-requests">Review</button></nav></div>';
+   document.body.append(sidebar);
+ })()`);
+ r=await runBackground([]);
+ assert.equal(state('host.nav-plugins'),'passed');assert.equal(state('host.nav-code-review'),'passed');assert.equal(state('host.nav-explore'),'manual');
+ await browser.evaluate(`document.querySelector('#modern-test nav').insertAdjacentHTML('beforeend','<button id="more-test" aria-haspopup="menu" aria-expanded="true" aria-controls="overflow-test">More</button>');document.body.insertAdjacentHTML('beforeend','<div id="overflow-test" role="menu" aria-labelledby="other"><div role="menuitem" data-sidebar-destination="builtin:sites">Sites</div></div>')`);
+ assert.equal(state('host.nav-sites',await run()),'manual');
+ await browser.evaluate(`document.querySelector('#overflow-test').setAttribute('aria-labelledby','more-test')`);
+ assert.equal(state('host.nav-sites',await run()),'passed');
+ await browser.evaluate(`document.querySelector('#overflow-test').remove();document.querySelector('#more-test').remove()`);
+ checks.push('Only open native overflow items owned by the current sidebar qualify');
+ await browser.evaluate(`document.querySelector('#modern-test nav').insertAdjacentHTML('beforeend','<button data-sidebar-destination="builtin:customize">Plugins</button>')`);
+ r=await runBackground([]);assert.equal(state('host.nav-plugins'),'issue');
+ await browser.evaluate(`document.querySelector('#modern-test').remove();document.querySelector('[data-app-navigation-rail]').hidden=false`);
  await browser.evaluate(`document.querySelector('button[aria-label="Show tabs"]').style.width='10px';document.querySelector('[data-app-shell-titlebar] > div').style.background='black'`);
  r=await runBackground([]);
  assert.equal(state('host.toolbar-tabs'),'issue');

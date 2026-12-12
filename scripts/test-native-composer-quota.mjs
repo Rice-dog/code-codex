@@ -27,6 +27,7 @@ runtime.m.legacy=function(){let z=0,h=(0,a.b)(x,(k,{get:g})=>g(q,k).hardBlocked)
 const fixture=`
 import {NativeComposerQuota,capabilities} from './features/accounts/native-composer-quota';
 import {ComposerAccountSelector} from './features/accounts/composer-selector';
+import {NativeUsageBanner} from './features/accounts/native-usage-banner';
 import {atoms,gates,runtime,combined} from '/assets/123.fixture.js';
 window.verifyQuotaRoles=async()=>{
  const match=await capabilities('./assets/123.fixture.js');
@@ -39,6 +40,46 @@ window.verifyQuotaRoles=async()=>{
  try{await capabilities('./assets/123.fixture.js');return false;}
  catch(error){return match.gates.length===3&&legacy.gates.length===3&&String(error).includes('stage=quota-family-ambiguous');}
  finally{delete runtime.c.duplicate;delete runtime.m.duplicate;}
+};
+window.verifyUsageBanner=async()=>{
+ const banner=new NativeUsageBanner();
+ const page=document.createElement('main');page.dataset.appShellActivePage='true';
+ const composer=page.appendChild(document.createElement('div'));composer.dataset.codexComposerRoot='';
+ const model=composer.appendChild(document.createElement('button'));
+ const quotaState={hardBlocked:true};
+ const root={stateNode:{}};root.stateNode.current=root;
+ const fiber={stateNode:composer,return:root};root.child=fiber;composer.__reactFiber$fixture=fiber;
+ function mount(type,legacy=false,match=true){
+  const card=document.createElement('aside');card.textContent='Original card';
+  const upsell={banner_type:type,ctas:[]};const status={...quotaState,rate_limit_upsell:upsell};
+  const wrapper={type:()=>{},memoizedProps:legacy?{sendBlocked:true,canShowUsageBanners:true,rateLimit:status}:{sendBlocked:false,banner:match?upsell:{} ,rateLimitStatus:status},return:fiber,sibling:fiber.child};
+  const content={type:()=>{},memoizedProps:{stackOnNarrow:true,title:'title',content:'content',customCtas:[]},return:wrapper};
+  const node={stateNode:card,return:content};content.child=node;wrapper.child=content;fiber.child=wrapper;
+  card.__reactFiber$fixture=node;composer.append(card);return card;
+ }
+ const host=mount('plus_rate_limit_reached'),image=mount('image_generation_limit_reached');
+ const unrelated=mount('trial_upsell',true),mismatch=mount('free_rate_limit_reached',false,false);
+ const legacyStyle=document.createElement('style');
+ legacyStyle.textContent='[data-code-codex-usage-banner-hidden]{display:none}';
+ document.head.append(legacyStyle);
+ host.setAttribute('data-code-codex-usage-banner-hidden','');
+ document.body.append(page);
+ const shown=node=>getComputedStyle(node).display!=='none';
+ try{
+  banner.setEnabled(true);
+  host.removeAttribute('data-code-codex-usage-banner-hidden');
+  if(shown(host)||!shown(image)||!shown(unrelated)||!shown(mismatch))return false;
+  model.remove();
+  const remounted=mount('free_rate_limit_reached',true);
+  await Promise.resolve();
+  if(shown(host)||shown(remounted))return false;
+  page.dataset.appShellActivePage='false';await Promise.resolve();
+  if(!shown(host)||!shown(remounted))return false;
+  page.dataset.appShellActivePage='true';await Promise.resolve();
+  if(shown(host)||shown(remounted))return false;
+  banner.setEnabled(false);
+  return shown(host)&&shown(remounted)&&shown(image)&&quotaState.hardBlocked;
+ }finally{banner.setEnabled(false);page.remove();legacyStyle.remove();}
 };
 window.make=async(options={})=>{
  window.selector?.dispose();window.quota?.dispose();window.selector=undefined;window.quota=undefined;
@@ -66,6 +107,25 @@ window.make=async(options={})=>{
  const duplicateStore=new Map(gateValues);
  const duplicateContext=options.duplicateScope?new Map([...gates,combined].map(g=>[g.scope.id,{store:duplicateStore}])):undefined;
  const hooks=snapshots.map((s,index)=>{const id=ids[index],store=options.duplicateScope?context.get([...gates,combined][id].scope.id).store:new Map([[atoms[id],s.getSnapshot()]]),derived={read:get=>get(atoms[id])};const mode=options.combined?'current':options.subscriptions==='mixed'?(index===0?'store':'holder'):options.subscriptions;return {memoizedState:[s,mode==='current'?[{atom:derived,store},undefined,true]:mode==='holder'?[{atom:derived,store},undefined]:mode==='store'?[store,derived]:[atoms[id]]]};});
+ if(options.signal){
+  const readKey=Symbol.for('octane.signal-binding-read'),handleKey=Symbol.for('octane.signal-handle');
+  window.signalHandles=[];
+  const modern=snapshots.flatMap((snapshot,index)=>{
+   const {getSnapshot}=snapshot;
+   const handle=Object.create({[handleKey]:true,[readKey]:getSnapshot});
+   const link={dep:handle,sub:{node:handle,native:true,notify:window.recompute}};
+   handle.subs=link;handle.subsTail=options.ambiguousSignal?{}:link;
+   const read=()=>handle[readKey]();
+   snapshot.getSnapshot=read;
+   window.signalHandles.push(handle);
+   return [
+    {memoizedState:[handle,['local',[],null,index===0?gates[1]:combined,null]]},
+    {memoizedState:[{handle,read,binding:{subscribe:snapshot.subscribe}},[handle]]},
+    {queue:{getSnapshot:read}}
+   ];
+  });
+  hooks.splice(0,hooks.length,...modern);
+ }
  if(options.duplicateScope==='also-subscribed')hooks.push({memoizedState:[snapshots[0],[{atom:atoms[0],store:duplicateContext.get(gates[0].scope.id).store},undefined]]});
  hooks.forEach((h,i)=>h.next=hooks[i+1]??null);
  function update(a,b,c,d){native.effects++;window.recompute();}
@@ -89,6 +149,7 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await launchFixture(`http://127.0.0.1:${server.address().port}`),checks=[];
 const check=async(name,expression)=>{assert.equal(await browser.evaluate(expression),true,name);checks.push(name);};
 try{
+ await check('Plugin switch hides current and legacy native exhaustion cards, including remount without a model button; off restores them', 'verifyUsageBanner()');
  await check('Related quota module is ignored and two real quota module candidates are rejected','verifyQuotaRoles()');
  await check('Quota readiness reports its completed frame so Send does not wait a second frame',`(async()=>{await make();const original=requestAnimationFrame;let frames=0;window.requestAnimationFrame=callback=>{frames++;return original(callback);};try{return await quota.ready(true)===true&&frames===1;}finally{window.requestAnimationFrame=original;}})()`);
  for(const existing of [false,true])for(const response of ['omitted',false,true]){
@@ -101,6 +162,8 @@ try{
  await check('Two distinct matching composer contexts remain ambiguous',`(async()=>{try{await make({otherIdentity:{kind:'new',entrypoint:'home'}});return false;}catch(e){return String(e).includes('stage=composer-identity');}})()`);
  for(const subscriptions of ['holder','store','mixed'])await check(`Native ${subscriptions} subscription dependencies bind on real home identity`, `(async()=>{await make({subscriptions:${JSON.stringify(subscriptions)}});return quota.diagnostics().ready&&!send.disabled&&snapshots.every(s=>s.getSnapshot()===false);})()`);
  await check('Current combined status and boolean reserve are projected and restored by exact mounted subscription',`(async()=>{await make({combined:true,existing:true});const ok=quota.diagnostics().subscriptions===2&&!send.disabled&&snapshots[0].getSnapshot()===false&&snapshots[1].getSnapshot()==='';quota.dispose();return ok&&snapshots.every((s,i)=>s.getSnapshot===originals[i]);})()`);
+ await check('Scoped signal subscriptions refresh the native composer and restore original readers',`(async()=>{await make({combined:true,signal:true,existing:true});const key=Symbol.for('octane.signal-binding-read');const observed=!send.disabled&&quota.diagnostics().subscriptions===2&&signalHandles.every(h=>Object.hasOwn(h,key));quota.dispose();return observed&&send.disabled&&signalHandles.every(h=>!Object.hasOwn(h,key));})()`);
+ await check('Ambiguous signal subscribers refuse projection',`(async()=>{try{await make({combined:true,signal:true,ambiguousSignal:true});return false;}catch(e){return String(e).includes('stage=signal-subscriber')&&signalHandles.every(h=>!Object.hasOwn(h,Symbol.for('octane.signal-binding-read')));}})()`);
  await check('New duplicated scope resolves to the store used by the mounted subscriptions',`(async()=>{await make({combined:true,duplicateScope:'inactive'});return quota.diagnostics().subscriptions===2;})()`);
  await check('An ambiguous set of mounted scope stores remains rejected',`(async()=>{try{await make({duplicateScope:'also-subscribed',subscriptions:'holder'});return false;}catch(e){return String(e).includes('stage=scope')&&snapshots.every((s,i)=>s.getSnapshot===originals[i]);}})()`);
  await check('Duplicated scopes without mounted store evidence remain rejected',`(async()=>{try{await make({duplicateScope:'inactive'});return false;}catch(e){return String(e).includes('stage=scope')&&snapshots.every((s,i)=>s.getSnapshot===originals[i]);}})()`);

@@ -3,16 +3,18 @@ import {inspectComposerBackdrop} from './native-composer-backdrop';
 import {inspectSidePanelOpacity} from './native-side-panel-opacity';
 import {nativeSettingsBackgroundCss} from './native-background-surfaces';
 import {NativePaintTargets} from './native-paint-targets';
-import {CONVERSATION_TRANSPARENCY_SELECTOR,NATIVE_CONVERSATION_TOP_FADE_SELECTOR,NATIVE_DOT_BACKINGS,NATIVE_DOT_BROWSER_BACKING,NATIVE_DOT_COMPOSER_INSET,NATIVE_DOT_COMPOSER_PAINT,NATIVE_DOT_CUSTOMIZE,NATIVE_DOT_EDITOR,NATIVE_DOT_EDITOR_SCRIM,NATIVE_DOT_PAINT_SCOPE,NATIVE_DOT_PROFILE_PAINT,NATIVE_DOT_TOOL_DECORATION,NATIVE_DOT_TRANSCRIPT,NATIVE_PAGE_FRAME_SELECTOR,NATIVE_TURN_CHANGE_CARD_SELECTOR,NATIVE_TURN_CHANGE_ROW_SELECTOR,NATIVE_WORKSPACE_BACKING_SELECTOR,NATIVE_WORKSPACE_SELECTOR} from './native-workspace-background';
+import {CONVERSATION_TRANSPARENCY_SELECTOR,NATIVE_CONVERSATION_TOP_FADE_SELECTOR,NATIVE_DOT_BACKINGS,NATIVE_DOT_BROWSER_BACKING,NATIVE_DOT_COMPOSER_INSET,NATIVE_DOT_COMPOSER_PAINT,NATIVE_DOT_CUSTOMIZE,NATIVE_DOT_EDITOR,NATIVE_DOT_EDITOR_SCRIM,NATIVE_DOT_PAINT_SCOPE,NATIVE_DOT_PROFILE_PAINT,NATIVE_DOT_TOOL_DECORATION,NATIVE_DOT_TRANSCRIPT,NATIVE_DOT_TOP_FADE,NATIVE_SHELL_FADE,NATIVE_PAGE_FRAME_SELECTOR,NATIVE_TURN_CHANGE_CARD_SELECTOR,NATIVE_TURN_CHANGE_ROW_SELECTOR,NATIVE_WORKSPACE_BACKING_SELECTOR,NATIVE_WORKSPACE_SELECTOR} from './native-workspace-background';
 import {BACKGROUND_SURFACE_ATTRIBUTES} from './components/styles/background-surfaces';
 import {unexpectedPaint} from './host-paint-inspection';
 import {activePageElements,SPLIT_MAIN_VIEW_SELECTOR,SPLIT_MAIN_FRAME_SELECTOR} from './adapters/codex-26.715';
-import {inspectConversationToolbar, inspectSecondaryPaint, inspectSecondaryPaintCoverage, inspectToolbarPanelPaint} from './host-navigation-inspection';
+import {inspectNavigationDestination, inspectConversationToolbar, inspectSecondaryPaint, inspectSecondaryPaintCoverage, inspectToolbarPanelPaint} from './host-navigation-inspection';
 import {inspectClosedMenuIndicators} from './host-update-feature-inspection';
 import {nativeMenuCheckSvg} from './components/menu-check';
 import {NATIVE_DOT_BACKGROUND_CSS} from './native-workspace-background';
 import {isNativeDotView} from './host/native-dot-view';
 import {inspectPreviewTitlebarClearance} from './host/native-preview-titlebar';
+import {BackgroundHoverPreview} from './components/background-hover-preview';
+import {ResourceScope} from './core/lifecycle/resource-scope';
 import {MarketFirstLook, MARKET_SEEN_PLUGINS_KEY} from './components/market-first-look';
 import type {PreviewMarketCategory} from './contracts/explorer-model';
 
@@ -22,6 +24,7 @@ const treeSelector = '[data-code-codex-owned="true"]';
 const scope = 'isolated-mounted-regression';
 const backgroundAttribute = 'data-code-codex-glow-horizon-background';
 const sceneTargets = [
+  'host.nav-scheduled','host.nav-sites','host.nav-explore','host.background-hover-preview',
   'host.market-scroll','host.tree-rail-paint','host.split-layout','host.composer-backdrop',
   'host.conversation-top-paint','host.settings-paint','host.page-frame-paint','host.turn-change-paint',
   'host.workspace-backing-paint','host.toolbar-summary','host.toolbar-share-paint','host.toolbar-summary-paint',
@@ -122,12 +125,25 @@ export function inspectConversationTopPaint(doc: Document): ProbeResult {
     return {status:'manual',detail:'No conversation transparency mode is active.'};
   }
   const fades = activePageElements(doc,NATIVE_CONVERSATION_TOP_FADE_SELECTOR).filter(el=>{
+    if (el.matches(NATIVE_SHELL_FADE) && !el.closest('main')?.querySelector('[data-codex-composer-root],.messaging-embedded')) return false;
     const box = el.getBoundingClientRect();
     return box.width>0 && box.height>0 && !el.closest('[inert]')
       && doc.defaultView!.getComputedStyle(el).visibility==='visible';
   });
-  if (!fades.length) return {status:'manual',detail:'No visible native top scroll decoration is mounted.'};
-  const painted = unexpectedPaint(fades);
+  // Inspect the shell wrappers, not the transcript or its message history.
+  const painted = unexpectedPaint(fades,false,true);
+  for (const pane of activePageElements(doc,'[data-app-shell-main-pane]')) {
+    if (!pane.querySelector('[data-codex-composer-root],.messaging-embedded') || pane.closest('[inert]')) continue;
+    const bounds = pane.getBoundingClientRect();
+    if (!bounds.width) continue;
+    for (const node of pane.querySelectorAll(':scope > *, :scope > * > *, :scope > * > * > *')) {
+      if (fades.includes(node) || doc.defaultView!.getComputedStyle(node).pointerEvents !== 'none') continue;
+      const rect = node.getBoundingClientRect();
+      if (rect.width >= .85*bounds.width && rect.height > 0 && Math.abs(rect.top-bounds.top) <= 2)
+        painted.push(...unexpectedPaint([node],false,true));
+    }
+  }
+  if (!fades.length && !painted.length) return {status:'manual',detail:'No visible native top scroll decoration is mounted.'};
   return painted.length
     ? {status:'issue',detail:`Native top scroll decoration adds paint above the conversation mask: ${painted.join(' | ')}`}
     : {status:'passed',detail:'Mounted native top scroll decoration adds no color or gradient above the conversation mask.'};
@@ -171,6 +187,8 @@ export function inspectDotBackgroundPaint(doc: Document): ProbeResult {
     [NATIVE_DOT_COMPOSER_INSET, 'Dot composer bottom inset', true],
   ] as const;
   const results = parts.map(([selector,label,includeBottomBorder]) => paintResult(activePageElements(doc,selector).filter(visibleDotPaint),label,includeBottomBorder));
+  const top = activePageElements(doc,`:is(${NATIVE_DOT_TOP_FADE},${NATIVE_SHELL_FADE})`).filter(visibleDotPaint);
+  if (top.length) results.push(paintResult(top,'Dot top fade'));
   const issues = results.filter(result => result.status === 'issue');
   if (issues.length) return {status:'issue',detail:issues.map(result => result.detail).join(' ')};
   const missing = results.filter(result => result.status === 'manual');
@@ -202,7 +220,13 @@ export function inspectDotPanelsPaint(doc: Document): ProbeResult {
     const color = /^rgba?\(([^)]+)\)$/.exec(style.backgroundColor)?.[1]?.split(',').map(Number);
     return !color || Math.abs((color[3] ?? 1)-alpha)>.005 || style.backgroundImage !== 'none';
   })) return {status:'issue',detail:'A mounted Dot panel backing does not follow utility opacity.'};
-  return paint.status === 'issue' ? paint : {status:'passed',detail:'Mounted Dot panel surfaces follow the shared opacity without additional decorative paint.'};
+  if (paint.status === 'issue') return paint;
+  if (surfaces.some(node => node.matches(NATIVE_DOT_EDITOR))) {
+    if (!backings.some(node => node.matches(NATIVE_DOT_EDITOR_SCRIM))) return {status:'manual',detail:'The Dot editor scrim could not be identified.'};
+    const transcript = inspectDotBackgroundPaint(doc);
+    if (transcript.status !== 'passed') return transcript;
+  }
+  return {status:'passed',detail:'Mounted Dot panel surfaces follow the shared opacity without additional decorative paint.'};
 }
 
 export function inspectSettingsPaint(doc:Document): ProbeResult {
@@ -253,19 +277,20 @@ function addStyle(root:Document|ShadowRoot, text:string):void {
 function dotEvidence(doc:Document, stage:HTMLElement, evidence:(id:string,result:ProbeResult)=>void):void {
   addStyle(doc,NATIVE_DOT_BACKGROUND_CSS);
   const sample=doc.createElement('section');
-  sample.innerHTML=`<aside class="app-shell-left-panel"><button data-sidebar-cycle-item data-sidebar-destination="builtin:orbit:sample" aria-current="page">Dot</button></aside>
+  sample.innerHTML=`<section><aside class="app-shell-left-panel"><button data-sidebar-cycle-item data-sidebar-destination="builtin:orbit:sample" aria-current="page">Dot</button></aside>
     <main class="main-surface">
-      <div data-app-shell-focus-area="main"><div class="messaging-root messaging-embedded contract-paint">
+      <div aria-hidden="true" class="contract-top pointer-events-none w-[anchor-size(width)] bg-[image:var(--app-shell-content-fade)]"></div>
+      <div data-app-shell-main-pane="true"><div class="messaging-root messaging-embedded contract-paint">
         <div class="thread-pane contract-paint"><div class="composer-wrap" style="border-bottom:16px solid black">
           <div data-codex-composer-root><div class="pointer-events-none transcriptBackdrop-sample contract-footer contract-viewport"></div></div>
         </div></div></div></div>
-      <div class="group/orbit-profile"><button data-orbit-profile-trigger aria-expanded="true">Dot</button><div class="isolate">
+      <div class="group/orbit-profile"><button data-orbit-profile-trigger aria-expanded="false">Dot</button><button class="group/edit-appearance">Edit</button><div class="isolate">
         <span aria-hidden="true" class="pointer-events-none absolute bg-surface contract-viewport contract-paint" style="display:block;width:50px"></span>
       </div></div>
-    </main>
+    </main></section>
     <div class="codex-dialog-overlay contract-paint" data-state="open">
       <div class="codex-dialog bg-surface contract-paint" role="dialog" aria-modal="true" data-state="open">
-        <div role="group"><button aria-pressed="true">Character</button></div>
+        <div role="group" aria-label="Characters" class="grid"><button aria-pressed="true">Character</button><button aria-pressed="false">Other</button></div>
       </div>
     </div>`;
   const trees=[...doc.querySelectorAll<HTMLElement>('[data-code-codex-owned][data-placement]')];
@@ -276,6 +301,8 @@ function dotEvidence(doc:Document, stage:HTMLElement, evidence:(id:string,result
     evidence('host.dot-tree-visibility',inspectDotTree(doc));
     evidence('host.dot-background-paint',inspectDotBackgroundPaint(doc));
     const overlay=sample.lastElementChild!;
+    sample.firstElementChild!.setAttribute('aria-hidden','true');
+    sample.firstElementChild!.setAttribute('inert','');
     const open=inspectDotPanelsPaint(doc);
     overlay.remove();
     const closed=inspectDotPanelsPaint(doc);
@@ -391,6 +418,26 @@ export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLEle
       evidence(id,observation);
       return observation;
     };
+    if (requested.has('background.surface-transitions')) {
+      const sample=doc.createElement('div');
+      sample.innerHTML=`<aside class="app-shell-left-panel"><div id="app-shell-sidebar"><nav role="navigation">
+        <button data-slot="popover-trigger" aria-haspopup="dialog">Search</button>
+        <button id="more" aria-haspopup="menu" aria-expanded="true" aria-controls="destinations">More</button>
+        </nav></div></aside><div role="menu" id="destinations" aria-labelledby="other">
+        <div role="menuitem" data-sidebar-destination="builtin:automations">Tasks</div>
+        <div role="menuitem" data-sidebar-destination="builtin:sites">Sites</div></div>`;
+      doc.body.append(sample);
+      try {
+        const entries=[['scheduled','automations'],['sites','sites'],['explore','explore']] as const;
+        const absent=entries.map(([,id])=>inspectNavigationDestination(doc,id).status==='manual');
+        sample.querySelector('[role=menu]')!.setAttribute('aria-labelledby','more');
+        sample.querySelector('button')!.textContent='Explore';
+        entries.forEach(([key,id],index)=>evidence('host.nav-'+key,{
+          status:absent[index]&&inspectNavigationDestination(doc,id).status==='passed'?'passed':'issue',
+          detail:`Tested ${id} on an isolated sidebar, excluding unrelated menus and Search.`,
+        }));
+      } finally {sample.remove();}
+    }
     const firstLook = requested.has('background.market-first-look');
     const explorer = firstLook || requested.has('background.market-layout') || requested.has('background.tree-rail-paint') || requested.has('background.surface-transitions')
       ? mountExplorerStyles(doc,tree) : undefined;
@@ -398,6 +445,18 @@ export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLEle
     const marketChecks = () => market ??= checkMarket(doc,tree,explorer,firstLook);
     add('background.market-layout',()=>{
       const [layout,scroll]=marketChecks();
+      const copy=explorer?.querySelector<HTMLElement>('.preview-market-popover');
+      if(copy){
+        delete copy.dataset.backgroundHoverPreview;
+        const scope=new ResourceScope(error=>{throw error;});
+        let ready=false;
+        try {
+          new BackgroundHoverPreview(copy,{available:false,request:async()=>{throw Error('Unexpected preview request');}},scope);
+          ready=copy.getAttribute('data-background-hover-preview')==='ready';
+        } finally {scope.dispose();}
+        evidence('host.background-hover-preview',{status:ready&&!copy.hasAttribute('data-background-hover-preview')?'passed':'issue',
+          detail:'Mounted and disposed the production hover controller on the market copy. No video request was sent.'});
+      }
       evidence('host.market-scroll',scroll);
       return layout;
     });
@@ -436,7 +495,8 @@ export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLEle
         <header data-app-shell-titlebar="true" data-pip-obstacle="app-shell-header" style="display:flex;gap:10px;width:240px">
           <button aria-label="Share">Share</button><button aria-pressed="false" aria-label="Toggle pinned summary">Summary</button>
           <button data-app-shell-workspace-layout-toggle="main" aria-label="Show tabs">Tabs</button></header>
-        <div class="contract-view" data-app-shell-workspace-layout="split" data-app-shell-right-panel-full-width="false"><div class="MainContentFrame-contract contract-viewport"><div data-codex-composer-root class="contract-viewport"></div></div></div>
+        <div data-app-shell-main-pane="true"><div data-app-shell-fade="true" class="contract-top pointer-events-none" aria-hidden="true"></div>
+        <div class="contract-view" data-app-shell-workspace-layout="split" data-app-shell-right-panel-full-width="false"><div class="MainContentFrame-contract contract-viewport"><div data-codex-composer-root class="contract-viewport"></div></div></div></div>
         <div data-app-shell-main-content-layout="thread-edge-scroll"><div class="contract-top pointer-events-none absolute top-0 h-[var(--app-shell-content-fade-height)]"></div></div>
         <div><div class="group/turn-diff-header">Change</div><div class="group/turn-diff-file-row"><div data-state="ready"><button class="contract-paint">File</button></div></div></div>
         <div class="thread-scroll-container"><div class="pointer-events-none contract-footer"><div class="contract-viewport" data-thread-scroll-footer="true"></div></div></div>
@@ -494,7 +554,9 @@ export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLEle
     add('background.nav-page-paint',()=>{
       const secondary = doc.createElement('main');
       secondary.className='main-surface';
-      secondary.innerHTML = `<div data-app-shell-main-content-layout="default">
+      secondary.innerHTML = `<div data-app-shell-main-pane="true"><div data-app-shell-fade="true" class="contract-top pointer-events-none" aria-hidden="true"></div>
+          <div data-app-shell-focus-area="main" class="contract-viewport"><div class="contents"><main class="bg-surface flex h-full contract-viewport contract-paint"><canvas></canvas><button>Set up</button></main></div></div></div>
+        <div data-app-shell-main-content-layout="default">
         <div class="contract-top pointer-events-none absolute top-0 h-[var(--app-shell-content-fade-height)]"></div>
         <div data-app-shell-focus-area="main"><div data-app-shell-inline-page-header>
           <div data-sticky="true" data-expand-search="true" class="contract-viewport contract-sticky"><button>Search</button></div>
@@ -517,7 +579,7 @@ export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLEle
         if(failed)return failed;
         if(!unexpectedPaint([secondary.querySelector('[role="dialog"]')!]).length)
           return {status:'issue',detail:'The independent dialog lost its own backing.'};
-        return {status:'passed',detail:'New and legacy sticky headers, secondary top gradient, and full-bleed backing were measured with production CSS. A neighboring dialog kept its native backing.'};
+        return {status:'passed',detail:'New and legacy sticky headers, secondary top gradient, full-bleed backing and the Code Review setup shell were measured with production CSS. A neighboring dialog kept its native backing.'};
       }finally{secondary.remove();}
     });
     add('background.surface-transitions', () => {
@@ -525,7 +587,8 @@ export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLEle
       const secondary = doc.createElement('main');
       secondary.className = 'main-surface';
       secondary.style.cssText = 'position:relative;width:480px;height:240px';
-      secondary.innerHTML = `<div data-app-shell-main-content-layout="default" class="contract-viewport">
+      secondary.innerHTML = `<div data-app-shell-main-pane="true"><div data-app-shell-fade="true" class="contract-top pointer-events-none" aria-hidden="true"></div></div>
+        <div data-app-shell-main-content-layout="default" class="contract-viewport">
         <div data-app-shell-focus-area="main"><div data-app-shell-inline-page-header>
           <div data-sticky data-expand-search class="contract-viewport contract-sticky"></div>
         </div></div></div>`;

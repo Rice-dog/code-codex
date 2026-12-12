@@ -3,7 +3,7 @@ import { observeRendererHealth, checkRendererHealth } from "./runtime-health";
 import { runtimeEvent, takeRuntimeEvents, restoreRuntimeEvents } from "./runtime-events";
 import { runtimeErrorDetails, flushCaughtRuntimeErrors } from "./runtime-operations";
 import { redactRuntimeText, redactRuntimeValue } from "./runtime-redaction";
-import { isHomeWorkspaceView } from "./home-view";
+import { isWorkspaceDestination, NATIVE_NAV } from "./host/sidebar-navigation";
 import { isNativeLoginView } from "./native-login";
 import {observeNativeStructure} from './native-structure-changes';
 
@@ -57,6 +57,8 @@ export async function flushRuntimeEvents(): Promise<void> {
         const result = await connection.request<{accepted:number}>("explorer.runtime.append",{events});
         if (result.accepted !== events.length) throw new Error("Runtime events were not acknowledged.");
         connection.syncError = "";
+        const observe=Reflect.get(window,Symbol.for('code-codex:account-acceptance-events:v1'));
+        if(observe)queueMicrotask(()=>observe(events));
       }
       catch(error) { connection.syncError = error instanceof Error ? redactRuntimeText(error.message) : "Renderer log synchronization failed"; restoreRuntimeEvents(events); break; }
     }
@@ -87,9 +89,9 @@ export function observeCodexRuntime(): void {
   let scheduled: ReturnType<typeof setTimeout> | undefined;
   const check = () => {
     scheduled = undefined;
-    const selected = document.querySelector('[data-app-navigation-rail] [data-sidebar-destination][aria-current="page"]');
+    const selected = document.querySelector(`${NATIVE_NAV} [data-sidebar-destination][aria-current="page"]`);
     const nativeId = selected?.getAttribute("data-sidebar-destination") ?? "";
-    const view = isNativeLoginView(document) ? "login" : isHomeWorkspaceView() ? "home" : nativeId.startsWith("builtin:") ? nativeId : "other-native-view";
+    const view = isNativeLoginView(document) ? "login" : isWorkspaceDestination() ? "home" : nativeId.startsWith("builtin:") ? nativeId.split(":",2).join(":") : "other-native-view";
     if (view !== currentView) { runtimeEvent("codex-observed","page","changed",{from:currentView || "initial",to:view}); currentView = view; }
   };
   const structure=observeNativeStructure(()=>{if(!scheduled)scheduled=setTimeout(check,250);});

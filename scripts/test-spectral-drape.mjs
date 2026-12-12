@@ -2,7 +2,7 @@ import {build} from '../packages/explorer-ui/node_modules/esbuild/lib/main.js';
 import {builtExplorerTag} from './ui-build-identity.mjs';
 import {measureAsciiInteraction} from './ascii-interaction-probe.mjs';
 import {DEFAULTS} from '../packages/explorer-ui/src/effects/ascii-tiles/options.mjs';
-import {assertCatalogMatchesDeclarations} from './plugin-catalog-contract.mjs';
+import {assertCatalogMatchesDeclarations,assertEarlyLoader} from './plugin-catalog-contract.mjs';
 import {pluginAssetPath,verifiedPluginSources} from './plugin-package-files.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
@@ -16,7 +16,7 @@ const version=JSON.parse(readFileSync(resolve(ui,'package.json'),'utf8')).versio
 const tag=builtExplorerTag(root);
 const directory=resolve(ui,'dist/plugins');
 for(const p of catalog){for(const asset of [p,...p.resources]){const b=readFileSync(pluginAssetPath(directory,p,asset));assert.equal(b.length,asset.size);assert.equal(createHash('sha256').update(b).digest('hex'),asset.sha256);const sizeMiB=p.id==='lan-remote'&&asset.kind==='native'?64:4;assert.ok(asset.size<=sizeMiB*1024*1024,asset.asset);}}
-assertCatalogMatchesDeclarations(catalog,root);assert.ok(readFileSync(resolve(ui,'dist/startup-early.js')).length<40*1024);
+assertCatalogMatchesDeclarations(catalog,root);assertEarlyLoader(root);
 const packageSources=Object.fromEntries(catalog.filter(p=>!p.resources.some(asset=>asset.kind==='native')).map(p=>[p.id,verifiedPluginSources(directory,p)]));
 const setup=`window.errors=[];addEventListener('error',e=>errors.push(e.message));addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));window.calls=[];window.packages=${JSON.stringify(catalog)};window.packageSources=${JSON.stringify(packageSources)};window.packageJobs={};window.installed=new Set(JSON.parse(localStorage.getItem('fixture-packages')||'[]'));window.__CODE_CODEX_BOOTSTRAP__={token:'fixture',codexVersion:'26.930.7945.0',supported:true};window.__codeCodex={request:async({method,params})=>{
 calls.push({method,params});

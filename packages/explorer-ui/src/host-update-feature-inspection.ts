@@ -170,7 +170,7 @@ export function inspectAccountExecution(globals:Record<symbol,unknown>):{owner:P
   const capability=globals[Symbol.for('code-codex:accounts-capability:v1')] as
     {request?:{runtimeIdentity?:string}}|undefined;
   const runtime=globals[Symbol.for('code-codex:multi-account-runtime:v1')] as
-    {enabled?:boolean;pending?:unknown;adapter?:Pick<NativeAccountAdapter,'info'|'status'>&{request?:{runtimeIdentity?:string}}}|undefined;
+    {enabled?:boolean;pending?:unknown;error?:string;adapter?:Pick<NativeAccountAdapter,'info'|'status'>&{request?:{runtimeIdentity?:string}}}|undefined;
   const stopped=(detail:string)=>({owner:unavailable(detail),route:unavailable(detail)});
   if(!documentOwner?.nativeBinding||documentOwner.pending)return stopped('A committed document connection is required.');
   if(runtime?.enabled!==true)return stopped('Account routing is disabled or has not initialized in this document.');
@@ -181,6 +181,10 @@ export function inspectAccountExecution(globals:Record<symbol,unknown>):{owner:P
       result(false,'The account endpoint belongs to neither the current UI nor its retained executor.'),route:unavailable('Account ownership must settle before comparing the active route.')};
   }
   const adapter=runtime.adapter;
+  if(binding&&!runtime.pending&&!adapter&&/^ACCOUNT_[A-Z0-9_]+$/.test(runtime.error??''))return {
+    owner:result(false,`The enabled account adapter failed to initialize (${runtime.error}).`),
+    route:unavailable('Account initialization must succeed before comparing the mounted route.'),
+  };
   if(!binding||runtime.pending||!adapter)return stopped('The account endpoint or adapter has not completed its handoff.');
   const status=adapter.status();
   if(!status.active||!status.supported)return stopped('The mounted account adapter is not active and qualified.');
@@ -191,11 +195,16 @@ export function inspectAccountExecution(globals:Record<symbol,unknown>):{owner:P
   const owner=result(true,'The active account adapter and committed UI share the current native endpoint.');
   if(adapter.info.nativeRouting!==true)return {owner,route:unavailable('This adapter does not expose the native per-conversation routing contract.')};
   if(!status.conversationId)return {owner,route:unavailable('An existing conversation is needed to compare the saved selection and mounted route.')};
-  const selected=adapter.info.selected[status.conversationId]??'host';
-  const actual=adapter.info.nativeRoutes?.[status.conversationId]??'host';
-  if(actual!==selected)return {owner,route:status.sendBlocked?
-    unavailable('The saved account differs from the mounted route and sending is blocked. Verify restoration before accepting Send.'):
-    result(false,'The saved account differs from the mounted route while sending is allowed.')};
+  if(status.preparing)return {owner,route:unavailable('The next account is being prepared.')};
+  const thread=status.conversationId;
+  const {selected:choices,nativeRoutes}=adapter.info;
+  if(![choices,nativeRoutes].every(map=>map&&typeof map==='object'&&!Array.isArray(map)&&
+      (!(thread in map)||typeof map[thread]==='string'&&map[thread])))
+    return {owner,route:result(false,'Contract mismatch: the active native selection or execution map is invalid.')};
+  const selected=choices[thread]??'host';
+  const actual=nativeRoutes![thread]??'host';
+  if(status.sendBlocked)return {owner,route:result(false,'The account adapter has blocked sending. Verify route recovery.')};
+  if(actual!==selected||status.executionSelected&&status.executionSelected!==actual||!status.deferredSelection&&status.selected&&status.selected!==actual)return {owner,route:result(false,'The saved account differs from the mounted route while sending is allowed.')};
   return {owner,route:result(true,'The visible conversation’s saved account and mounted route agree. No request was sent.')};
 }
 

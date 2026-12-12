@@ -10,9 +10,9 @@ const {NativeAccountAdapter}=await import(pathToFileURL(resolve(out,'fixture.mjs
 let assetMode=false,resetFault=false;const quota=n=>({...(assetMode?{ordinaryUsageAllowed:n>0,rateLimitResetCredits:{availableCount:1,credits:[{id:'fixture-card',grantedAt:1,expiresAt:null,resetType:'codexRateLimits',status:'available'}]}}:{}),rateLimits:{...(assetMode?{credits:{balance:'15',hasCredits:true,unlimited:false}}:{credits:{balance:'0',hasCredits:false,unlimited:false}}),limitId:'codex',primary:{usedPercent:100-n,windowDurationMins:300,resetsAt:Math.floor(Date.now()/1000)+3600},secondary:{usedPercent:n===0?100:20,windowDurationMins:10080,resetsAt:Math.floor(Date.now()/1000)+86400}}});
 const wait=async f=>{for(let i=0;i<150;i++){if(f())return;await new Promise(r=>setTimeout(r,10));}throw Error('Native route fixture did not settle');};
 const state={owner:{id:'owner',label:'host@test'},profile:{initial:'./assets/app-initial-fixture.js',shared:'./assets/app-shared-fixture.js'},connections:[{id:'B',email:'b@test'},{id:'C',email:'c@test'}],selected:{task:'host'},sharedConversations:[],activeConversations:[],nativeRouting:true,nativeRoutes:{}};
-let routeQuota;const defaultModel='gpt-6.1-sol';let model=defaultModel,effort='high',modelWrites=0;let notification,admit,active=false,failPrepare=false,failEnsure=false,ensureGate;const calls=[],starts=[],remaining={host:84,B:0,C:0};
+let routeQuota;const defaultModel='gpt-6.1-sol';let model=defaultModel,effort='high',modelWrites=0;let notification,admit,active=false,failPrepare=false,failEnsure=false,ensureGate;const calls=[],starts=[],compactions=[],remaining={host:84,B:0,C:0};
 const lease=()=>({dup(){return this},onRpcBroken(){},[Symbol.dispose](){}});
-const manager={...lease(),registerReplayAdmission(f){admit=f;return Promise.resolve(lease());},subscribe(p){notification=p.listener;return Promise.resolve(lease());},getThreadExecutionState:async()=>({inProgress:active,latestModel:model,latestReasoningEffort:effort}),updateThreadSettingsForNextTurn:async(_id,value)=>{assert(!active);model=value.model;effort=value.effort;modelWrites++;return true;},startTurnWithOutcome:async(id,operation)=>{starts.push({id,selected:state.nativeRoutes[id]??'host',operation});active=true;notification({method:'turn/started',params:{threadId:id,turn:{id:'automatic-'+starts.length}}});return 'accepted';}};
+const manager={...lease(),registerReplayAdmission(f){admit=f;return Promise.resolve(lease());},subscribe(p){notification=p.listener;return Promise.resolve(lease());},getThreadExecutionState:async()=>({inProgress:active,latestModel:model,latestReasoningEffort:effort}),updateThreadSettingsForNextTurn:async(_id,value)=>{assert(!active);model=value.model;effort=value.effort;modelWrites++;return true;},sendRequest:async(method,params)=>{assert.equal(method,"thread/compact/start");assert(!active);compactions.push({id:params.threadId,selected:state.nativeRoutes[params.threadId]??"host"});},startTurnWithOutcome:async(id,operation)=>{starts.push({id,selected:state.nativeRoutes[id]??'host',operation});active=true;notification({method:'turn/started',params:{threadId:id,turn:{id:'automatic-'+starts.length}}});return 'accepted';}};
 const registry={...lease(),subscribe(_id,f){queueMicrotask(()=>f({status:'ready',manager}));return Promise.resolve(lease());}};
 const services={appServerManagers:registry,executionHosts:{},clientCoordination:{},appActions:{}},subscribers=new Set();
 const dispatcher={subscribe(_type,f){subscribers.add(f);return()=>subscribers.delete(f)},dispatchMessage(_type,m){assert.equal(m.request.method,'account/rateLimits/read');queueMicrotask(()=>{for(const f of subscribers)f({message:{id:m.request.id,result:quota(remaining.host)}})})}};
@@ -85,6 +85,24 @@ try{
  active=false;notification({method:'turn/completed',params:{threadId:'task',turn:{id:'automatic-2',status:'completed'}}});
  await wait(()=>!adapter.status().busy);await admit('task');assert.equal(state.nativeRoutes.task,undefined);assert.equal(state.selected.task,'host');
  checks.push('In-flight picks do not route or cancel quota traversal; owned turn uses B then C, queued manual admission uses the last host choice only');
+ await adapter.select('B');remaining.C=60;adapter.setAutoContinue(true);
+ active=true;notification({method:'turn/started',params:{threadId:'task',turn:{id:'compact-failed'}}});
+ notification({method:'item/started',params:{threadId:'task',turnId:'compact-failed',item:{type:'contextCompaction'}}});
+ notification({method:'error',params:{threadId:'task',turnId:'compact-failed',willRetry:true,error:{codexErrorInfo:'usageLimitExceeded'}}});
+ assert.equal(compactions.length,0);
+ active=false;const compactQuota={method:'turn/completed',params:{threadId:'task',turn:{id:'compact-failed',status:'failed',error:{codexErrorInfo:'usageLimitExceeded'}}}};
+ notification(compactQuota);notification(compactQuota);
+ await wait(()=>compactions.length===1);assert.deepEqual(compactions,[{id:'task',selected:'C'}]);assert.equal(starts.length,2);
+ notification({method:'turn/completed',params:{threadId:'task',turn:{id:'compact-retry',status:'completed'}}});
+ checks.push('Official compact quota failure rotates once and invokes native compact in the original thread without generating a new user turn');
+ await adapter.select('B');remaining.C=60;
+ active=true;notification({method:'turn/started',params:{threadId:'task',turn:{id:'ordinary-inline-compact'}}});
+ notification({method:'item/started',params:{threadId:'task',turnId:'ordinary-inline-compact',item:{type:'contextCompaction'}}});
+ active=false;notification({method:'turn/completed',params:{threadId:'task',turn:{id:'ordinary-inline-compact',status:'failed',items:[{type:'userMessage'}],error:{codexErrorInfo:'usageLimitExceeded'}}}});
+ await wait(()=>starts.length===3);assert.equal(starts[2].selected,'C');assert.equal(compactions.length,1);
+ active=false;notification({method:'turn/completed',params:{threadId:'task',turn:{id:'automatic-3',status:'completed'}}});
+ starts.pop();checks.push('An ordinary task with inline context compaction retains normal task continuation');
+
  adapter.setAutoContinue(false);state.connections.push({id:'API',label:'API',api:{baseUrl:'http://localhost:1',model:'api-one',models:['api-one','api-two']}});adapter.updateInfo(structuredClone(state));
  await adapter.select('B');active=true;notification({method:'turn/started',params:{threadId:'task',turn:{id:'deferred-model'}}});
  await adapter.select('API');assert(await adapter.selectApiModel('API','api-two'));

@@ -38,10 +38,12 @@ function mount(anchor, options = {}) {
   const lifetime = new view.AbortController();
   const listenerOptions = { signal: lifetime.signal };
   const blinkDelay = options.blinkDelay ?? 4000;
+  const awakeDelay = options.awakeDelay ?? (() => 7500 + Math.random() * 10500);
   const sleepDelay = options.sleepDelay ?? 45000;
   const gestureDelay = options.gestureDelay ?? 500;
   let state = 'rest';
   let animation, nextBlink, sleep, press, hover;
+  let working = false, nextAwakeAt = 0;
   let pointer, position, pointerSession;
   let consumed = false;
   let hoverAction = 'hover';
@@ -65,12 +67,21 @@ function mount(anchor, options = {}) {
   function scheduleRest() {
     clearTimeout(nextBlink);
     if (!ownerDocument.hidden && !visibility.matches && state === 'rest') {
-      nextBlink = setTimeout(() => play('blink'), blinkDelay);
+      if (!nextAwakeAt && sprite.actions.awake) nextAwakeAt = view.performance.now() + awakeDelay();
+      const untilAwake = nextAwakeAt && !pointer && !hover ? Math.max(0, nextAwakeAt - view.performance.now()) : Infinity;
+      nextBlink = setTimeout(() => {
+        if (untilAwake <= blinkDelay && !pointer && !hover) {
+          nextAwakeAt = 0;
+          play('awake');
+        } else {
+          play('blink');
+        }
+      }, Math.min(blinkDelay, untilAwake));
     }
   }
 
   function play(next) {
-    if (lifetime.signal.aborted || ownerDocument.hidden) return;
+    if (lifetime.signal.aborted || ownerDocument.hidden || (next === 'sleep' && working)) return;
     if (pointer?.armed && next !== 'held') {
       if (next === 'complete') pointer.completed = true;
       return;
@@ -109,7 +120,15 @@ function mount(anchor, options = {}) {
     if (lifetime.signal.aborted || ownerDocument.hidden || pointer?.armed) return;
     if (state === 'sleep') play('rest');
     clearTimeout(sleep);
-    sleep = setTimeout(() => play('sleep'), sleepDelay);
+    if (!working) sleep = setTimeout(() => play('sleep'), sleepDelay);
+  }
+
+  function setWorking(active) {
+    if (working === active) return;
+    working = active;
+    clearTimeout(sleep);
+    if (active && state === 'sleep') play('rest');
+    if (!active) activity();
   }
 
   function place(x) {
@@ -160,6 +179,7 @@ function mount(anchor, options = {}) {
     const ratio = (event.clientX - rect.left) / rect.width;
     activity();
     hover = setTimeout(() => {
+      hover = undefined;
       if (state !== 'rest' && state !== 'blink') return;
       hoverAction = ratio < .35 && sprite.actions.hoverLeft ? 'hoverLeft'
         : ratio > .65 && sprite.actions.hoverRight ? 'hoverRight' : 'hover';
@@ -167,10 +187,11 @@ function mount(anchor, options = {}) {
       play('glance');
     }, gestureDelay);
   }, listenerOptions);
-  button.addEventListener('pointerleave', () => clearTimeout(hover), listenerOptions);
+  function cancelHover() { clearTimeout(hover); hover = undefined; }
+  button.addEventListener('pointerleave', cancelHover, listenerOptions);
   button.addEventListener('pointerdown', event => {
     if (event.button !== 0 || pointer) return;
-    clearTimeout(hover);
+    cancelHover();
     const rect = host.getBoundingClientRect();
     pointer = { id: event.pointerId, x: event.clientX, offsetX: event.clientX - rect.left, armed: false };
     consumed = false;
@@ -199,10 +220,10 @@ function mount(anchor, options = {}) {
     clearTimeout(animation);
     clearTimeout(nextBlink);
     clearTimeout(sleep);
-    clearTimeout(hover);
+    cancelHover();
     clearPress();
     if (ownerDocument.hidden) return;
-    if (state === 'sleep') play('sleep');
+    if (state === 'sleep' && !working) play('sleep');
     else {
       play('rest');
       activity();
@@ -225,7 +246,7 @@ function mount(anchor, options = {}) {
     resizeObserver.disconnect();
     host.remove();
   }
-  return { play, activity, dispose };
+  return { play, activity, setWorking, dispose };
 }
 
 function preview(canvas, character) {

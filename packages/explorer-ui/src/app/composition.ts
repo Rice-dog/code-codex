@@ -39,7 +39,7 @@ export function startApplication(): void {
   const recordHandoff=(state:'waiting'|'retrying-error'|'committed'|'disabled',code?:string)=>{
     if(cancelled)return;
     const prior = Reflect.get(window,accountHandoffKey);
-    if(prior?.binding===binding&&prior.state===state&&prior.code===code)return;
+    if(prior&&prior.binding===binding&&prior.state===state&&prior.code===code)return;
     Reflect.set(window,accountHandoffKey,{binding,from:previousAccount,to:version,state,code});
     if(state==='waiting'||state==='retrying-error')window.dispatchEvent(new Event('code-codex:account-handoff-observed'));
   };

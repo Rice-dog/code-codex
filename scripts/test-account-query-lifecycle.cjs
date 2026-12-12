@@ -40,20 +40,20 @@ async function record(name,fn){const evidence=await fn();checks.push({name,confi
  }};
  const runtimeCode=await bundle("export {MultiAccountPlugin} from './multi-account-runtime';",[stubs]);
  function lifecycle(initial){
-  let interval;class El extends EventTarget{constructor(){super();this.style={};this.dataset={};}getAttribute(){return null;}setAttribute(){}matches(){return false;}focus(){}}
+  let interval;class El extends EventTarget{constructor(){super();this.style={};this.dataset={};}getAttribute(){return null;}setAttribute(){}matches(k){return k===':popover-open'&&!!this.open;}showPopover(){this.open=true;}hidePopover(){this.open=false;}getBoundingClientRect(){return {right:100,top:20,height:180,width:220};}focus(){}}
   const elements=new Map(),shadow={host:{tagName:'CODE-CODEX-V0-5-81'},querySelector(k){if(!elements.has(k))elements.set(k,new El());return elements.get(k);},querySelectorAll(){return []},append(){}};
-  const r=realm(runtimeCode,{document:Object.assign(new EventTarget(),{createElement:()=>new El()}),setInterval:fn=>(interval=fn,1),clearInterval(){},innerWidth:1500,innerHeight:1000});
+  const r=realm(runtimeCode,{MutationObserver:class{observe(){}disconnect(){}},document:Object.assign(new EventTarget(),{body:new El(),querySelectorAll:()=>[],querySelector:()=>null,createElement:()=>new El()}),setInterval:fn=>(interval=fn,1),clearInterval(){},innerWidth:1500,innerHeight:1000});
   r.win[Symbol.for('code-codex:language-service:v1')]={getLocale:()=> 'en',subscribeLanguage:()=>()=>{},t:k=>k};
   r.win[Symbol.for('code-codex:multi-account-runtime:v1')]=initial;
   const notices=[],plugin=new r.api.MultiAccountPlugin(shadow,m=>notices.push(m));
-  return {...r,plugin,notices,elements,shadow,poll:()=>interval(),state:initial};
+  return {...r,plugin,notices,elements,shadow,hasPoll:()=>!!interval,state:initial};
  }
  const transport=(r,fn)=>r.win[Symbol.for('code-codex:accounts-capability:v1')]={request:fn};
  await record('Saved preference never claims ready after failed initialization',async()=>{
   const r=lifecycle({enabled:true});transport(r,async()=>{throw Error('ACCOUNT_HOST: Signed out fixture');});r.plugin.start();await tick();assert.equal(r.state.enabled,true);assert.equal(r.state.adapter,undefined);const label=r.elements.get('.accounts-status').textContent;assert.notEqual(label,'accounts.enabled');r.plugin.stop();return {enabled:true,adapterPresent:false,statusLabel:label,notice:r.notices[0]};
  });
  await record('Disabled plugin does not poll account info or update its adapter',async()=>{
-  const r=lifecycle({enabled:false,adapter:{info,usage:{refresh(){}},autoStatus(){},status(){return {active:true,supported:true};},updateInfo(){r.win.updates=(r.win.updates??0)+1;}},viewRevision:'account-stream-recovery-v11'});let calls=0;transport(r,async()=>{calls++;return structuredClone(info);});r.plugin.start();await tick();const before=calls;r.poll();await tick();assert.equal(calls,before);assert.equal(r.win.updates??0,0);r.plugin.stop();return {callsFromOneDisabledPoll:calls-before,adapterUpdates:r.win.updates??0};
+  const r=lifecycle({enabled:false,adapter:{info,usage:{refresh(){}},autoStatus(){},status(){return {active:true,supported:true};},updateInfo(){r.win.updates=(r.win.updates??0)+1;}},viewRevision:'account-stream-recovery-v11'});let calls=0;transport(r,async()=>{calls++;return structuredClone(info);});r.plugin.start();await tick();const before=calls;assert.equal(r.hasPoll(),false);r.win.dispatchEvent(new Event('online'));await tick();assert.equal(calls,before);assert.equal(r.win.updates??0,0);r.plugin.stop();return {disabledReads:calls-before,adapterUpdates:r.win.updates??0};
  });
  await record('Enable retires the unsupported old owner and binds the freshly observed owner',async()=>{
   let rebinds=0;const old={info,usage:{refresh(){}},autoStatus(){},updateInfo(){},status:()=>({active:true,supported:false}),endSession(){rebinds++;},dispose:async()=>{rebinds++;}};
@@ -65,7 +65,7 @@ async function record(name,fn){const evidence=await fn();checks.push({name,confi
  });
  await record('A stopped controller cannot commit a delayed refresh',async()=>{
   let release,calls=0,updates=0;const gate=new Promise(r=>release=r),adapter={info,usage:{refresh(){}},autoStatus(){},updateInfo(){updates++;}};
-  adapter.status=()=>({active:true,supported:true});const r=lifecycle({enabled:false,adapter,viewRevision:'account-native-routing-v19'});transport(r,async()=>{calls++;return gate;});r.plugin.start();await tick();r.state.enabled=true;r.poll();r.plugin.stop();release(structuredClone(info));await tick();assert.equal(updates,0);return {adapterUpdatesAfterStop:updates};
+  adapter.status=()=>({active:true,supported:true});const r=lifecycle({enabled:false,adapter,viewRevision:'account-native-routing-v19'});transport(r,async()=>{calls++;return gate;});r.plugin.start();await tick();r.state.enabled=true;r.win.dispatchEvent(new Event('code-codex:account-identity-changed'));await tick();assert.equal(calls,1);r.plugin.stop();release(structuredClone(info));await tick();assert.equal(updates,0);return {adapterUpdatesAfterStop:updates};
  });
  await record('Published native account endpoint rebinds an existing background panel without any interval tick',async()=>{
   const r=lifecycle({enabled:true});transport(r,async()=>structuredClone(info));r.plugin.start();await tick();assert(r.state.adapter);const starts=r.win.starts;
@@ -82,7 +82,7 @@ async function record(name,fn){const evidence=await fn();checks.push({name,confi
  });
  await record('Panel metadata refreshes coalesce while an action waits for a newer committed snapshot',async()=>{
   const r=lifecycle({enabled:false});let reads=0,release;
-  transport(r,async()=>{reads++;if(reads===1)return new Promise(resolve=>release=resolve);return {...structuredClone(info),followLogout:false};});r.plugin.start();r.state.enabled=true;r.poll();await tick();r.poll();assert.equal(reads,1);
+  transport(r,async()=>{reads++;if(reads===1)return new Promise(resolve=>release=resolve);return {...structuredClone(info),followLogout:false};});r.plugin.start();r.state.enabled=true;r.plugin.open();await tick();r.plugin.close();r.plugin.open();assert.equal(reads,1);
   r.plugin.stop();release(structuredClone(info));await tick();assert.equal(r.state.adapter,undefined);return {sameFlightReads:reads,lateStoppedReadCommitted:false};
  });
  const result={at:new Date().toISOString(),sourceVersion:JSON.parse(fs.readFileSync('packages/explorer-ui/package.json','utf8')).version,scope:'Repaired production wrapper, quota cache and lifecycle methods; controlled ports and clock. No official logout, inference, Stop, account selection or history writes.',checks};

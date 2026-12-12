@@ -1550,6 +1550,89 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn managed_second_window_cannot_replace_or_terminate_the_owner() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let phase = Arc::new(AtomicUsize::new(0));
+        let server_phase = phase.clone();
+        let (events, mut received) = mpsc::unbounded_channel();
+        let server = tokio::spawn(async move {
+            let mut connections = JoinSet::new();
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let events = events.clone();
+                let phase = server_phase.clone();
+                connections.spawn(async move {
+                    let mut prefix = [0u8; 2048];
+                    let count = stream.peek(&mut prefix).await.unwrap();
+                    let request = String::from_utf8_lossy(&prefix[..count]);
+                    if request.starts_with("GET /json/list") {
+                        let targets = match phase.load(AtomicOrdering::Acquire) {
+                            1 => vec!["original"],
+                            3 => vec!["other"],
+                            _ => vec!["other", "original"],
+                        };
+                        let body = Value::Array(targets.into_iter().map(|id| json!({
+                            "id":id,"type":"page","title":"Codex","url":"app://-/index.html",
+                            "webSocketDebuggerUrl":format!("ws://127.0.0.1:{port}/devtools/page/{id}")
+                        })).collect()).to_string();
+                        let _ = stream.read(&mut prefix).await;
+                        let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await;
+                        return;
+                    }
+                    let other = request.starts_with("GET /devtools/page/other ");
+                    let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+                    while let Some(Ok(Message::Text(text))) = socket.next().await {
+                        let command: Value = serde_json::from_str(text.as_ref()).unwrap();
+                        let result = if command["params"]["expression"] == RENDERER_LAYOUT_PROBE {
+                            json!({"result":{"type":"boolean","value":true}})
+                        } else if command["method"] == "Page.addScriptToEvaluateOnNewDocument" {
+                            let _ = events.send(other);
+                            json!({"identifier":"window-test"})
+                        } else { json!({}) };
+                        if socket.send(Message::Text(json!({"id":command["id"],"result":result}).to_string().into())).await.is_err() { break; }
+                    }
+                });
+            }
+        });
+        let mut options = SupervisorOptions::for_endpoint(CdpEndpoint::loopback(port));
+        options.poll_interval = Duration::from_millis(15);
+        options.idle_policy = IdlePolicy::RecoverUntilCancelled;
+        let progress = Arc::new(SupervisorProgress::default());
+        options.progress = Some(progress.clone());
+        let supervisor = CdpSupervisor::new(
+            options,
+            InjectionConfig::new("0;", CapabilityToken::generate()),
+            Arc::new(EchoHandler),
+            Arc::new(AllowEndpointVerifier),
+        )
+        .unwrap();
+        let cancel = CancellationToken::new();
+        let running = tokio::spawn(supervisor.run(cancel.clone()));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            for step in [0, 2] {
+                phase.store(step, AtomicOrdering::Release);
+                let start = progress.snapshot().list_successes;
+                while progress.snapshot().list_successes < start + 6 {
+                    assert!(!running.is_finished());
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                assert!(
+                    received.try_recv().is_err(),
+                    "no new lease while both windows exist"
+                );
+                phase.store(step + 1, AtomicOrdering::Release);
+                assert_eq!(received.recv().await, Some(step == 2));
+            }
+        })
+        .await
+        .unwrap();
+        cancel.cancel();
+        running.await.unwrap().unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn retained_activation_recovers_rpc_after_login_gap_longer_than_five_seconds() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();

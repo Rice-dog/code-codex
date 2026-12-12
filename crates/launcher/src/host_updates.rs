@@ -15,6 +15,8 @@ mod background_acceptance;
 mod browser_observation;
 #[path = "host_updates/runtime.rs"]
 mod runtime;
+#[path = "host_updates/retention.rs"]
+mod retention;
 #[path = "host_updates/scan.rs"]
 mod scan;
 #[path = "host_updates/scheduler.rs"]
@@ -316,7 +318,7 @@ fn markdown(v: &Value) -> String {
             );
         }
     }
-    s += "\nFull hashes, sizes and before/after metadata are in report.json beside this file. All reports are retained; no automatic code repair is performed.\n";
+    s += "\nFull hashes, sizes and before/after metadata are in report.json beside this file. The latest five complete validations and their supporting inventories are retained. No automatic code repair is performed.\n";
     s
 }
 fn commit(dir: &Path, current: &Snapshot, previous: Option<&Snapshot>) -> io::Result<Value> {
@@ -395,7 +397,7 @@ fn commit_report(
         atomic(&dir.join("baseline.json"), current)?;
     }
     Ok(
-        json!({"changed":changed,"version":current.version,"complete":current.complete,"counts":r["counts"],"reportDirectory":dir}),
+        json!({"changed":changed,"type":r["type"],"version":current.version,"complete":current.complete,"counts":r["counts"],"reportDirectory":dir}),
     )
 }
 static RUN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -456,15 +458,23 @@ async fn run_check(force: bool, cancel: CancellationToken) -> io::Result<Value> 
     let owner = cancel.clone();
     let inventory = tokio::task::spawn_blocking(move || observed_run(force, Some(owner), false)).await??;
     if cancel.is_cancelled() { return Ok(json!({"scheduled":true,"status":"cancelled"})); }
-    if !inventory_ready(&inventory) {
+    if !inventory_ready(&inventory, force) {
         return Ok(json!({"scheduled":true,"status":inventory["status"],"latest":status()?}));
     }
     let validation=validation::run_enabled(validation::endpoint(), force, cancel).await?;
     Ok(json!({"scheduled":true,"status":validation["status"],"latest":status()?}))
 }
-fn inventory_ready(result: &Value) -> bool {
-    matches!(result["status"].as_str(),Some("complete"|"already_checked"|"version_unchanged"))
+fn inventory_ready(result: &Value, manual: bool) -> bool {
+    match result["status"].as_str() {
+        Some("complete" | "already_checked") => manual || result["type"] == "update",
+        Some("version_unchanged") => manual,
+        _ => false,
+    }
 }
+pub(crate) fn prune_reports() -> io::Result<Value> {
+    retention::prune_now(&directory()?)
+}
+
 pub(crate) fn run(force: bool) -> io::Result<Value> {
     observed_run(force, None, force)
 }
@@ -533,6 +543,9 @@ fn run_owned(
     let runtimes = match runtime::registered() {
         Ok(packages) => packages,
         Err(error) => {
+            if !force && previous.as_ref().is_some_and(|p|p.version==install.version && Some(p.package.as_str())==install.package_full_name.as_deref()) {
+                return Ok(json!({"status":"unavailable","scanned":false,"code":"HOST_UPDATE_RUNTIME_DISCOVERY","reason":error.to_string()}));
+            }
             let old_runtimes=previous.as_ref().map(|p|p.runtimes.as_slice()).unwrap_or_default();
             let mut current=scan::inventory_components(&install,&[],previous.as_ref(),force_bytes,cancel)?;
             current.runtimes=old_runtimes.to_vec();

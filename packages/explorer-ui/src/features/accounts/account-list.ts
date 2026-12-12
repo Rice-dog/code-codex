@@ -5,6 +5,7 @@ import {t,getLocale} from '../../i18n';
 import type {AccountUsageStore} from './quota';
 import {quotaElement,updateQuota,accountQuotaCss} from './quota-view';
 import type {AccountsInfo} from './contracts';
+import { accountAvatarDefaultFill, accountAvatarDefaultRim, accountAvatarKey, paintAccountAvatar, readAccountAvatars } from './appearance';
 
 const node=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 const plus='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>';
@@ -44,7 +45,8 @@ export class AccountList {
  }
  render(info:AccountsInfo|undefined,busy:boolean,usage?:AccountUsageStore):void{
   this.#info=info;this.#busy=busy;
-  const signature=JSON.stringify([info?.owner,info?.connections.slice().sort((a,b)=>a.id.localeCompare(b.id)),info?.primarySwitch,getLocale()]);
+  const avatars=readAccountAvatars();
+  const signature=JSON.stringify([info?.owner,info?.connections.slice().sort((a,b)=>a.id.localeCompare(b.id)),info?.primarySwitch,getLocale(),avatars]);
   if(signature===this.#signature){this.#sort.sync(info?.connections.map(c=>c.id)??[]);for(const e of this.list.querySelectorAll<HTMLElement>('.account-quota'))updateQuota(e,usage);for(const b of this.list.querySelectorAll<HTMLButtonElement>('button[data-account-action="menu"],button[data-account-action="add"]')){const disabled=busy||b.dataset.accountAction==='add'&&(info?.connections.length??0)>=16;if(b.disabled!==disabled)b.disabled=disabled;}this.#feedback();return;}this.#signature=signature;
   const reopen=this.#menu.matches(':popover-open')?this.#anchor?.dataset.connection:undefined,menuFocus=(this.root.activeElement as HTMLElement|null)?.dataset.accountAction;
   if(this.#menu.matches(':popover-open'))this.#menu.hidePopover();this.#anchor=undefined;this.#menu.replaceChildren();
@@ -52,7 +54,7 @@ export class AccountList {
   this.#sort.cancel();this.list.replaceChildren();
   if(info)for(const connection of [{id:'host',email:info.owner.label,label:info.owner.label,plan:info.owner.plan??null},...info.connections]){
    const api='api' in connection?connection.api:undefined,host=connection.id==='host',pending=!host&&!api&&!connection.email?.trim(),required=!pending&&!host&&!api&&'reauthorizationRequired' in connection&&!!connection.reauthorizationRequired,signed=(!!connection.email||!!api)&&!required,row=node('article');row.className='accounts-connection';row.dataset.connection=connection.id;row.dataset.host=String(host);row.dataset.authRequired=String(required);row.dataset.loginPending=String(pending);row.setAttribute('role','listitem');if(!host){row.tabIndex=0;row.title=t('accounts.reorderHint');row.setAttribute('aria-label',(connection.email??connection.label)+' · '+t('accounts.reorderHint'));}row.dataset.signed=String(signed);row.dataset.primaryTarget=String(info.primarySwitch?.state==='pending'&&info.primarySwitch.targetEmail===connection.email);
-   const avatar=node('span',[...(connection.email??connection.label)][0]?.toUpperCase()??'•');avatar.className='accounts-avatar';avatar.setAttribute('aria-hidden','true');
+   const avatar=node('button');avatar.type='button';avatar.className='accounts-avatar';avatar.dataset.accountAction='avatar';avatar.dataset.connection=connection.id;avatar.setAttribute('aria-label',t('accounts.avatarEdit'));avatar.setAttribute('aria-haspopup','dialog');avatar.setAttribute('aria-controls','cle-account-avatar-editor');avatar.setAttribute('aria-expanded','false');paintAccountAvatar(avatar,connection.email??connection.label,host,avatars[accountAvatarKey(connection.id,connection.email)]);
    const identity=node('strong',api?connection.label:connection.email??t('accounts.unsigned'));identity.className='accounts-identity';
    const dot=node('span');dot.className='accounts-login-dot';dot.setAttribute('role','img');dot.setAttribute('aria-label',t(pending?'accounts.pendingSignIn':required?'accounts.signInRequired':signed?'accounts.signed':'accounts.unsigned'));
    const quota=quotaElement(connection.id,true);updateQuota(quota,usage);if(api){const models=api.models?.length?api.models:[api.model];const summary=models.join(' · ');quota.textContent=summary;quota.title=summary;quota.setAttribute('aria-label',summary);quota.className='account-api-model';}const details=node('span');details.className='accounts-details';const identityLine=node('span');identityLine.className='account-identity-line';identityLine.append(identity,planBadge(api?'API':connection.plan));details.append(identityLine,quota);if(required||pending){const warning=node('span',t(pending?'accounts.pendingSignIn':'accounts.signInRequired'));warning.className='accounts-auth-label';details.append(warning);}row.append(avatar,details,dot);
@@ -146,10 +148,31 @@ ${accountQuotaCss}${planBadgeCss}
 .account-api-model{font-size:11px;line-height:16px;color:var(--cle-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.accounts-details{display:grid;gap:3px;min-width:0;padding-inline-end:8px}
 .accounts-identity{display:block;min-width:0;font-size:13px;line-height:20px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .accounts-connection[data-primary-target=true]{background:color-mix(in srgb,var(--cle-signal) 8%,var(--cle-paper))}.accounts-connection[data-primary-target=true] .accounts-login-dot{animation:account-check-spin 900ms linear infinite;border:1px solid transparent;border-top-color:currentColor;background:transparent}
-.accounts-avatar{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--cle-subtle);color:var(--cle-muted);font-size:12px;line-height:1;font-weight:500}
+.accounts-avatar{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:50%;background:var(--account-avatar-fill,${accountAvatarDefaultFill});color:var(--account-avatar-ink,var(--cle-muted));box-shadow:0 0 0 1px var(--account-avatar-rim,var(--account-avatar-default-rim,transparent));font-size:12px;line-height:1;font-weight:500}
+button.accounts-avatar{cursor:pointer}
+button.accounts-avatar:focus-visible{outline:2px solid var(--cle-focus);outline-offset:3px}
+.accounts-avatar[data-primary-avatar]{--cle-muted:var(--cle-icon-blue);--account-avatar-default-rim:${accountAvatarDefaultRim}}
+.accounts-avatar-editor{position:fixed;inset:auto;margin:0;box-sizing:border-box;width:min(280px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:16px;border:1px solid var(--cle-rule);border-radius:12px;background:var(--cle-paper);color:var(--cle-ink);box-shadow:0 6px 20px #0002;font:inherit;font-size:12px}
+.accounts-avatar-editor:popover-open{display:grid;grid-template-columns:minmax(0,max-content) 32px minmax(10px,1fr) minmax(0,max-content) 32px;column-gap:8px}
+.accounts-avatar-editor>div{grid-column:1/-1}
+.accounts-avatar-grid,.accounts-avatar-effects{display:grid;grid-template-columns:subgrid;row-gap:10px}
+.accounts-avatar-field,.accounts-avatar-effects .accounts-auto-row{display:grid;grid-template-columns:subgrid;grid-column:1/3;align-items:center}
+.accounts-avatar-field:nth-child(even),.accounts-avatar-effects .accounts-auto-row:nth-child(even){grid-column:4/6}
+.accounts-avatar-field :is(button,input){box-sizing:border-box;inline-size:100%;block-size:23px;padding:0;border:1px solid var(--cle-rule);border-radius:5px;color:inherit;font:inherit;text-align:center}
+.accounts-avatar-field button{background:var(--field-color);cursor:pointer}
+.accounts-avatar-field input{background:var(--cle-paper)}
+.accounts-avatar-field button[aria-pressed=true]{outline:1px solid var(--cle-focus);outline-offset:2px}
+.accounts-avatar-palette{margin-block:16px;padding:12px 10px;border-radius:9px;background:var(--cle-subtle)}
+.accounts-avatar-picker{display:flex;align-items:stretch;justify-content:center;gap:16px}
+.accounts-avatar-wheel{position:relative;box-sizing:border-box;inline-size:min(138px,calc(100% - 32px));aspect-ratio:1;padding:0;border:0;border-radius:50%;background:transparent;touch-action:none;cursor:crosshair}
+.accounts-avatar-wheel::before{content:"";position:absolute;inset:0;border-radius:inherit;background:radial-gradient(circle closest-side,#fff,transparent),conic-gradient(#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}
+.accounts-avatar-wheel span{position:absolute;left:var(--wheel-x);top:var(--wheel-y);box-sizing:border-box;width:7px;height:7px;transform:translate(-50%,-50%);border:1px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #0009;pointer-events:none}
+.accounts-avatar-picker input[type=range]{appearance:none;writing-mode:vertical-lr;direction:rtl;width:18px;min-height:0;margin:0;align-self:stretch;background:linear-gradient(var(--cle-rule-strong),var(--cle-rule-strong)) center/3px 100% no-repeat;cursor:pointer}
+.accounts-avatar-picker input[type=range]::-webkit-slider-thumb{appearance:none;box-sizing:border-box;width:11px;height:11px;border:1px solid #0005;border-radius:50%;background:#fff}
+.accounts-avatar-effects .accounts-auto-row{margin:0;min-height:22px;column-gap:normal;justify-content:normal}
+.accounts-avatar-editor :is(button,input):focus-visible{outline:2px solid var(--cle-focus);outline-offset:2px}
 .accounts-login-dot{width:6px;height:6px;border-radius:50%;background:var(--cle-muted)}
 .accounts-connection[data-signed=true] .accounts-login-dot{background:var(--cle-icon-blue)}
-.accounts-connection[data-host=true] .accounts-avatar{color:var(--cle-icon-blue);box-shadow:0 0 0 1px color-mix(in srgb,var(--cle-icon-blue) 40%,transparent)}
 .accounts-icon-action,.accounts-host-mark{display:grid;place-items:center;box-sizing:border-box;width:28px;height:28px;padding:6px;border:0;border-radius:6px;background:transparent;color:var(--cle-muted)}
 .accounts-host-mark{color:var(--cle-icon-blue)}
 .accounts-icon-action{cursor:pointer}

@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 static QUOTA_REVISION: AtomicUsize = AtomicUsize::new(1);
 static ROUTE_SEQUENCE: AtomicUsize = AtomicUsize::new(1);
 const MAX_BODY: usize = 32 * 1024 * 1024;
-const MAX_OFFICIAL_REQUEST_BODY: usize = 64 * 1024 * 1024;
+const MAX_OFFICIAL_REQUEST_BODY: usize = 128 * 1024 * 1024;
 const UPSTREAM: &str = "https://chatgpt.com/backend-api/codex";
 pub(super) const RESPONSES_LITE_HEADER: &str = "x-openai-internal-codex-responses-lite";
 const TURN_STATE_HEADER: &str = "x-codex-turn-state";
@@ -532,7 +532,9 @@ impl Route {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         let limit = request_body_limit(matches!(&selection.source, Source::Api(_)));
-        let request = match parse_relay_header(&header, &self.authority, &self.key, limit) {
+        let rewrite = self.has_handoff();
+        let admission = if limit == MAX_BODY || rewrite { limit } else { usize::MAX };
+        let request = match parse_relay_header(&header, &self.authority, &self.key, admission) {
             Ok(request) => request,
             Err(error) => {
                 reject(
@@ -588,6 +590,10 @@ impl Route {
             operation.finish("blocked",json!({"stage":"api-transport-mismatch","errorCode":"ACCOUNT_API_HTTP_REQUIRED","upstreamAttempted":false,"taskSent":false}));
             return reject(&mut io,426,"ACCOUNT_API_HTTP_REQUIRED: This Responses connection uses HTTP streaming. Re-select it before sending.").await;
         }
+        let _http_active = (!request.websocket).then(|| {
+            self.active.fetch_add(1, Ordering::Relaxed);
+            Active(&self.active)
+        });
         let headers = if api.is_some(){api_headers(&request.headers,&auth)?}else{upstream_headers(&request.headers, &auth)?};
         let routing = super::relay_diagnostics::routing_metadata(&request.headers, &headers);
         let mut builder = self
@@ -598,12 +604,14 @@ impl Route {
             )
             .headers(headers);
         let mut bootstrap_ticket=None;let mut context_input=None;
-        if request.length > 0 {
+        let mut forwarded_bytes = request.length;
+        let stream_request = api.is_none() && !rewrite && request.length > MAX_BODY;
+        if request.length > 0 && !stream_request {
             operation.event("account.relay.phase","observed",json!({"stage":"request-body","expectedBytes":request.length}));
-            let mut body = vec![0; request.length];
-            let stage=match tokio::time::timeout(Duration::from_secs(30), io.read_exact(&mut body)).await {Ok(Ok(_))=>None,Ok(Err(_))=>Some("request-body-incomplete"),Err(_)=>Some("request-body-timeout")};
+            let mut body = Vec::with_capacity(request.length.min(MAX_BODY));
+            let stage=match tokio::time::timeout(Duration::from_secs(30), (&mut io).take(request.length as u64).read_to_end(&mut body)).await {Ok(Ok(n)) if n == request.length=>None,Ok(_)=>Some("request-body-incomplete"),Err(_)=>Some("request-body-timeout")};
             if let Some(stage)=stage {
-                self.failed(&mut operation,stage,json!({"upstreamAttempted":false,"expectedBytes":request.length,"receivedBytes":"unknown"}));
+                self.failed(&mut operation,stage,json!({"upstreamAttempted":false,"expectedBytes":request.length,"receivedBytes":body.len()}));
                 reject(&mut io,408,&format!("ACCOUNT_RELAY_REQUEST_BODY: stage={stage}; operationId={}; no upstream request was sent.",operation.id())).await?;
                 return Err(fault(stage));
             }
@@ -611,10 +619,11 @@ impl Route {
                 if request.headers.contains_key("content-encoding"){return reject(&mut io,400,"ACCOUNT_API_BODY_ENCODING: Compressed requests are not supported by this route. Re-select the API connection; no upstream request was sent.").await;}
                 body=api_body(&body,&settings)?;
             }
-            if self.has_handoff() {
+            if rewrite {
                 if request.headers.contains_key("content-encoding") {return reject(&mut io,400,"ACCOUNT_CONTEXT_ENCODING: Re-select this idle route to disable request compression; original history is unchanged; no upstream request was sent.").await;}
                 let projected: Result<Vec<u8>> = (|| {
                     let mut value: Value = serde_json::from_slice(&body).map_err(|_|fault("context-request-json"))?;
+                    drop(std::mem::take(&mut body));
                     self.context_diagnostic(&operation,&selection,&identity,&value,"http-input-before-projection",0);
                     bootstrap_ticket = self.project_handoff_trace(&mut value,&mut context_input)?;
                     self.context_diagnostic(&operation,&selection,&identity,&value,"http-input-after-projection",0);
@@ -630,14 +639,20 @@ impl Route {
                     self.context_diagnostic(&operation,&selection,&identity,&value,"http-native-input",0);
                 }
             }
+            forwarded_bytes = body.len();
             builder = builder.body(body);
         }
         // Request bodies, routing capabilities and upstream errors never enter logs.
         if selection.cancel.is_cancelled() {
             return Err(fault("credential-selection-superseded"));
         }
-        operation.event("account.relay.phase","observed",json!({"stage":"upstream-send","requestAcceptance":"unknown","routing":routing}));
-        let mut response = match builder.send().await {
+        operation.event("account.relay.phase","observed",json!({"stage":"upstream-send","inputBytes":request.length,"forwardedBytes":if stream_request {None} else {Some(forwarded_bytes)},"bodyMode":if stream_request {"stream"} else if rewrite {"projection"} else {"buffered"},"requestAcceptance":"unknown","routing":routing}));
+        let response = if stream_request {
+            let (response, uploaded) = stream_native_request(&mut io, builder, request.length, &selection.cancel).await;
+            operation.event("account.relay.phase", "observed", json!({"stage":"request-upload","inputBytes":request.length,"queuedBytes":uploaded,"complete":uploaded==request.length}));
+            response?
+        } else { builder.send().await };
+        let mut response = match response {
             Ok(response) => response,
             Err(error) => {
                 let category = if error.is_timeout() {"timeout"} else if error.is_connect() {"connect"} else if error.is_body() {"body"} else if error.is_decode() {"decode"} else {"transport"};
@@ -697,7 +712,7 @@ impl Route {
                          Some(Ok(message)) => message,
                          Some(Err(Error::Capacity(CapacityError::MessageTooLong { size, max_size }))) => {
                              operation.event("account.relay.request-bound", "blocked", json!({
-                                 "stage":"websocket-request-bound","requestBytes":size,"limitBytes":max_size,"taskSent":false
+                                 "stage":"websocket-request-bound","requestBytes":size,"limitBytes":max_size,"taskSent":false,"nativeHttpFallback":!rewrite
                              }));
                              break "client-message-too-large";
                          }
@@ -757,8 +772,6 @@ impl Route {
             if sampling.is_some()&&!selection.cancel.is_cancelled(){self.failed(&mut operation,"websocket-disconnected",details);}else{operation.finish("closed",details);}
             return Ok(());
         }
-        self.active.fetch_add(1, Ordering::Relaxed);
-        let _active = Active(&self.active);
         if api.is_none(){self.observe_headers(response.headers());}
         let status = response.status().as_u16();
         // Do not publish child quota headers to the official host-account cache.
@@ -875,6 +888,92 @@ impl ResponseObservation {
         }
     }
     fn finish(&self,mut observe:impl FnMut(&Value)){if !self.dropping{if let Ok(v)=serde_json::from_slice::<Value>(&self.bytes){observe(&v);}}}
+}
+/// Drive upload together with the upstream request. The one-slot channel applies
+/// backpressure and lets an early upstream response stop reading the local body.
+async fn stream_native_request(
+    io: &mut (impl tokio::io::AsyncRead + Unpin),
+    request: reqwest::RequestBuilder,
+    length: usize,
+    cancelled: &CancellationToken,
+) -> (Result<std::result::Result<reqwest::Response, reqwest::Error>>, usize) {
+    use bytes::Bytes;
+    use http_body::Frame;
+    use std::io::{Error, ErrorKind};
+    let (tx, rx) = tokio::sync::mpsc::channel::<std::io::Result<Frame<Bytes>>>(1);
+    let frames = futures_util::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|frame| (frame, rx))
+    });
+    let body = reqwest::Body::wrap(http_body_util::StreamBody::new(frames));
+    let request = request.header(reqwest::header::CONTENT_LENGTH, length).body(body).send();
+    tokio::pin!(request);
+    let mut uploaded = 0;
+    let upload = async {
+        let tx = tx;
+        let mut input = io.take(length as u64);
+        while uploaded < length {
+            let mut bytes = vec![0; (length - uploaded).min(64 * 1024)];
+            let result = match tokio::time::timeout(Duration::from_secs(30), input.read(&mut bytes)).await {
+                Ok(Ok(0)) => Err(Error::from(ErrorKind::UnexpectedEof)),
+                Ok(Ok(n)) => { bytes.truncate(n); Ok(Frame::data(Bytes::from(bytes))) }
+                Ok(Err(error)) => Err(error),
+                Err(_) => Err(Error::from(ErrorKind::TimedOut)),
+            };
+            let size = result.as_ref().ok().and_then(Frame::data_ref).map_or(0, Bytes::len);
+            if tx.send(result).await.is_err() || size == 0 { break; }
+            uploaded += size;
+        }
+    };
+    let response = tokio::select! {
+        biased;
+        _ = cancelled.cancelled() => Err(fault("credential-selection-superseded")),
+        response = &mut request => Ok(response),
+        () = upload => tokio::select! {
+            biased;
+            _ = cancelled.cancelled() => Err(fault("credential-selection-superseded")),
+            response = &mut request => Ok(response),
+        },
+    };
+    (response, uploaded)
+}
+// The production uploader reads generated bytes only. No real route, profile or credentials.
+pub(super) async fn check_stream_contract() -> bool {
+    async fn sample() -> Option<()> {
+        let server = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.ok()?;
+        let base = format!("http://{}", server.local_addr().ok()?);
+        let client = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().ok()?;
+        let cancel = CancellationToken::new();
+        for (path, len, status) in [("responses", 67_400_108, 200), ("responses/compact", MAX_OFFICIAL_REQUEST_BODY + 1, 413), ("responses", 17, 200)] {
+            let receive = async {
+                let mut io = BufReader::new(server.accept().await.ok()?.0);
+                let header = read_header(&mut io).await.ok()?.to_ascii_lowercase();
+                if !header.starts_with(&format!("post /{path} http/1.1")) || !header.contains(&format!("content-length: {len}\r\n")) {return None;}
+                let mut buf = vec![0; 65536];
+                let mut left = len;
+                while left>0 {
+                    let size = left.min(buf.len());
+                    io.read_exact(&mut buf[..size]).await.ok()?;
+                    if buf[..size].iter().any(|&b| b!=b'X') {return None;}
+                    left -= size;
+                }
+                io.write_all(format!("HTTP/1.1 {status} Test\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").as_bytes()).await.ok()
+            };
+            let mut body=tokio::io::repeat(b'X');
+            let request=client.post(format!("{base}/{path}"));
+            let (accepted,(response,sent))=tokio::join!(receive,stream_native_request(&mut body,request,len,&cancel));
+            accepted?;
+            let response=response.ok()?.ok()?;
+            if response.status().as_u16()!=status || sent!=len || response.text().await.ok()? != "{}" {return None;}
+        }
+        let (left,right)=tokio::io::duplex(4096);
+        let config=Some(websocket_config(request_body_limit(false)));
+        let mut sender=WebSocketStream::from_raw_socket(left,Role::Client,config).await;
+        let mut receiver=WebSocketStream::from_raw_socket(right,Role::Server,config).await;
+        let message=Message::Text(r#"{"type":"response.create","input":[{"type":"function_call","call_id":"x"},{"type":"function_call_output","call_id":"x","output":"ok"}]}"#.into());
+        sender.send(message.clone()).await.ok()?;
+        (receiver.next().await?.ok()?==message).then_some(())
+    }
+    matches!(tokio::time::timeout(Duration::from_secs(15),sample()).await,Ok(Some(())))
 }
 struct Active<'a>(&'a AtomicUsize);
 impl Drop for Active<'_> {
@@ -1016,8 +1115,10 @@ pub(super) fn check_relay_payload_contract() -> bool {
         "localhost:1", "fixture", limit,
     );
     let config = websocket_config(official);
-    official == 64 * 1024 * 1024 && api == 32 * 1024 * 1024
-        && parse(48 * 1024 * 1024, official).is_ok()
+    official == 128 * 1024 * 1024 && api == 32 * 1024 * 1024
+        && parse(official + 1, usize::MAX).is_ok()
+        && parse(67_400_108, official).is_ok()
+        && parse_relay_header("POST /fixture/responses/compact HTTP/1.1\r\nHost: localhost:1\r\nContent-Length: 67400003\r\n\r\n", "localhost:1", "fixture", official).is_ok()
         && parse(official, official).is_ok()
         && parse(official + 1, official).is_err_and(|e| e.code == "ACCOUNT_RELAY_REQUEST_TOO_LARGE")
         && parse(api + 1, api).is_err_and(|e| e.code == "ACCOUNT_RELAY_REQUEST_TOO_LARGE")
@@ -1629,7 +1730,7 @@ mod tests {
         use sha2::{Digest, Sha256};
         assert!(check_relay_payload_contract());
         let mut wire = String::from(r#"{"input":[{"content":[{"image_url":"data:image/png;base64,"#);
-        wire.extend(std::iter::repeat_n('A', 48 * 1024 * 1024));
+        wire.extend(std::iter::repeat_n('A', 67_400_108));
         wire.push_str(r#""}]}],"type":"response.create"}"#);
         let length = wire.len();
         let digest = Sha256::digest(wire.as_bytes());
@@ -1664,10 +1765,6 @@ mod tests {
         let route = Route::listen("owner".into(), "original-thread".into(), credential("B"),
             format!("http://{address}"), client.clone()).await.unwrap();
         route.ready.store(true, Ordering::Release);
-        let mut incoming = BufReader::new(TcpStream::connect(&route.authority).await.unwrap());
-        incoming.write_all(format!("POST /{}/responses HTTP/1.1\r\nHost: {}\r\nContent-Length: {}\r\n\r\n",
-            route.key, route.authority, MAX_OFFICIAL_REQUEST_BODY + 1).as_bytes()).await.unwrap();
-        assert!(read_header(&mut incoming).await.unwrap().starts_with("HTTP/1.1 413 "));
         let response = client.post(format!("{}/responses", route.base_url)).body(wire.clone()).send().await.unwrap();
         assert_eq!(response.status(), 200);
         assert_eq!(response.text().await.unwrap(), "{}");
@@ -1677,6 +1774,58 @@ mod tests {
         assert_eq!(ws.next().await.unwrap().unwrap().to_text().unwrap(), r#"{"type":"response.completed"}"#);
         backend.await.unwrap();
         assert_eq!(route.thread(), "original-thread");
+        route.close();
+    }
+    #[tokio::test]
+    async fn native_http_streams_both_endpoints_above_the_projection_limit() {
+        use sha2::{Digest, Sha256};
+        let length = MAX_OFFICIAL_REQUEST_BODY + 1;
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let route = Route::listen("owner".into(), "original-thread".into(), credential("B"),
+            format!("http://{address}"), client).await.unwrap();
+        route.ready.store(true, Ordering::Release);
+        for (path, status) in [("/responses", 200), ("/responses/compact", 413)] {
+            let (first_received, first_observed) = tokio::sync::oneshot::channel();
+            let upstream = async {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut io = BufReader::new(socket);
+                let headers = read_header(&mut io).await.unwrap().to_ascii_lowercase();
+                assert!(headers.starts_with(&format!("post {path} http/1.1")));
+                assert!(headers.contains(&format!("content-length: {length}")));
+                assert!(headers.contains("authorization: bearer fixture-b"));
+                let mut chunk = [0; 65536];
+                io.read_exact(&mut chunk).await.unwrap();
+                assert!(chunk.iter().all(|b| *b == b'A'));
+                first_received.send(()).unwrap();
+                let mut actual = Sha256::new();
+                actual.update(chunk);
+                let mut remaining = length - chunk.len();
+                while remaining != 0 {
+                    let take = remaining.min(chunk.len());
+                    io.read_exact(&mut chunk[..take]).await.unwrap();
+                    actual.update(&chunk[..take]);
+                    remaining -= take;
+                }
+                let mut expected = Sha256::new();
+                for _ in 0..length/65536 { expected.update([b'A'; 65536]); }
+                expected.update([b'A']);
+                assert_eq!(actual.finalize(), expected.finalize());
+                io.write_all(format!("HTTP/1.1 {status} Test\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").as_bytes()).await.unwrap();
+            };
+            let downstream = async {
+                let mut io = BufReader::new(TcpStream::connect(&route.authority).await.unwrap());
+                io.write_all(format!("POST /{}{path} HTTP/1.1\r\nHost: {}\r\nContent-Length: {length}\r\n\r\n",route.key, route.authority).as_bytes()).await.unwrap();
+                let chunk = [b'A'; 65536];
+                io.write_all(&chunk).await.unwrap();
+                tokio::time::timeout(Duration::from_secs(10), first_observed).await.unwrap().unwrap();
+                for _ in 1..length/chunk.len() { io.write_all(&chunk).await.unwrap(); }
+                io.write_all(b"A").await.unwrap();
+                assert!(read_header(&mut io).await.unwrap().starts_with(&format!("HTTP/1.1 {status} Relayed")));
+            };
+            tokio::join!(upstream, downstream);
+        }
         route.close();
     }
     #[tokio::test]

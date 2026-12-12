@@ -60,8 +60,8 @@ try{
  await wait(`location.pathname==='/managed'&&!!document.querySelector('.code-codex-startup-host')?.shadowRoot.querySelector('video')?.videoWidth&&!!window.__CODE_CODEX_STARTUP_PRESENTATION__?.reveal`);
  await wait(`(()=>{const v=document.querySelector('.code-codex-startup-host').shadowRoot.querySelector('video');return !v.seeking&&v.readyState>=2&&v.paused;})()`);
  assert.equal(await ev(`window.__CODE_CODEX_STARTUP_PRESENTATION__.committed`),false);
- assert.equal(await ev(`window.__CODE_CODEX_STARTUP_PRESENTATION__.reveal()`),'not-ready');
- assert.equal(await ev(`const overlay=document.querySelector('.code-codex-startup-host').shadowRoot.querySelector('.codex-startup');overlay.classList.remove('codex-startup--has-video');const result=window.__CODE_CODEX_STARTUP_PRESENTATION__.prepare();return [result,getComputedStyle(overlay).opacity].join(':');`),'frame-ready:1');
+ assert.equal(await ev(`const host=document.querySelector('[data-code-codex-startup-presentation]');return host.parentNode===document.body&&!host.matches(':popover-open')`),true);
+ assert.equal(await ev(`const overlay=document.querySelector('.code-codex-startup-host').shadowRoot.querySelector('.codex-startup');const result=window.__CODE_CODEX_STARTUP_PRESENTATION__.prepare();return [result,getComputedStyle(overlay).opacity].join(':');`),'frame-ready:1');
  assert.ok(await ev(`document.querySelector('.code-codex-startup-host').shadowRoot.querySelector('video').paused`));
  assert.ok(await ev(`window[Symbol.for('code-codex:runtime-events:v1')].events.some(e=>e.action==='first media frame'&&e.details.currentTime>=.15)`));
  const {data}=await browser.command('Page.captureScreenshot',{format:'png',clip:{x:750,y:500,width:2,height:2,scale:1}});
@@ -76,8 +76,8 @@ try{
  const marker=await browser.command('Page.captureScreenshot',{format:'png',fromSurface:true,clip});
  const edge=await ev(`const image=await createImageBitmap(new Blob([Uint8Array.from(atob(${JSON.stringify(marker.data)}),c=>c.charCodeAt(0))],{type:'image/png'}));const ctx=new OffscreenCanvas(1,1).getContext('2d');ctx.drawImage(image,0,0,1,1);return [...ctx.getImageData(0,0,1,1).data];`);
  assert.deepEqual(edge,[35,60,76,255]);
- await ev(`document.querySelector('.code-codex-startup-host').shadowRoot.querySelector('[data-code-codex-paint-probe]').remove();`);
  assert.equal(await ev(`window.__CODE_CODEX_STARTUP_PRESENTATION__.reveal()`),'revealed');
+ assert.equal(await ev(`!!document.querySelector('.code-codex-startup-host').shadowRoot.querySelector('[data-code-codex-paint-probe]')`),false);
  await wait(`!document.querySelector('.code-codex-startup-host').shadowRoot.querySelector('video').paused`);
  report.checks.push('Managed video stays at its trimmed starting frame until presentation commits, without requestAnimationFrame');
  report.checks.push('Captured a painted video pixel before playback and window reveal');

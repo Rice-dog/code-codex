@@ -80,7 +80,7 @@
    if(proof!==route.proof)return error(res,409,'ACCOUNT_STARTUP_OWNER: Native identity changed; verify this conversation account before sending.');
   }
   const length=Number(req.headers['content-length']);
-  if(!Number.isSafeInteger(length)||length<0||length>32*1024*1024||req.headers['transfer-encoding'])return error(res,413,'ACCOUNT_STARTUP_BODY: A bounded native request body is required.');
+  if(!Number.isSafeInteger(length)||length<0||req.headers['transfer-encoding'])return error(res,413,'ACCOUNT_STARTUP_BODY: A bounded native request body is required.');
   // Official requests use Electron's system-proxy/TLS transport. Child/API
   // requests reuse the existing authenticated native per-thread relay.
   const target=route?.target?route.target+suffix:'https://chatgpt.com/backend-api/codex'+suffix;

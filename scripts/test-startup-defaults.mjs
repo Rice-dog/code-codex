@@ -16,14 +16,16 @@ try{
  for(let i=0;i<200&&!(await browser.evaluate('location.protocol==="http:"&&document.readyState==="complete"'));i++)await delay(40);
  await browser.evaluate(source);
  const nativeText=readFileSync(resolve(root,'crates/launcher/src/early_startup.rs'),'utf8');
- const queryLine=nativeText.split('\n').find(line=>line.includes('"expression"')&&line.includes('videoId:s?.selectedVideoId'));
+ const queryLine=nativeText.split('\n').find(line=>line.includes('"expression"')&&line.includes('code-codex:startup-transition:v1')&&line.includes('videoId:'));
+ assert.ok(queryLine,'Native startup selection expression is missing');
  const query=JSON.parse(queryLine.trim().slice('"expression":'.length).replace(/,$/,''));
  for(const [label,saved,expectedId] of [['selected overrides old cursor',{selectedVideoId:'second',nextVideoId:'first'},'second'],['legacy advanced ignored',{advancedOptions:true,project:{version:1,tracks:[[{videoId:'advanced-source'}],[]]},selectedVideoId:'selected',nextVideoId:'second'},'selected'],['old single video',{},'selected']]){
   await browser.evaluate(`localStorage.setItem('code-codex:startup-transition:v1',${JSON.stringify(JSON.stringify(saved))})`);
   check('native early selection '+label,(await browser.evaluate(query)).videoId,expectedId);
  }
- await browser.evaluate(`localStorage.removeItem('code-codex:startup-transition:v1')`);
-
+ await browser.evaluate(`localStorage.setItem('code-codex:startup-transition:v1',JSON.stringify({enabled:true,source:'background',backgroundId:'custom-background',selectedVideoId:'other'}));localStorage.setItem('code-codex:custom-background:v1',JSON.stringify({selected:'custom-video'}))`);
+ check('native custom background selects its own video',(await browser.evaluate(query)).videoId,'custom-video');
+ await browser.evaluate(`localStorage.removeItem('code-codex:startup-transition:v1');localStorage.removeItem('code-codex:custom-background:v1')`);
  check('fresh installation uses current parameter defaults with enable controlled by user',await browser.evaluate('defaultsFixture.read()'),expected);
  await browser.evaluate(`localStorage.setItem('code-codex:startup-transition:v1','{}')`);
  check('missing individual parameters use the same defaults',await browser.evaluate('defaultsFixture.read()'),expected);

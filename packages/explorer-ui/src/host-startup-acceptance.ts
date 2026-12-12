@@ -33,13 +33,15 @@ export async function runStartupAcceptance(version: string | null) {
     const signal = AbortSignal.timeout(12_000);
     const settings = { ...DEFAULT_STARTUP_TRANSITION_SETTINGS, enabled: true, selectedVideoId: 'compatibility-startup',
       clipStart: 0.15, clipEnd: 1.25, minimumVisiblePercent: 0, fadePercent: 35, videoBrightness: 1 };
-    const hostSelector = '.code-codex-startup-host[popover]';
+    const hostSelector = '[data-code-codex-startup-presentation]';
     const native = document.createElement('main');
     native.className = 'main-surface';
     native.style.cssText = 'position:fixed;inset:0;background:rgb(83,84,85)';
     const navigation = document.createElement('nav');
     navigation.setAttribute('data-app-navigation-rail', '');
     navigation.style.cssText = 'width:24px;height:24px';
+    const loader = document.createElement('div');
+    loader.append(Object.assign(document.createElement('div'), { className: 'startup-loader__logo' }));
     let controller: Awaited<ReturnType<typeof startManagedStartup>>;
     try {
       const missing = await startManagedStartup(player, settings, lease);
@@ -52,7 +54,7 @@ export async function runStartupAcceptance(version: string | null) {
       if (expired) expired.dispose();
       expect(!expired && !document.querySelector(hostSelector), 'An expired presentation covered the native page.');
 
-      document.body.append(native, navigation);
+      document.body.append(native, navigation, loader);
       controller = await startManagedStartup(player, settings, lease);
       const host = document.querySelector<HTMLElement>(hostSelector);
       const video = host?.shadowRoot?.querySelector('video');
@@ -60,10 +62,11 @@ export async function runStartupAcceptance(version: string | null) {
       expect(controller && host && video && layer, 'The managed full-window player did not mount.');
       expect(lease.reveal?.() === 'not-ready', 'The window could be released before preparing a frame.');
       await untilFrame(() => lease.prepare?.() === 'frame-ready', signal);
+      expect(loader.contains(host), 'The prepared player did not join the official loading surface.');
       const frame = layer.querySelector<HTMLCanvasElement>('canvas:not([hidden])');
       const pixels = frame?.getContext('2d')?.getImageData(0, 0, 1, 1).data;
       expect(video.paused && video.currentTime >= settings.clipStart - 0.02 && pixels?.[3] === 255,
-        'The trimmed video did not supply an opaque, paused first frame.');
+        `Invalid startup frame: paused=${video.paused}, time=${video.currentTime}, start=${settings.clipStart}, alpha=${pixels?.[3]}.`);
 
       const width = Math.round(innerWidth * devicePixelRatio);
       const height = Math.round(innerHeight * devicePixelRatio);
@@ -73,7 +76,8 @@ export async function runStartupAcceptance(version: string | null) {
       const clip = mark(width, height);
       const probe = layer.querySelector('[data-code-codex-paint-probe]');
       expect(clip && probe && clip.x >= innerWidth - 8 && clip.y >= innerHeight - 8, 'The native gate did not select the viewport’s bottom-right edge.');
-      probe.remove();
+      expect(mark(width, height) && layer.querySelector('[data-code-codex-paint-probe]') === probe,
+        'The pending first frame changed its composition marker.');
       const bounds = frame?.getBoundingClientRect();
       expect(frame && bounds && getComputedStyle(frame).objectFit === 'cover' && bounds.left <= 1 && bounds.top <= 1
         && bounds.right >= innerWidth - 1 && bounds.bottom >= innerHeight - 1,
@@ -83,7 +87,11 @@ export async function runStartupAcceptance(version: string | null) {
       'The native loading surface was exposed at a viewport corner before reveal.');
 
       expect(lease.reveal?.() === 'revealed', 'The first frame could not be released to playback.');
+      expect(!probe.isConnected, 'The composition marker remained during playback.');
       await untilFrame(() => !video.paused && !frame.isConnected, signal);
+      loader.remove();
+      await untilFrame(() => host.parentElement === document.body, signal);
+      expect(host.shadowRoot?.querySelector('video') === video, 'The loading surface handoff replaced the video.');
       const readyContent = document.createElement('form');
       readyContent.style.height = '48px';
       native.append(readyContent);
@@ -99,6 +107,7 @@ export async function runStartupAcceptance(version: string | null) {
       controller?.dispose();
       native.remove();
       navigation.remove();
+      loader.remove();
     }
   } catch (error) {
     return { status: 'issue', detail: String(error) };

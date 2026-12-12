@@ -1,5 +1,7 @@
 {
-  "frames": ["rest", "blink", "shakeLeft", "shakeRight", "shakeRightSoft", "shakeLeftSoft", "glance", "glanceLeft", "glanceRight", "held", "sleep", "tailLow", "tailSide", "tailHigh"],
+  "frames": ["rest", "blink", "shakeLeft", "shakeRight", "shakeRightSoft", "shakeLeftSoft", "glance", "glanceLeft", "glanceRight", "held", "sleep", "tailLow", "tailSide", "tailHigh", "sleepZ", "sleepFade",
+    "awake1"
+  ],
   "actions": {
     "rest": [["rest"]],
     "blink": [["blink", 115]],
@@ -11,7 +13,7 @@
     "hoverLeft": [["glanceLeft", 420]],
     "hoverRight": [["glanceRight", 420]],
     "held": [["held"]],
-    "sleep": [["sleep"]],
+    "sleep": [["sleep", 650], ["sleepZ", 750], ["sleepFade", 650]],
     "complete": [
       ["tailLow", 99], ["tailSide", 94], ["tailHigh", 122], ["tailSide", 95],
       ["tailLow", 103], ["tailSide", 94], ["tailHigh", 123], ["tailLow", 103],
@@ -19,6 +21,7 @@
       ["tailLow", 104], ["tailSide", 94], ["tailHigh", 122], ["tailLow", 104],
       ["tailLow", 99], ["tailSide", 94], ["tailHigh", 122], ["tailSide", 94],
       ["tailLow", 104], ["tailSide", 94], ["tailHigh", 122], ["tailLow", 104]
-    ]
+    ],
+    "awake": [["rest", 100], ["awake1", 110], ["rest", 85], ["awake1", 105], ["rest", 120]]
   }
 }

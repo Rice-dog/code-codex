@@ -3,12 +3,22 @@ No actual login, inference, user-home write, live desktop mutation or network se
 """
 import base64,datetime,hashlib,json,os,pathlib,queue,shutil,socket,subprocess,sys,tempfile,threading,time,urllib.request,urllib.error,argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-args=argparse.ArgumentParser();args.add_argument('--wrapper',default='target/release/code-codex.exe');args.add_argument('--backend',default=r'C:/Program Files/WindowsApps/OpenAI.Codex_26.1111.2228.0_x64__2p2nqsd0c76g0/app/resources/codex.exe');args.add_argument('--out',default='artifacts/account-primary-internal');args=args.parse_args()
+parser=argparse.ArgumentParser()
+parser.add_argument('--wrapper',default='target/release/code-codex.exe')
+parser.add_argument('--backend',type=pathlib.Path)
+parser.add_argument('--out',default='artifacts/account-primary-internal')
+args=parser.parse_args()
+official=args.backend
+if official is None:
+ locations=subprocess.check_output(['powershell.exe','-NoProfile','-NonInteractive','-Command',
+  '[Console]::OutputEncoding=[Text.Encoding]::UTF8; (Get-AppxPackage -Name OpenAI.Codex).InstallLocation'],encoding='utf-8-sig').splitlines()
+ if len(locations)!=1 or not locations[0]:parser.error('Specify --backend for a missing or ambiguous Codex installation')
+ official=pathlib.Path(locations[0])/'app/resources/codex.exe'
+if not official.is_file():parser.error('Specify --backend pointing to the installed official backend')
 out=pathlib.Path(args.out).resolve();out.mkdir(parents=True,exist_ok=True)
 root=pathlib.Path(tempfile.mkdtemp(prefix='codecodex-primary-internal-'));home=root/'profile';source=root/'selected';backup=root/'backup';runtime=root/'runtime';runtime.mkdir();(runtime/'data').mkdir();
 (runtime/'storage-layout.json').write_text('{"schema":1,"product":"Code-Codex"}')
 wrapper=runtime/'code-codex.exe';shutil.copyfile(args.wrapper,wrapper)
-official=pathlib.Path(args.backend);assert official.is_file(), 'Explicit installed official backend is required'
 for folder in [home,source,backup]:
  folder.mkdir();(folder/'config.toml').write_text('cli_auth_credentials_store="file"\nchatgpt_base_url="http://127.0.0.1:9"\n[analytics]\nenabled=false\n')
  (folder/'managed-auth-source.json').write_text('{"schema":1,"store":"file"}')

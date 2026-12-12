@@ -1,7 +1,7 @@
 import {
   discoverSharedDispatcher, loadHostNamespace, qualifyHostModules, rpcManagerService, validHostModulePath,
 } from '../../../../resources/account-host-capabilities.js';
-import { resolveActiveThread } from '../active-thread';
+import { ActiveThreadTracker, resolveActiveThread } from '../active-thread';
 import { activePageElements } from '../adapters/codex-26.715';
 import { pluginDisplayName } from '../core/localization/plugin-names';
 import { parameterLanguage, t, translate } from '../i18n';
@@ -28,8 +28,10 @@ const composerSelector = '[data-codex-composer-root]';
 const surfaceSelector = '[data-composer-surface-variant], [data-composer-radius-variant]';
 const layoutSelector = `${composerSelector}, ${surfaceSelector}`;
 const completionMethod = 'turn/completed';
+const startedMethod = 'turn/started';
+const turnMethods = [startedMethod, completionMethod];
 type Native = Record<string, any>;
-type Cat = { dispose(): void; activity(): void; play(state: 'complete'): void };
+type Cat = { dispose(): void; activity(): void; setWorking?(working: boolean): void; play(state: 'complete'): void };
 type Mount = (anchor: HTMLElement, options: { label: string; character: Character; dock: HTMLElement }) => Cat;
 type Preview = (canvas: HTMLCanvasElement, character: Character) => void;
 const host = window as unknown as Record<symbol, Native | undefined>;
@@ -63,7 +65,8 @@ function composerSurface(): HTMLElement | undefined {
 }
 
 /** The consumer owns only a notification lease. It never joins task admission. */
-async function observeCompletion(signal: AbortSignal, update: (params: Native) => void): Promise<void> {
+async function observeTurns(signal: AbortSignal, update: (method: string, params: Native) => void,
+  onStateReader: (read?: (id: string) => Promise<Native | null>) => void): Promise<void> {
   const profile = host[Symbol.for('code-codex:account-host-profile:v1')];
   const hints = host[Symbol.for('code-codex:appearance-module-hints:v1')];
   const address = validHostModulePath(profile?.shared) ? profile!.shared
@@ -76,7 +79,7 @@ async function observeCompletion(signal: AbortSignal, update: (params: Native) =
     const dispatcher = await discoverSharedDispatcher();
     if (signal.aborted) return;
     const stop = dispatcher.subscribe('mcp-notification', (event: Native) => {
-      if (event.hostId === 'local' && event.message?.method === completionMethod) update(event.message.params);
+      if (event.hostId === 'local' && turnMethods.includes(event.message?.method)) update(event.message.method, event.message.params);
     });
     signal.addEventListener('abort', stop, { once: true });
     return;
@@ -88,6 +91,7 @@ async function observeCompletion(signal: AbortSignal, update: (params: Native) =
   let generation = 0;
   const retire = () => {
     generation++;
+    onStateReader();
     release(notifications);
     release(client);
     notifications = client = undefined;
@@ -107,13 +111,15 @@ async function observeCompletion(signal: AbortSignal, update: (params: Native) =
       void Promise.resolve(client!.subscribe({
         type: 'notification',
         key: { hostId: 'local' },
-        methods: [completionMethod],
+        methods: turnMethods,
         listener: (message: Native) => {
-          if (current === generation && message.method === completionMethod) update(message.params);
+          if (current === generation && turnMethods.includes(message.method)) update(message.method, message.params);
         },
       })).then(lease => {
         if (current === generation) {
           notifications = lease;
+          const reader = client;
+          if (typeof reader?.getThreadExecutionState === 'function') onStateReader(id => reader.getThreadExecutionState(id));
           runtimeEvent('white-cat', 'native-completion', 'ready');
         } else release(lease);
       }).catch(report);
@@ -276,15 +282,19 @@ export class WhiteCatCompanion {
     for (const character of this.#characters) {
       if (this.#partners.has(character)) continue;
       const { name, nameZh } = characters[character];
-      this.#partners.set(character, mount(surface, {
+      const partner = mount(surface, {
         dock: this.#dock,
         character,
         label: parameterLanguage() === 'zh'
           ? `${nameZh}，点击或悬停互动，长按左右拖动`
           : `${name}. Click or hover to interact. Press and hold to move sideways.`,
-      }));
+      });
+      partner.setWorking?.(this.#working);
+      this.#partners.set(character, partner);
     }
   }
+
+  #working = false;
 
   #start(): void {
     if (this.#lifetime) return;
@@ -301,19 +311,56 @@ export class WhiteCatCompanion {
     };
     document.addEventListener('input', activity, { signal: lifetime.signal });
     lifetime.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+    const turns = new Map<string, string | null>();
+    const tracker = new ActiveThreadTracker();
+    let thread = resolveActiveThread(), revision = 0;
+    let readState: ((id: string) => Promise<Native | null>) | undefined;
     let lastCompletedTurn: string | undefined;
-    void observeCompletion(lifetime.signal, params => {
+    const setWorking = (active: boolean) => {
+      this.#working = active;
+      for (const partner of this.#partners.values()) partner.setWorking?.(active);
+    };
+    const syncTurn = () => {
+      const id = thread;
+      const read = readState;
+      const current = ++revision;
+      setWorking(id !== null && turns.has(id));
+      if (!id || !read || turns.has(id)) return;
+      void read(id).then(value => {
+        if (lifetime.signal.aborted || current !== revision || value?.inProgress !== true) return;
+        turns.set(id, typeof value.activeTurnId === 'string' ? value.activeTurnId : null);
+        setWorking(true);
+      }).catch(error => {
+        if (!lifetime.signal.aborted && current === revision) runtimeEvent('white-cat', 'native-turn-state', 'unavailable', runtimeErrorDetails(error));
+      });
+    };
+    tracker.start(id => { if (id !== thread) { thread = id; syncTurn(); } });
+    lifetime.signal.addEventListener('abort', () => tracker.stop(), { once: true });
+    void observeTurns(lifetime.signal, (method, params) => {
       const turn = params?.turn;
-      if (!this.#partners.size || document.hidden || turn?.status !== 'completed'
-        || typeof turn.id !== 'string' || !turn.id || lastCompletedTurn === turn.id
-        || typeof params.threadId !== 'string' || resolveActiveThread() !== params.threadId) return;
+      const id = params?.threadId;
+      if (typeof id !== 'string' || typeof turn?.id !== 'string' || !turn.id) return;
+      if (method === startedMethod) {
+        turns.set(id, turn.id);
+        if (id === thread) { revision++; setWorking(true); }
+        return;
+      }
+      const activeTurn = turns.get(id);
+      if (activeTurn && activeTurn !== turn.id) return;
+      turns.delete(id);
+      if (id !== thread || lastCompletedTurn === turn.id) return;
+      revision++;
       lastCompletedTurn = turn.id;
+      const wasWorking = this.#working;
+      setWorking(false);
+      if (document.hidden) return;
+      if (!wasWorking) for (const partner of this.#partners.values()) partner.activity();
+      if (turn.status !== 'completed') return;
       for (const partner of this.#partners.values()) {
-        partner.activity();
         partner.play('complete');
       }
       runtimeEvent('white-cat', 'native-completion', 'celebrated');
-    }).catch(error => {
+    }, read => { readState = read; if (read) syncTurn(); else revision++; }).catch(error => {
       if (!lifetime.signal.aborted) runtimeEvent('white-cat', 'native-completion', 'unavailable', runtimeErrorDetails(error));
     });
   }
@@ -322,6 +369,7 @@ export class WhiteCatCompanion {
     this.close();
     this.#lifetime?.abort();
     this.#lifetime = undefined;
+    this.#working = false;
     this.#clearDock();
     this.#surface = undefined;
   }
