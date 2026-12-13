@@ -10,7 +10,7 @@ import {activePageElements,SPLIT_MAIN_VIEW_SELECTOR,SPLIT_MAIN_FRAME_SELECTOR} f
 import {inspectNavigationDestination, inspectConversationToolbar, inspectSecondaryPaint, inspectSecondaryPaintCoverage, inspectToolbarPanelPaint} from './host-navigation-inspection';
 import {inspectClosedMenuIndicators} from './host-update-feature-inspection';
 import {nativeMenuCheckSvg} from './components/menu-check';
-import {NATIVE_DOT_BACKGROUND_CSS} from './native-workspace-background';
+import {DOT_SETUP_MARKERS,NATIVE_SECONDARY_PAINT_SCOPE,NATIVE_DOT_BACKGROUND_CSS} from './native-workspace-background';
 import {isNativeDotView} from './host/native-dot-view';
 import {inspectPreviewTitlebarClearance} from './host/native-preview-titlebar';
 import {BackgroundHoverPreview} from './components/background-hover-preview';
@@ -30,7 +30,7 @@ const sceneTargets = [
   'host.workspace-backing-paint','host.toolbar-summary','host.toolbar-share-paint','host.toolbar-summary-paint',
   'host.toolbar-tabs-paint','host.menu-closed-indicators','host.nav-page-header','host.nav-page-edge',
   'host.nav-page-content','host.nav-region-paint','host.side-panel-paint',
-  'host.dot-tree-visibility','host.dot-background-paint','host.dot-panels-paint',
+  'host.dot-tree-visibility','host.dot-onboarding-paint','host.dot-background-paint','host.dot-panels-paint',
   'host.preview-titlebar-clearance',
 ] as const;
 
@@ -172,6 +172,24 @@ function paintResult(nodes: Element[], label: string, includeBottomBorder = fals
 
 const visibleDotPaint = (node: Element) => node.getBoundingClientRect().width > 0 && node.checkVisibility({checkVisibilityCSS:true});
 
+export function dotSetupRoot(doc:Document):Element|undefined {
+  const marker=activePageElements(doc,DOT_SETUP_MARKERS).find(node=>!node.closest('[inert],[role="dialog"],[popover]')&&visibleDotPaint(node));
+  return marker?.closest('section.h-full,div.isolate.h-full')??undefined;
+}
+
+export function inspectDotSetup(doc:Document):ProbeResult {
+  const stage=dotSetupRoot(doc);
+  if(!stage||!doc.documentElement.matches(NATIVE_SECONDARY_PAINT_SCOPE))
+    return {status:'manual',detail:'Dot setup with a background has not been observed. No permissions were changed.'};
+  const nodes=[stage,...stage.querySelectorAll('footer')];
+  const bounds=stage.getBoundingClientRect();
+  for(let parent=stage.parentElement;parent&&!parent.matches('body,main,[data-app-shell-main-pane]');parent=parent.parentElement){
+    const r=parent.getBoundingClientRect();
+    if(r.width>=bounds.width*.9&&r.height>=bounds.height*.9)nodes.push(parent);
+  }
+  return paintResult(nodes,'Dot setup page, outer backings and footer');
+}
+
 export function inspectDotBackgroundPaint(doc: Document): ProbeResult {
   if (!doc.documentElement.matches(NATIVE_DOT_PAINT_SCOPE)) {
     return {status:'manual',detail:'An active background and a selected native Dot conversation are required.'};
@@ -300,6 +318,12 @@ function dotEvidence(doc:Document, stage:HTMLElement, evidence:(id:string,result
   try {
     evidence('host.dot-tree-visibility',inspectDotTree(doc));
     evidence('host.dot-background-paint',inspectDotBackgroundPaint(doc));
+    const wizard=doc.createElement('div');
+    wizard.className='isolate h-full w-full overflow-hidden bg-surface contract-paint';
+    wizard.innerHTML='<section class="h-full bg-surface contract-paint" aria-labelledby="dot-connector-title"><h2 id="dot-connector-title">Connect</h2><footer class="bg-surface contract-paint">Next</footer></section>';
+    sample.querySelector('main')!.append(wizard);
+    evidence('host.dot-onboarding-paint',inspectDotSetup(doc));
+    wizard.remove();
     const overlay=sample.lastElementChild!;
     sample.firstElementChild!.setAttribute('aria-hidden','true');
     sample.firstElementChild!.setAttribute('inert','');
@@ -528,6 +552,7 @@ export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLEle
       summary.dataset.summaryPanelVariant='summary';
       summary.dataset.summaryPanelDensity='comfortable';
       summary.style.cssText='position:absolute;top:20px;left:390px;width:180px;height:100px';
+      summary.innerHTML='<header class="sticky bg-surface-elevated-secondary contract-paint">Changes</header>';
       doc.body.append(summary);
       const toolbar=inspectConversationToolbar(doc);
       evidence('host.toolbar-summary',toolbar('summary'));
@@ -628,6 +653,7 @@ export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLEle
       split.setAttribute('data-app-shell-workspace-layout','split');
       paintTargets.update();
       if (inspectSplitLayout(doc).status !== 'passed') return {status:'issue',detail:'The opened split clipped its conversation frame.'};
+      summary.innerHTML='<header class="sticky bg-surface-elevated-secondary contract-paint">Changes</header>';
       doc.body.append(summary);
       for (const alpha of [1,.5,0]) {
         root.style.setProperty('--code-codex-mask-utility',String(alpha));

@@ -64,6 +64,16 @@ export const backgroundPreviewSurfaceStyles = String.raw`
 `;
 
 export const backgroundTreeSurfaceStyles = String.raw`
+  ${BACKGROUND_SURFACE_CONTEXT} .tree-shell::-webkit-scrollbar-thumb {
+    background-color: rgba(255, 255, 255, .42);
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    ${BACKGROUND_SURFACE_CONTEXT} .tree-shell {
+      scrollbar-color: rgba(255, 255, 255, .42) transparent;
+    }
+  }
+
   ${BACKGROUND_SURFACE_CONTEXT} .frame {
     background-color: rgba(16, 17, 20, .68) !important;
     -webkit-backdrop-filter: none !important;

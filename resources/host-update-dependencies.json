@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 193,
+  "revision": 195,
   "rules": [
     {
       "id": "plugin-background-hover-preview",
@@ -34,13 +34,15 @@
       "checks": [
         "On an already visible market observe a unique, scoped hover preview. Do not open the market, move the pointer, or start the decoder in the automatic probe.",
         "Actual playback appears only on the icon of a verified downloaded background with a bundled preview. Custom Background does not request media. The overlay is centered just above the target card, with an adjacent in-viewport fallback for insufficient vertical space. Moving off, scrolling, closing, replacing the document, or receiving late bytes must not leave a playing preview. Hover performs no package install, import or enable.",
-        "Record the current mounted market observation when a pending report sees it open; preserve recorded scenes and never open the user interface for verification."
+        "Record the current mounted market observation when a pending report sees it open; preserve recorded scenes and never open the user interface for verification.",
+        "After confirmation hover an installed background icon, verify a visible decoded video frame and release the player on exit."
       ],
       "automatedChecks": [
         "host.background-hover-preview",
-        "host.plugin-package-registration"
+        "host.plugin-package-registration",
+        "host.background-hover-playback"
       ],
-      "manualReason": "The host read-only probe does not move the pointer or play media. Real playback and the overlay position require the signed-in market.",
+      "manualReason": "One confirmed installed icon verifies frame delivery and disposal. Placement, other categories, and touch interaction still require separate observations.",
       "manualSteps": [
         "Hover the icon of an installed but disabled background and confirm playback immediately above its card. Verify the Cloud Train and Spectral Drape previews show their normal scenes. In the Particle Image preview, the default image and moving particles must be visible from the first frame of the five-second clip. Hover the name, Custom Background, an uninstalled background or a tool and confirm no preview. Scroll and close to verify immediate cleanup."
       ]
@@ -61,6 +63,7 @@
         "packages/explorer-ui/src/components/styles/status-and-market.ts",
         "packages/explorer-ui/src/native-structure-changes.ts",
         "packages/explorer-ui/src/features/workspace/tree-interaction.ts",
+        "packages/explorer-ui/src/components/styles/tree.ts",
         "packages/explorer-ui/src/core/localization/owned-ui.ts",
         "packages/explorer-ui/src/background-package-market.ts",
         "packages/explorer-ui/src/components/plugin-shortcuts.ts",
@@ -90,6 +93,7 @@
       "tests": [
         "scripts/test-codex-home-view.mjs",
         "scripts/test-codex-layout.mjs",
+        "scripts/test-background-surfaces.mjs",
         "scripts/test-codex-current-ui.mjs",
         "scripts/test-preview-native-header.mjs",
         "scripts/test-account-selector.mjs",
@@ -105,6 +109,7 @@
       ],
       "tokens": [
         "app-shell-sidebar",
+        "--color-background-secondary-ghost-hover",
         "data-sidebar-destination",
         "data-app-shell-workspace",
         "MainContentClip",
@@ -132,11 +137,12 @@
       ],
       "paths": [],
       "checks": [
+        "Compare hover, selected and menu rows with sidebar ghost hover in light and dark themes, with and without backgrounds. Missing token uses a translucent ink fallback. Preserve the drop indicator.",
         "Managed renderer qualification and inline placement accept the native history-swipe MAIN with a direct contents wrapper, including a nested workspace. The signed-out desktop column holds a unique semantic login surface, heading and controls without a workspace. Reject a missing marker, wrong wrapper, duplicate rails and wrong order. In split view, the semantic main focus-area identifies the frame without the retired CSS module name.",
         "An already qualified document may briefly lose its supported layout during a host transition. In the native CDP fixture, pause dispatch until the same document passes the unchanged probe, then deliver a queued primary promotion once without reloading its UI. A persistently invalid layout or navigation must never dispatch the old document's queued write. Confirm real account switching separately. A second compatible window must not replace the managed document or terminate Codex. Block dispatch on ambiguous initial selection until a unique target remains.",
         "Existing/new/unknown composer layouts, missing and ambiguous anchors, navigation and disposal.",
         "During the inactive-page gap between a conversation and New Chat, retain the existing wide inline tree beside the same visible, unique native rail, then reconcile to the next qualified surface. Verify frame geometry and preserve narrow, forced and initial drawer behavior.",
-        "When the native Dot sidebar cycle item is selected, its Home rail can still be active. Assert that there is no visible file tree or collapsed rail on Dot. Verify ordinary chat and return preserve the prior tree state, and ignore unselected or inert cached Dot rows. Passive observation never navigates. The confirmed probe uses the native interactive row control to restore the original conversation, and reuses Dot paint inspections when the live surfaces are present.",
+        "When the native Dot sidebar cycle item is selected, its Home rail can still be active. Assert that there is no visible file tree or collapsed rail on Dot. Verify ordinary chat and return preserve the prior tree state, and ignore unselected or inert cached Dot rows. Passive observation never navigates. The confirmed probe uses the native interactive row control to restore the original conversation, and reuses Dot paint inspections when the live surfaces are present. Qualify the scoped orbit destination even without the optional cycle attribute; reject hidden or ambiguous actions.",
         "Collapsed inert/aria-hidden sidebar rows do not compete with the active thread; A/B retain independent saved connections, true multiple active IDs remain ambiguous, and New Chat keeps draft selection.",
         "Native right split with expanded/collapsed file tree and narrow/wide panes keeps the main transcript and composer inside its actual viewport; single-pane/full-width and tree removal restore native sizing.",
         "Compare the mounted inline tree with its owning workspace's top edge. The former fixed 8 CSS px inset must report an issue; preserve the native conversation inset and use the same check for collapsed and expanded trees. Drawer and unmounted states remain manual.",
@@ -156,7 +162,8 @@
         "Pin and unpin in the market and reorder through supported preferences. Verify open-only shortcut behavior, overflow menu keyboard navigation and focus return when the window narrows.",
         "Verify workspace follow, retained tab/selection, no-project and deleted-project states, cached-directory updates and watcher recovery.",
         "Switch between two conversations with the same native workspace identity: keep expanded rows, filter and watcher, do not reread the root, and invalidate old context operations. Compare with a different root, an unbound conversation, a delayed reply and a legacy bridge.",
-        "Enter the official Dot conversation, verify the file tree is hidden, and restore the original conversation."
+        "Enter the official Dot conversation, verify the file tree is hidden, and restore the original conversation.",
+        "After confirmation scroll the real appearance list, verify displacement, restore it and close the test market."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -181,7 +188,8 @@
         "host.tree-dismiss",
         "host.tree-filter",
         "host.tree-edit",
-        "host.tree-resize"
+        "host.tree-resize",
+        "host.market-scroll-action"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
@@ -394,7 +402,8 @@
         "packages/explorer-ui/plugins/appearance/lunar-earthrise/original/components/ui/crystal-palace-3d.ts",
         "packages/explorer-ui/src/effects/lunar-earthrise/model.ts",
         "packages/explorer-ui/src/components/styles/git-history.ts",
-        "packages/explorer-ui/src/features/plugin-settings/lunar-earthrise.ts"
+        "packages/explorer-ui/src/features/plugin-settings/lunar-earthrise.ts",
+        "scripts/build-host-update-probes.mjs"
       ],
       "tests": [
         "scripts/test-appearance-adapter.mjs",
@@ -446,7 +455,12 @@
         "dynamic-isle",
         "data-app-shell-frame",
         "--app-shell-sidebar-docked-background",
-        "group/turn-diff-file-row"
+        "group/turn-diff-file-row",
+        "data-dot-copy",
+        "data-dot-computer-preview",
+        "dot-connector-title",
+        "dot-notifications-title",
+        "orbit-introduction-title"
       ],
       "paths": [],
       "checks": [
@@ -469,7 +483,8 @@
         "One native-style isolated document checks footer backdrop, side panel and collapsed rail paint against supported opacity settings. It must not mark an absent live official surface as passed or leave nodes behind.",
         "The UI Surface Opacity card has an independent result. In an active conversation the official top edge-scroll decoration must add no fill or gradient over the shared mask at 0, mid, or full opacity. Detect residual paint even when the main backdrop already passes. Preserve unrelated controls and native paint when opacity is inactive. Check the main pane without legacy layout markers, including unknown broad pointer-transparent gradients and shadows at its top.",
         "Inspect the native page-frame backing and turn-diff file rows independently. The outer docked-sidebar gradient must not dim the whole background when Surface Opacity is active; zero change alpha must also leave the card and non-hovered file rows transparent. Preserve the native state outside the owned surfaces.",
-        "Liquid ASCII uses the shared background lease, mutual exclusion and settings panel. Verify a real Canvas2D Worker first frame, pointer interaction, opening replay, pause/reduced-motion/hidden suspension, independent startup copy and disposal; unknown host or unavailable worker leaves normal UI available."
+        "Liquid ASCII uses the shared background lease, mutual exclusion and settings panel. Verify a real Canvas2D Worker first frame, pointer interaction, opening replay, pause/reduced-motion/hidden suspension, independent startup copy and disposal; unknown host or unavailable worker leaves normal UI available.",
+        "Dot setup: inspect the outer backing and visible setup page including connector, computer and introduction footer. No setup action, login or permission change."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -489,7 +504,10 @@
         "background.conversation-top-paint",
         "host.page-frame-paint",
         "host.turn-change-paint",
-        "regression.lunar-brightness-settings"
+        "regression.lunar-brightness-settings",
+        "source.lunar-sampling",
+        "source.spectral-ndc",
+        "host.dot-onboarding-paint"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
@@ -615,7 +633,8 @@
         "packages/explorer-ui/src/core/layout/plugin-panel.ts",
         "packages/explorer-ui/src/runtime-health.ts",
         "packages/explorer-ui/src/runtime-information.ts",
-        "packages/explorer-ui/src/native-structure-changes.ts"
+        "packages/explorer-ui/src/native-structure-changes.ts",
+        "scripts/build-host-update-probes.mjs"
       ],
       "tests": [
         "scripts/test-host-capabilities.mjs",
@@ -641,7 +660,8 @@
         "package.inventory",
         "host.interfaces",
         "host.ownership",
-        "regression.interfaces"
+        "regression.interfaces",
+        "source.health-events"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
@@ -708,7 +728,8 @@
         "crates/launcher/src/startup_conflict.rs",
         "crates/launcher/src/startup_conflict.ps1",
         "crates/launcher/src/startup_conflict_windows.rs",
-        "crates/launcher/src/process_preflight.rs"
+        "crates/launcher/src/process_preflight.rs",
+        "scripts/build-host-update-probes.mjs"
       ],
       "tests": [
         "crates/launcher/src/host_updates/validation_tests.rs",
@@ -760,7 +781,8 @@
         "host.official-update-hook",
         "regression.official-update-handoff",
         "host.active-primary-runtime",
-        "package.compatibility-anchor"
+        "package.compatibility-anchor",
+        "source.activation-helper"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
@@ -1441,7 +1463,8 @@
         "resources/plugin-definitions.json",
         "packages/explorer-ui/src/transparent-background-runtime.ts",
         "packages/explorer-ui/src/host/native-surfaces/native-window-background.ts",
-        "packages/explorer-ui/src/native-workspace-background.ts"
+        "packages/explorer-ui/src/native-workspace-background.ts",
+        "scripts/build-host-update-probes.mjs"
       ],
       "tests": [
         "scripts/test-host-update-probes.mjs",
@@ -1459,7 +1482,8 @@
       ],
       "automatedChecks": [
         "package.inventory",
-        "host.plugin-transparent-background"
+        "host.plugin-transparent-background",
+        "source.window-alpha"
       ],
       "manualReason": "Actual window compositor transparency and restoration require the native desktop window.",
       "manualSteps": [
@@ -1602,7 +1626,8 @@
         "packages/explorer-ui/src/host-update-feature-inspection.ts",
         "resources/plugin-definitions.json",
         "packages/explorer-ui/src/lan-remote.ts",
-        "packages/explorer-ui/src/lan-remote-runtime.ts"
+        "packages/explorer-ui/src/lan-remote-runtime.ts",
+        "crates/launcher/src/host_updates/validation.rs"
       ],
       "tests": [
         "scripts/test-host-update-probes.mjs",
@@ -1623,7 +1648,10 @@
       ],
       "automatedChecks": [
         "package.inventory",
-        "host.plugin-lan-remote"
+        "host.plugin-lan-remote",
+        "regression.lan-address",
+        "regression.lan-decision",
+        "regression.lan-lifecycle"
       ],
       "manualReason": "Physical connection requires a second consenting device.",
       "manualSteps": [
@@ -1698,7 +1726,9 @@
         "packages/explorer-ui/src/inject.ts",
         "packages/explorer-ui/src/host-navigation-inspection.ts",
         "packages/explorer-ui/src/host-paint-inspection.ts",
-        "packages/explorer-ui/src/host-update-background.ts"
+        "packages/explorer-ui/src/host-update-background.ts",
+        "packages/explorer-ui/src/native-structure-changes.ts",
+        "crates/launcher/src/bridge/router.rs"
       ],
       "tests": [
         "scripts/test-codex-home-view.mjs",
@@ -1741,7 +1771,7 @@
         "background.surface-transitions"
       ],
       "checks": [
-        "Home and workspace navigation restore the same opened conversation, focused surface and file tree.",
+        "Home and workspace navigation restore the same opened conversation, focused surface and file tree. Observe mounted secondary destinations again on navigation and retain any detected paint failure.",
         "Space and Customize Plugins/Skills keep search, tabs and actions usable and layer the sticky header once. Check both new search headers and legacy collapsible headers. Inspect the native shell fade and broad paint even without a main-content-layout wrapper.",
         "Scheduled and other default/full-bleed pages with no sticky heading keep the top edge clear, including the empty Scheduled state. Include the visible main-pane focus backing. Accept Sites and Tasks in the expanded sidebar overflow only when the trigger and menu reference each other.",
         "Code Review and Sites maintain foreground content while the decorative backing releases in background mode. A redirect or an account-dependent page requires separate acceptance. Include the main-pane setup page with its direct canvas and provider buttons, preserving foreground paint.",
@@ -1775,7 +1805,8 @@
         "data-summary-panel-variant",
         "data-summary-panel-density",
         "data-app-shell-focus-area",
-        "data-new-tab-scroll-root"
+        "data-new-tab-scroll-root",
+        "bg-surface-elevated-secondary"
       ],
       "paths": [],
       "automatedChecks": [
@@ -1794,7 +1825,7 @@
         "Share has a distinct horizontal hit area and an unstacked toolbar backing. Open the native dialog with an eligible disposable conversation and verify geometry, cancellation and focus without creating a public link.",
         "Pinned summary opens and closes, follows utility opacity 0/50/100, and keeps content, toolbar and focus usable at narrow widths.",
         "Show tabs and Hide tabs keep the native toolbar and pane controls fitting. Check split and full-width transitions, wide and narrow viewports, and file tree collapsed/expanded.",
-        "Tabs and summary panels each follow the utility surface independently with a single backing. Web content, terminal, media and interactive buttons keep native rendering.",
+        "Tabs and summary panels each follow the utility surface independently with a single backing. Web content, terminal, media and interactive buttons keep native rendering. Include sticky group headers and their generated paint, leaving controls and media untouched.",
         "Exercise split and summary open/close, panel opacity 100%, 50% and 0%, and measured conversation bounds in an isolated mounted layout."
       ],
       "manualReason": "Share may expose or publish conversation content. Panels may not be mounted in the current conversation; read-only validation checks visible controls and paint only.",
@@ -1843,13 +1874,21 @@
     ],
     "758d1c8c54c394b0914687a94d50fdacf43fa2c22e3a37b4db7caf079674a148": {
       "checks": [
-        "host.background-hover-preview"
+        "host.background-hover-preview",
+        "host.background-hover-playback"
       ],
       "complete": false
     },
     "c4e2a297fe2dd0da8de35632498f5b419fc087b8be557b2cf23bdd8360e0eae9": [
       "host.background-hover-preview"
     ],
+    "72a0869ae8ca838927df01c71ddbed1f357285e8c4936e8e5999c374d8c6dd8c": {
+      "checks": [
+        "host.background-hover-playback"
+      ],
+      "complete": true,
+      "requiredScope": "actual-host-confirmed-action"
+    },
     "b655e4c1d852449ea09c8c8b41b33e1376c73fc82f4c4309c7e0bbd51b825ae2": [
       "host.layout",
       "regression.layout"
@@ -1864,7 +1903,7 @@
     "2d0e8adfb35ad395608a9fa7491bc8fd83662235df54cf98216f061575d7a5cd": [
       "regression.tree-route-mount"
     ],
-    "3138297298d43c9badfeb3817f199de255da65f53b6a8ff09ec662eea5ea8ab2": [
+    "4558f00417f7610923a064411fcda3507e6573b9c3edf9fbd1efc10e75e6021e": [
       "host.dot-tree-visibility",
       "isolated.host.dot-tree-visibility"
     ],
@@ -1952,6 +1991,13 @@
       "complete": true,
       "requiredScope": "actual-host-confirmed-action"
     },
+    "c10e9d36053ac902188888559ca36ed317d730682cef6885acbe2cc4d4f5b487": {
+      "checks": [
+        "host.market-scroll-action"
+      ],
+      "complete": true,
+      "requiredScope": "actual-host-confirmed-action"
+    },
     "97ff3ba500267557cd2cfe54c612b5fe8923f0fbe5c98db39b9289f3fe84ae76": [
       "regression.account-behavior",
       "host.account-native-channel"
@@ -2013,6 +2059,12 @@
     "ebb40b675cece8f1f34330e2dd029499b82d369768db2dde0e78ac91b7c36102": [
       "isolated.background.lunar-earthrise.render"
     ],
+    "599b3e14a53a10be6089891bae5e56a4ba2e775660e0c85a2a87210729430070": {
+      "checks": [
+        "source.lunar-sampling"
+      ],
+      "complete": false
+    },
     "14b5efec8a6e6835ab1533b59c061d4ef6c9256403eb9d3205b3e342a20f4f14": [
       "host.appearance-action"
     ],
@@ -2024,6 +2076,12 @@
       "isolated.background.spectral-drape.render",
       "background.settings-paint"
     ],
+    "ec2d2dc4dc961337ad5f318cef370455f0c17e0a6eadabf0ace11bacf563c7da": {
+      "checks": [
+        "source.spectral-ndc"
+      ],
+      "complete": false
+    },
     "be531eed6528723c3d860e98f2b2db0d640c13854bf39cc1082fdba0d7777908": [
       "isolated.host.composer-backdrop",
       "host.composer-backdrop"
@@ -2071,6 +2129,13 @@
         "host.plugin-phase-observation",
         "isolated.background.liquid-ascii.render",
         "background.surface-transitions"
+      ],
+      "complete": false
+    },
+    "9a632120f935d709eb65818eeabef93c8b4ecfad24955ecfc589eb8bcba1541a": {
+      "checks": [
+        "host.dot-onboarding-paint",
+        "isolated.host.dot-onboarding-paint"
       ],
       "complete": false
     },
@@ -2161,6 +2226,12 @@
       "regression.interfaces",
       "host.plugin-lan-remote"
     ],
+    "1e25a1c5ef8914d4882e0a35ca48d062f50471c13d0b01cfb3d1414fb63f45cd": {
+      "checks": [
+        "source.health-events"
+      ],
+      "complete": false
+    },
     "23444ebb09688f30589cee969917ae61f3c160e555395d3af1465aaf9df90f08": [
       "host.interfaces",
       "regression.interfaces"
@@ -2172,6 +2243,12 @@
       "package.inventory",
       "host.ownership"
     ],
+    "3f0f50c58cc6ce31315e3136b15eec725f9eb14406cafa03052b905a1e364478": {
+      "checks": [
+        "source.activation-helper"
+      ],
+      "complete": false
+    },
     "0ade90dc0ed6819afbb99203039e6533681280ade08003e1ee6028074e9e62fc": [
       "regression.official-update-handoff"
     ],
@@ -2651,6 +2728,12 @@
       "host.plugin-transparent-background",
       "host.conversation-top-paint"
     ],
+    "a9e122a8a7c0cb63251846e23f9856c689da71f17431f90534c79e257754ce8b": {
+      "checks": [
+        "source.window-alpha"
+      ],
+      "complete": false
+    },
     "184e0bf21f820a2820bb04f2959c3ae771734827a03415561f8a13967fc50dfc": [
       "host.plugin-git-history"
     ],
@@ -2766,6 +2849,24 @@
     "d91329c4581046ed732a2610a4acffbf566bf9b0038bc87d011be4b537a0f34f": [
       "host.plugin-lan-remote"
     ],
+    "05a651922431471be007850dfa21ffbb2566cdaf7d54a537db6ebbb04035ee85": {
+      "checks": [
+        "regression.lan-address"
+      ],
+      "complete": false
+    },
+    "8fbed4631b348e604c591533e9514fa7033f49d436752fbec302343d292ba5c1": {
+      "checks": [
+        "regression.lan-decision"
+      ],
+      "complete": false
+    },
+    "b870e05619ac37e889c8c50e53de4a5f338b1d7c04c20109d2b5ebf79c104c0e": {
+      "checks": [
+        "regression.lan-lifecycle"
+      ],
+      "complete": false
+    },
     "cfa284d38a8e6e9c92b9c89241f086a6e9c2947258d126250c0095aff44d07e4": [
       "host.tree-version-control",
       "regression.tree-version-startup"
@@ -2784,7 +2885,7 @@
       "menu.release-notes",
       "host.update-hot-activation"
     ],
-    "ecdb22bce9dad3dab5ea0c0ccbbe3b5966891660973a8f7c0657070d67a95564": [
+    "068ef0870adaad18eded2909790be3393d37161c5599b96edb0049477985a119": [
       "host.nav-home",
       "host.layout"
     ],
@@ -2855,7 +2956,7 @@
       ],
       "complete": false
     },
-    "209122cbd8ed29ed0455aafe4edd825f15a7a5e3cd15f85827c661300a2d5f51": [
+    "512be2b8b22470eff19bc0335df49470cf8bf277db32ed23ca2f5ee3be253d1d": [
       "isolated.host.toolbar-tabs-paint",
       "isolated.host.toolbar-summary-paint",
       "host.toolbar-tabs-paint",

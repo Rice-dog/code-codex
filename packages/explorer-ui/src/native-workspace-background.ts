@@ -47,12 +47,18 @@ export const NATIVE_DOT_PAINT_SCOPE = `html${NATIVE_SECONDARY_PAINT_SCOPE}:is(:h
 const dotBackground = `${NATIVE_DOT_PAINT_SCOPE} body`;
 const dotEditor = `${NATIVE_DOT_PAINT_SCOPE}${editingDot} body`;
 export const NATIVE_DOT_CUSTOMIZE = '[data-orbit-profile] [data-summary-panel-variant="dynamic-isle"][data-summary-panel-density]';
-const dotActivity = '[data-summary-panel-variant="summary"][data-summary-panel-density]';
+export const DOT_SETUP_MARKERS = '[data-dot-copy],[data-dot-computer-preview],[data-dot-greeting],#dot-connector-title,#dot-notifications-title,#orbit-introduction-title';
+export const DOT_SETUP_LAYERS = `:is(div.isolate.h-full.w-full.overflow-hidden,section.h-full[aria-labelledby]):has(${DOT_SETUP_MARKERS})`;
+const setupPaint = `:is(${DOT_SETUP_LAYERS},${DOT_SETUP_LAYERS} footer.bg-surface):not([role="dialog"] *,[popover] *)`;
+export const SUMMARY_PANEL = '[data-summary-panel-variant="summary"][data-summary-panel-density]';
 const dotBrowser = 'aside[data-app-shell-focus-area="right-panel"]';
 export const NATIVE_DOT_BROWSER_BACKING = `${dotBrowser} [role="tabpanel"] .bg-surface.flex.size-full.flex-col:has(> [data-codex-cloud-computer])`;
-export const NATIVE_DOT_TOOL_DECORATION = `:is(${NATIVE_DOT_CUSTOMIZE},${dotActivity}) :is(header.sticky.bg-surface-elevated-secondary,.pointer-events-none.sticky.bg-surface-elevated-secondary,.pointer-events-none.from-surface-elevated-secondary)`;
+const toolPaint = ':is(header.sticky,.pointer-events-none.sticky.bg-surface-elevated-secondary,.pointer-events-none.from-surface-elevated-secondary)';
+export const SUMMARY_DECORATION = `${SUMMARY_PANEL} ${toolPaint}`;
+export const NATIVE_DOT_TOOL_DECORATION = `:is(${NATIVE_DOT_CUSTOMIZE},${SUMMARY_PANEL}) ${toolPaint}`;
 // Dot can open with no mounted file tree or workspace stylesheet.
 export const NATIVE_DOT_BACKGROUND_CSS = `
+html${NATIVE_SECONDARY_PAINT_SCOPE} body ${setupPaint},
 ${[NATIVE_DOT_TOP_FADE, NATIVE_DOT_BACKINGS, NATIVE_DOT_COMPOSER_PAINT, NATIVE_DOT_PROFILE_PAINT, NATIVE_DOT_BROWSER_BACKING, NATIVE_DOT_TOOL_DECORATION].flatMap(selector =>
   ['', '::before', '::after'].map(pseudo => `${dotBackground} ${selector}${pseudo}`)).join(',\n')} {
   background-color: transparent !important;
