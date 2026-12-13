@@ -596,6 +596,19 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
             "Production history, commit metadata and changed-file parsers processed valid, empty and malformed records. No workspace or Git process was used."
         } else { "The production Git history record contract failed." }));
     let fixture = |passed| if passed { "passed" } else { "issue" };
+    let accepts=|value:Value|crate::lan_remote::validate(&value).is_ok();
+    for (id,ok) in [
+        ("regression.lan-address",accepts(json!({"action":"open","code":"012345"}))
+            && accepts(json!({"action":"open","code":"012345","address":"192.0.2.1"}))
+            && !accepts(json!({"action":"open","code":"012345","address":"invalid"}))
+            && !accepts(json!({"action":"open","code":"12"}))),
+        ("regression.lan-decision",["approve","reject"].iter().all(|a|accepts(json!({"action":a,"peer":"sample-1"}))
+            && !accepts(json!({"action":a,"peer":""})))),
+        ("regression.lan-lifecycle",["files","disconnect","stop"].iter().all(|a|accepts(json!({"action":a}))
+            && !accepts(json!({"action":a,"path":"unsupported"})))),
+    ] {
+        checks.push(check(id,fixture(ok),"local-synthetic-contract","LAN command validation only. No helper, peer, permission, file transfer or remote session was used."));
+    }
     checks.push(check("regression.context-checkpoint", fixture(crate::accounts::check_context_checkpoint()),
         "local-synthetic-contract", "A temporary archive exercises production official/API checkpoint selection, readable handoff, unknown provenance and original-byte preservation."));
     checks.push(check("regression.context-recovery", fixture(crate::accounts::check_context_recovery()),
@@ -861,7 +874,7 @@ const LIVE_WINDOW_CHECKS:&[&str]=&["host.dot-tree-visibility","host.preview-titl
 const LIVE_WINDOW_OBSERVATIONS:&[&str]=&[
     "host.dot-background-paint","host.dot-panels-paint","host.settings-paint",
     "host.workspace-backing-paint","host.conversation-top-paint","host.toolbar-share-paint",
-    "host.market-scroll","host.background-hover-preview",
+    "host.market-scroll-action","host.background-hover-playback",
 ];
 fn read_validation(dir: &Path, relative: &str) -> io::Result<Value> {
     let file = Path::new(relative).with_extension("json");
@@ -909,6 +922,8 @@ pub(crate) async fn observe(scope:&str, consent_report:Option<&str>)->io::Result
     let mut previous = read_validation(&dir, relative)?;
     let requested: &[&str] = match scope {
         "account" => &["host.account-reset-cache","host.account-primary-receipt","host.account-continuation-receipt","host.account-compaction-receipt","host.account-reset-receipt","host.account-execution-owner","host.account-execution-route","host.account-hot-handoff"],
+        "surfaces" => &["host.nav-page-header","host.nav-page-edge","host.nav-page-content","host.nav-region-paint",
+            "host.toolbar-summary-paint","host.dot-onboarding-paint","host.dot-background-paint","host.dot-panels-paint"],
         "market" => &["host.market-scroll","host.background-hover-preview"],
         "live-dot" if current["deepBackgroundAcceptance"] == true => {
             let Some(consent) = consent_report else { return Ok(json!({"status":"stale_document"})); };
@@ -926,7 +941,7 @@ pub(crate) async fn observe(scope:&str, consent_report:Option<&str>)->io::Result
     };
     let mut checks = previous["automatedChecks"].as_array().cloned().unwrap_or_default();
     let refreshable=|c:&Value| c["id"].as_str().is_some_and(|id| requested.contains(&id) || (scope=="live-dot" && LIVE_WINDOW_OBSERVATIONS.contains(&id)))
-        && (scope=="account" || c["status"]=="manual" || (scope=="live-dot" && live_pending(c)));
+        && (scope=="account" || scope=="surfaces" || c["status"]=="manual" || (scope=="live-dot" && live_pending(c)));
     if !checks.iter().any(refreshable){
         return Ok(json!({"status":"unchanged"}));
     }
@@ -960,6 +975,8 @@ pub(crate) async fn observe(scope:&str, consent_report:Option<&str>)->io::Result
     }
     let mut advanced=false;
     for item in latest_view["checks"].as_array().into_iter().flatten() {
+        if scope=="surfaces" && item["status"]=="manual" {continue;}
+        if scope=="surfaces" && checks.iter().any(|c| c["id"]==item["id"] && c["status"]=="issue") {continue;}
         if item["status"]=="manual" && scope=="market" && !probe_gap(item){continue;}
         if let Some(check)=checks.iter_mut().find(|c| c["id"]==item["id"] && refreshable(c) && *c!=item){
             if check["status"]=="issue" && item["status"]=="manual" {continue;}

@@ -485,7 +485,9 @@ let currentLayoutWidthObserver: ResizeObserver | null = null;
 function updateCurrentLayoutHeader(explorer: CodeCodexElement): void {
   const main = qualifiedMainSurface();
   if (!explorer.isConnected || explorer.hasAttribute("data-home-view-hidden") || !main) return;
-  document.documentElement.style.setProperty(CURRENT_LAYOUT_HEADER_LEFT_PROPERTY, `${main.getBoundingClientRect().left}px`);
+  const style=document.documentElement.style;
+  const left=`${main.getBoundingClientRect().left}px`;
+  if(style.getPropertyValue(CURRENT_LAYOUT_HEADER_LEFT_PROPERTY)!==left)style.setProperty(CURRENT_LAYOUT_HEADER_LEFT_PROPERTY,left);
 }
 
 function reconcileCurrentLayoutHeader(explorer: CodeCodexElement | null, strategy: string): void {
@@ -502,14 +504,18 @@ function reconcileCurrentLayoutHeader(explorer: CodeCodexElement | null, strateg
   }
   currentLayoutWidthObserver?.disconnect();
   currentLayoutObservedExplorer = explorer;
+  let frame=0;
   const update = () => {
-    updateCurrentLayoutHeader(explorer);
+    if(!frame)frame=requestAnimationFrame(()=>{
+      frame=0;
+      if(currentLayoutObservedExplorer===explorer)updateCurrentLayoutHeader(explorer);
+    });
   };
   currentLayoutWidthObserver = new ResizeObserver(update);
   currentLayoutWidthObserver.observe(explorer);
   const sidebar = explorer.parentElement?.querySelector<HTMLElement>(":scope > aside.app-shell-left-panel");
   if (sidebar) currentLayoutWidthObserver.observe(sidebar);
-  update();
+  updateCurrentLayoutHeader(explorer);
 }
 
 function installTransparentBackgroundStyle(): void {

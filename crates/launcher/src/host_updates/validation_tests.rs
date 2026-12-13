@@ -262,6 +262,7 @@ fn registry_check_references_resolve_and_manual_steps_are_concrete() {
     let native = include_str!("validation.rs");
     let browser = include_str!("../../../../packages/explorer-ui/src/host-update-probes.ts");
     let background = include_str!("../../../../packages/explorer-ui/src/host-update-background.ts");
+    let builder = include_str!("../../../../scripts/build-host-update-probes.mjs");
     let data=registry();
     let rules=data["rules"].as_array().unwrap();
     let descriptions:BTreeSet<_>=rules.iter().flat_map(|r|r["checks"].as_array().unwrap()).map(|v|hash(v.as_str().unwrap().as_bytes())).collect();
@@ -291,6 +292,10 @@ fn registry_check_references_resolve_and_manual_steps_are_concrete() {
                 || browser.contains(&format!("inspect('{id}',"))
                 || browser.contains(&format!("regression('{id}',"))
                 || browser.contains(&format!("{{id:'{id}',scope:"))
+                || id.strip_prefix("source.").is_some_and(|name| builder.contains(&format!("'{name}':"))
+                    && browser.contains("add('source.'+name,"))
+                || id.starts_with("regression.lan-") && native.contains(&format!(r#"("{id}","#))
+                    && native.contains("check(id,fixture(ok),")
                 || background.contains(&browser_call), "Missing check: {id}");
         }
         assert!(!rule["manualReason"].as_str().unwrap().is_empty());

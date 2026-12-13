@@ -51,6 +51,28 @@ try{
  assert.equal(state('host.dot-background-paint',await run()),'passed');
  assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('.composer-wrap')).borderBottomWidth`),'16px');
  assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('.composer-wrap')).borderBottomColor`),'rgba(0, 0, 0, 0)');
+ const setup=await browser.evaluate(`(()=>{
+   const layer=document.createElement('div');
+   layer.className='relative isolate h-full min-h-0 w-full overflow-hidden bg-surface';
+   layer.style.background='black';
+   document.body.append(layer);
+   const sample=()=>probe.observeHostUpdate('surfaces').checks.find(c=>c.id==='host.dot-onboarding-paint')?.status;
+   const results=[];
+   for(const marker of ['<figure data-dot-computer-preview data-dot-copy>Browser</figure>','<h2 id="dot-connector-title">Connect</h2>','<h2 id="dot-notifications-title">Notify</h2>','<h2 id="orbit-introduction-title">Welcome</h2>']){
+    layer.innerHTML='<section class="h-full bg-surface" aria-labelledby="step" style="background:black">'+marker+'<button style="background:white">Continue</button><footer class="bg-surface" style="background:black">Info</footer></section>';
+    results.push(sample(),getComputedStyle(layer.querySelector('button')).backgroundColor);
+   }
+   layer.style.setProperty('background-color','black','important');
+   results.push(sample());
+   layer.style.background='black';
+   document.documentElement.removeAttribute('data-code-codex-custom-background');
+   results.push(getComputedStyle(layer).backgroundColor);
+   document.documentElement.setAttribute('data-code-codex-custom-background','true');
+   layer.remove();
+   return results;
+ })()`);
+ assert.deepEqual(setup,[...Array(4).fill(['passed','rgb(255, 255, 255)']).flat(),'issue','rgb(0, 0, 0)']);
+ checks.push('Dot setup backings and footer clear for computer, connectors, notifications and introduction. Native controls, disabled state and opaque regression checked.');
  assert.equal(state('host.dot-panels-paint',await run()),'manual');
  await browser.evaluate(`(() => {
   const rail=document.querySelector('aside');rail.setAttribute('aria-hidden','true');
@@ -227,8 +249,8 @@ try{
  for(const id of backgroundIds)assert.equal(state(id),'passed',JSON.stringify(r.checks.find(c=>c.id===id)));
  assert.equal(state('host.market-scroll'),'manual');assert.equal(state('host.split-layout'),'manual');
  const sceneEvidence=r.checks.filter(check=>check.scope==='isolated-mounted-regression'&&check.evidenceFor?.startsWith('host.'));
- assert.equal(sceneEvidence.length,27);
- assert.equal(new Set(sceneEvidence.map(item=>item.evidenceFor)).size,27);
+ assert.equal(sceneEvidence.length,28);
+ assert.equal(new Set(sceneEvidence.map(item=>item.evidenceFor)).size,28);
  for(const item of sceneEvidence){
   assert.equal(item.status,item.evidenceFor==='host.menu-closed-indicators'?'manual':'passed',JSON.stringify(item));
  }
@@ -568,7 +590,7 @@ try{
   const rail=document.querySelector('aside.app-shell-left-panel');
   const main=document.querySelector('main');
   for(const tree of document.querySelectorAll('[data-code-codex-owned][data-placement]'))tree.remove();
-  rail.innerHTML='<div data-app-action-sidebar-thread-active="true" data-app-action-sidebar-thread-id="example"><button data-interactive-row-button aria-current="page">Original</button></div><button data-sidebar-cycle-item data-sidebar-destination="builtin:orbit:example">Dot</button>';
+  rail.innerHTML='<div data-app-action-sidebar-thread-active="true" data-app-action-sidebar-thread-id="example"><button data-interactive-row-button aria-current="page">Original</button></div><button data-sidebar-destination="builtin:orbit:example">Dot</button>';
   const [original,dot]=rail.children;
   const actions=[];
   document.hasFocus=()=>true;
@@ -687,11 +709,11 @@ try{
     if(kind==='background')throw Error('Fixture failure before dependent views');
     return {status:'passed',detail:'Restored'};
   };
-  const partial=await probe.runLiveWindowChecks(['host.live-appearance-setting','host.live-background-switch','host.market-scroll']);
+  const partial=await probe.runLiveWindowChecks(['host.live-appearance-setting','host.live-background-switch','host.market-scroll-action']);
   const afterFailureCalls=calls.splice(0);
   const restored=original.dataset.appActionSidebarThreadActive==='true';
   bar.hidden=true;
-  const failedReturn=await probe.runLiveWindowChecks(['host.live-appearance-setting','host.market-scroll']);
+  const failedReturn=await probe.runLiveWindowChecks(['host.live-appearance-setting','host.market-scroll-action']);
   original.hidden=false;
   original.dataset.appActionSidebarThreadActive='true';
   document.querySelector('main').replaceChildren();
@@ -717,8 +739,8 @@ try{
    failedReturn:failedReturn.checks.map(({id,status})=>[id,status]),homeCalls,homeReturn:homeReturn.checks.map(c=>c.status)};
  })()`);
  assert.deepEqual(liveAppearance,{idleCalls:['background','native-back','settings'],checks:['host.live-background-switch','host.live-appearance-setting'],activeCalls:[],activeChecks:0,
-  afterFailureCalls:['background','native-back','settings'],partial:[['host.live-background-switch','issue'],['host.live-appearance-setting','passed'],['host.market-scroll','manual']],restored:true,
-  failedReturn:[['host.live-appearance-setting','issue'],['host.market-scroll','manual']],
+  afterFailureCalls:['background','native-back','settings'],partial:[['host.live-background-switch','issue'],['host.live-appearance-setting','passed'],['host.market-scroll-action','manual']],restored:true,
+  failedReturn:[['host.live-appearance-setting','issue'],['host.market-scroll-action','manual']],
   homeCalls:['native-home','native-original-row','settings'],homeReturn:['passed']});
  checks.push('The active shell Back wins over in-page buttons. When it is unavailable, native Home exposes the original conversation row and restores the exact conversation. Failed steps preserve later results.');
  const result={scope:'isolated browser fixtures; not real-host acceptance',passed:checks.length,checks};writeFileSync(resolve(out,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));

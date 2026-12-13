@@ -20,7 +20,7 @@ for (const id of backgrounds) {
 
 const { build } = createRequire(resolve(ui, 'package.json'))('esbuild');
 const source = (await build({
-  stdin: { contents: "export {BackgroundHoverPreview} from './components/background-hover-preview';export {style4} from './components/styles/status-and-market';export {ResourceScope} from './core/lifecycle/resource-scope';export {inspectBackgroundHoverPreview} from './host-update-probes';", loader: 'ts', resolveDir: resolve(ui, 'src') },
+  stdin: { contents: "export {BackgroundHoverPreview} from './components/background-hover-preview';export {style4} from './components/styles/status-and-market';export {ResourceScope} from './core/lifecycle/resource-scope';export {inspectBackgroundHoverPreview,exerciseMarket} from './host-update-probes';", loader: 'ts', resolveDir: resolve(ui, 'src') },
   bundle: true, format: 'iife', globalName: 'fixture', write: false,
   define: {
     __CODE_CODEX_PLUGIN_CATALOG__: JSON.stringify(catalog),
@@ -108,7 +108,22 @@ try {
   assert.ok(dimensions[0] <= 800 && Math.abs(dimensions[0] / dimensions[1] - 16 / 9) < 0.025, `Lunar Earthrise retains the bounded 16:9 preview composition: ${dimensions.join('x')}`);
   await evaluate('video().currentTime=7.4');
   await until('!video().seeking && video().currentTime>=7.4 && video().readyState>=2', 'the Lunar Earthrise preview continues into the scene after the six-second opening');
-  await evaluate('scope.dispose()');
+  await evaluate(`(()=>{
+    market.dispatchEvent(new Event('scroll'));
+    root.querySelector('[data-plugin-icon="lunar-earthrise"]').dataset.pluginIcon='shallow-ocean';
+    const close=document.createElement('button');
+    close.className='preview-market-close';
+    close.onclick=()=>market.hidden=true;
+    market.append(close);
+    market.hidden=true;
+    root.host.openPreviewMarket=allow=>{if(allow)throw Error('First look consumed');market.hidden=false;};
+    root.querySelector('.preview-market-list').lastElementChild.style.height='900px';
+  })()`);
+  const result=await evaluate('fixture.exerciseMarket(()=>true,true)');
+  assert.equal(result.scroll.status,'passed',JSON.stringify(result));
+  assert.equal(result.hover.status,'passed',JSON.stringify(result));
+  assert.ok(await evaluate('market.hidden&&!video()'));
+  await evaluate('market.hidden=false;scope.dispose()');
   assert.equal(await evaluate('!!video()'), false);
   assert.equal(await evaluate('fixture.inspectBackgroundHoverPreview(document).status'), 'issue');
   await evaluate('market.hidden=true');

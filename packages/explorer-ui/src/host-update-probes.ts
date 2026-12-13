@@ -1,4 +1,4 @@
-import {inspectCollapsedTreePaint,inspectConversationTopPaint,inspectDotBackgroundPaint,inspectDotPanelsPaint,inspectDotTree,inspectNativeSurfaceLayers,inspectSettingsPaint,inspectSplitLayout,inspectTreeTopAlignment,inspectWorkspaceBackingPaint,mountedExplorer,runBackgroundChecks,waitForUpdateMount} from './host-update-background';
+import {dotSetupRoot,inspectDotSetup,inspectCollapsedTreePaint,inspectConversationTopPaint,inspectDotBackgroundPaint,inspectDotPanelsPaint,inspectDotTree,inspectNativeSurfaceLayers,inspectSettingsPaint,inspectSplitLayout,inspectTreeTopAlignment,inspectWorkspaceBackingPaint,mountedExplorer,runBackgroundChecks,waitForUpdateMount} from './host-update-background';
 import {AccountUsageStore,quotaRemaining} from './features/accounts/quota';
 import {quotaElement,updateQuota} from './features/accounts/quota-view';
 import {AccountContinuationCycle,apiContinuationSettings,continueAfterQuota,isQuotaExhausted} from './features/accounts/auto-continue';
@@ -26,7 +26,8 @@ import {ACCOUNT_UI_CHANGED,type AccountsInfo} from './features/accounts/contract
 import {canRetainWorkspaceMount} from './host-update-mount';
 import {ApplicationDialog} from './components/application-dialog';
 import {showCompatibilityProgress,updateCompatibilityProgress} from './components/compatibility-progress';
-import {isNativeDotView} from './host/native-dot-view';
+import {observeNativeStructure} from './native-structure-changes';
+import {DOT_DESTINATION,isNativeDotView} from './host/native-dot-view';
 import {NATIVE_DOT_CUSTOMIZE,NATIVE_DOT_EDITOR,NATIVE_DOT_EDIT_ACTION,NATIVE_DOT_PROFILE_PAINT,NATIVE_DOT_PAINT_SCOPE} from './native-workspace-background';
 
 const documentOwnerKey=Symbol.for('code-codex:document-connection-owner:v2');
@@ -72,9 +73,11 @@ function waitForLiveWindow(signal:AbortSignal, ownsDocument:()=>boolean, needsNa
  updateCompatibilityProgress('compatibility.progressQueued');
  return new Promise(resolve=>{
   const listener=new AbortController();
-  const observer=new MutationObserver(recheck);
+  let frame=0;
+  const observer=new MutationObserver(()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;recheck();});});
   function finish(value:boolean){
    observer.disconnect();
+   cancelAnimationFrame(frame);
    listener.abort();
    resolve(value);
   }
@@ -132,9 +135,10 @@ export function offerLiveDotCheck(report:string, needsNavigation=false):void {
 function afterNativeMount(test:()=>boolean,root:Node=document.body):Promise<boolean>{
  if(test())return Promise.resolve(true);
  return new Promise(resolve=>{
-  const observer=new MutationObserver(()=>{if(test())finish(true);});
+  let frame=0;
+  const observer=new MutationObserver(()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;if(test())finish(true);});});
   const timeout=setTimeout(()=>finish(false),1800);
-  function finish(ok:boolean){observer.disconnect();clearTimeout(timeout);resolve(ok);}
+  function finish(ok:boolean){cancelAnimationFrame(frame);observer.disconnect();clearTimeout(timeout);resolve(ok);}
   observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-current','aria-hidden','aria-busy','data-app-shell-active-page','data-app-action-sidebar-thread-active','data-state','aria-expanded','aria-controls','disabled','aria-disabled','data-disabled','hidden']});
  });
 }
@@ -196,14 +200,13 @@ export async function runLiveDotCheck(ids: readonly string[] = ['host.dot-tree-v
  const add = (id: string, result: Pick<Check,'status'|'detail'>) =>
   checks.push({id,...result,scope:'actual-host-confirmed-action'});
  const id = 'host.dot-tree-visibility';
- const dot = activePageElements<HTMLElement>(document,
-  'aside.app-shell-left-panel button[data-sidebar-cycle-item][data-sidebar-destination^="builtin:orbit:"]').filter(visibleNative);
+ const dot = activePageElements<HTMLElement>(document,DOT_DESTINATION).filter(visibleNative);
  const original = activeNativeThread();
  const thread = original?.getAttribute('data-app-action-sidebar-thread-id');
  const mounted = () => isNativeDotView() && activePageElements<HTMLElement>(document,'.messaging-root.messaging-embedded').some(visibleNative);
  const result = () => ({document:documentObservation(),checks});
  if (!owner || owner.pending || !document.hasFocus() || document.querySelector('dialog:modal')) return result();
- const alreadyOnDot = mounted();
+ const alreadyOnDot = mounted() || !!dotSetupRoot(document);
  if (!alreadyOnDot) {
   const blocked = nativeNavigationBlocker() ??
    (dot.length!==1 ? 'No unique native Dot destination was visible.' : undefined);
@@ -218,8 +221,11 @@ export async function runLiveDotCheck(ids: readonly string[] = ['host.dot-tree-v
  let opened = false;
  let tree = {status:'manual',detail:'The official Dot conversation did not mount.'} as Pick<Check,'status'|'detail'>;
  try {
- opened = await afterNativeMount(mounted);
- if (opened) {
+ opened = await afterNativeMount(()=>mounted()||!!dotSetupRoot(document));
+ if (opened && dotSetupRoot(document)) {
+  add('host.dot-onboarding-paint',inspectDotSetup(document));
+  tree.detail='Dot setup is awaiting the user. No authorization or configuration was changed.';
+ } else if (opened) {
   // The tree and the profile label can mount on different frames of the same route.
   const needsBadge = (ids.includes('host.dot-background-paint') || ids.includes('host.dot-panels-paint')) &&
    document.documentElement.matches(NATIVE_DOT_PAINT_SCOPE);
@@ -231,7 +237,7 @@ export async function runLiveDotCheck(ids: readonly string[] = ['host.dot-tree-v
  }
  } finally {
  if (!alreadyOnDot && (opened || isNativeDotView()) &&
-     (Reflect.get(window,documentOwnerKey) !== owner || owner.pending || !await restoreNativeThread(thread!, () => !isNativeDotView()))) {
+     (Reflect.get(window,documentOwnerKey) !== owner || owner.pending || !await restoreNativeThread(thread!, () => !isNativeDotView() && !dotSetupRoot(document)))) {
   tree = {status:'issue',detail:'The original conversation could not be confirmed after the official Dot action.'};
  } else if (tree.status === 'passed') {
   tree.detail += alreadyOnDot ? ' The original Dot page remained open.' : ' The original conversation was restored.';
@@ -345,13 +351,28 @@ export async function runLiveWindowChecks(ids:readonly string[]){
  const record = (id: string, result: Pick<Check,'status'|'detail'>) => {
   if (ids.includes(id)) checks.push({id,...result,scope:'actual-host-confirmed-action'});
  };
+ // Attribute overlap only. A long task may also include native application work.
+ const phases:{name:string;start:number;end:number}[]=[];
+ const tasks:PerformanceEntry[]=[];
+ const resizeTimes:number[]=[];
+ const resize=(event:ErrorEvent)=>{if(event.message.startsWith('ResizeObserver loop'))resizeTimes.push(performance.now());};
+ const observer=PerformanceObserver.supportedEntryTypes.includes('longtask')
+  ? new PerformanceObserver(entries=>tasks.push(...entries.getEntries())):undefined;
+ const measure=async<T>(name:string,action:()=>Promise<T>|T)=>{
+  const phase={name,start:performance.now(),end:0};
+  phases.push(phase);
+  try{return await action();}finally{phase.end=performance.now();}
+ };
  const runStep = async (stepIds:readonly string[], detail:string, run:()=>void|Promise<void>) => {
-  try { await run(); }
+  try { await measure(stepIds[0]!,run); }
   catch {
    for (const id of stepIds)
     if (!checks.some(check=>check.id===id)) record(id,{status:'issue',detail});
   }
  };
+ observer?.observe({type:'longtask'});
+ window.addEventListener('error',resize);
+ try{
  if(ids.includes('host.preview-titlebar-clearance')&&allowed()){
   await runStep(['host.preview-titlebar-clearance'],'The confirmed file preview operation did not finish.',async()=>{
    updateCompatibilityProgress('compatibility.progressPreview');
@@ -423,13 +444,13 @@ export async function runLiveWindowChecks(ids:readonly string[]){
   let background: Pick<Check,'status'|'detail'> = {status:'manual',detail:'The reversible background check is unavailable.'};
   try {
    if (explorer?.checkCompatibilityAppearance) {
-    background = await explorer.checkCompatibilityAppearance('background',async()=>{
+    background = await measure('host.live-background-switch',()=>explorer.checkCompatibilityAppearance!('background',async()=>{
      const mains=activePageElements(document,MAIN_SURFACE_SELECTOR);
      record('host.workspace-backing-paint',inspectWorkspaceBackingPaint(document,mains.length===1?mains[0]:undefined,mountedExplorer()));
      record('host.conversation-top-paint',inspectConversationTopPaint(document));
      record('host.toolbar-share-paint',inspectConversationToolbar(document)('share',true));
      await inspectViews();
-    });
+    }));
    }
   } catch {
    background = {status:'issue',detail:'The confirmed background operation did not finish.'};
@@ -441,7 +462,7 @@ export async function runLiveWindowChecks(ids:readonly string[]){
   const restoredExplorer=mountedExplorer() as typeof explorer;
   if (settings.status==='passed' && allowed() && restoredExplorer?.checkCompatibilityAppearance) {
    try {
-    const appearance=await restoredExplorer.checkCompatibilityAppearance('settings');
+    const appearance=await measure('host.live-appearance-setting',()=>restoredExplorer.checkCompatibilityAppearance!('settings'));
     settings={status:appearance.status,detail:`${settings.detail} ${appearance.detail}`};
    } catch {
     settings={status:'issue',detail:'The confirmed appearance preference check did not finish.'};
@@ -451,28 +472,24 @@ export async function runLiveWindowChecks(ids:readonly string[]){
   }
   record('host.live-appearance-setting',settings);
  }
- if (['host.market-scroll','host.background-hover-preview'].some(id=>ids.includes(id)) && allowed()) {
-  await runStep(['host.market-scroll','host.background-hover-preview'],'The confirmed market operation did not finish.',()=>{
-   const tree=mountedExplorer() as (HTMLElement & {openPreviewMarket?(allowFirstLook:boolean):void})|undefined;
-   const market=tree?.shadowRoot?.querySelector<HTMLElement>('.preview-market-popover');
-   const close=market?.querySelector<HTMLButtonElement>('.preview-market-close');
-   if (market && close && tree?.openPreviewMarket) {
-    const wasClosed=market.hidden;
-    const focus=tree.shadowRoot?.activeElement ?? document.activeElement;
-    if (wasClosed) tree.openPreviewMarket(false);
-    let scroll,hover;
-    try {
-     scroll=inspectMarketScroll(document);
-     hover=inspectBackgroundHoverPreview(document);
-    } finally {
-     if (wasClosed) close.click();
-     if (wasClosed && focus instanceof HTMLElement && focus.isConnected) focus.focus({preventScroll:true});
-    }
-    record('host.market-scroll',wasClosed&&!market.hidden?{status:'issue',detail:'The compatibility check did not close the market.'}:scroll);
-    record('host.background-hover-preview',hover);
-   } else for (const id of ['host.market-scroll','host.background-hover-preview'])
-    record(id,{status:'manual',detail:'The plugin market control was not mounted in the current view.'});
+ const marketIds=['host.market-scroll-action','host.background-hover-playback'];
+ if(marketIds.some(id=>ids.includes(id))&&allowed()){
+  await runStep(marketIds,'The confirmed market operation did not finish.',async()=>{
+   const result=await exerciseMarket(allowed,ids.includes('host.background-hover-playback'));
+   record('host.market-scroll-action',result.scroll);
+   record('host.background-hover-playback',result.hover);
   });
+ }
+ }finally{
+  window.removeEventListener('error',resize);
+  if(observer){tasks.push(...observer.takeRecords());observer.disconnect();}
+ }
+ for(const {name,start,end} of phases){
+  const check=checks.find(c=>c.id===name);
+  if(!check)continue;
+  const longest=observer?Math.max(0,...tasks.filter(t=>t.startTime<end&&t.startTime+t.duration>start).map(t=>t.duration)):null;
+  const resizeLoops=resizeTimes.filter(t=>t>=start&&t<=end).length;
+  check.detail+=` Elapsed ${Math.round(end-start)}ms, overlapping long task max ${longest===null?'unavailable':Math.round(longest)+'ms'}, ResizeObserver loops ${resizeLoops}. Overlap does not establish cause.`;
  }
  updateCompatibilityProgress('compatibility.progressSaving');
  return {document:documentObservation(),checks};
@@ -552,6 +569,82 @@ function checkAccountRoutingContract():Check[] {
 export {inspectCollapsedTreePaint} from './host-update-background';
 
 type Check={id:string;status:'passed'|'issue'|'manual';scope:string;detail:string;evidenceFor?:string;packages?:string[]};
+type MarketResult=Pick<Check,'status'|'detail'>;
+
+async function hoverIcon(icon:HTMLElement,market:HTMLElement):Promise<MarketResult>{
+ const pointer=(type:string)=>icon.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerType:'mouse'}));
+ const controller=new AbortController();
+ let video:HTMLVideoElement|undefined, frame:number|undefined,timer:number|undefined;
+ let played=false;
+ try{
+  played=await new Promise<boolean>(resolve=>{
+   const stop=()=>resolve(false);
+   const {signal}=controller;
+   timer=window.setTimeout(stop,5000);
+   window.addEventListener('blur',stop,{signal});
+   market.addEventListener('error',stop,{capture:true,signal});
+   market.addEventListener('toggle',event=>{
+    const target=event.target;
+    if(!(target instanceof HTMLVideoElement)||!target.matches('.background-hover-preview:popover-open'))return;
+    video=target;
+    frame=target.requestVideoFrameCallback(()=>resolve(!target.paused&&target.videoWidth>0&&target.checkVisibility()));
+   },{capture:true,signal});
+   pointer('pointerover');
+  });
+ }finally{
+  controller.abort();
+  clearTimeout(timer);
+  if(frame!==undefined)video?.cancelVideoFrameCallback(frame);
+  pointer('pointerout');
+ }
+ if(!played||!video)return {status:document.hasFocus()?'issue':'manual',detail:'No visible video frame was confirmed after icon hover.'};
+ return !video.isConnected&&video.paused&&!video.hasAttribute('src')
+  ? {status:'passed',detail:'The installed background icon opened a video, rendered a frame and released its source on pointer exit.'}
+  : {status:'issue',detail:'The market hover video was not released on pointer exit.'};
+}
+
+export async function exerciseMarket(allowed:()=>boolean,play:boolean){
+ const tree=mountedExplorer() as (HTMLElement & {openPreviewMarket?(allowFirstLook:boolean):void})|undefined;
+ const market=tree?.shadowRoot?.querySelector<HTMLElement>('.preview-market-popover');
+ const close=market?.querySelector<HTMLButtonElement>('.preview-market-close');
+ const list=market?.querySelector<HTMLElement>('.preview-market-list');
+ let scroll:MarketResult={status:'manual',detail:'A closed market with a scrollable appearance list is required.'};
+ let hover:MarketResult={status:'manual',detail:'No visible idle market with an installed background icon was available.'};
+ if(!tree?.openPreviewMarket||!market?.hidden||!close||!list||!allowed())return {scroll,hover};
+ const focus=tree.shadowRoot?.activeElement??document.activeElement;
+ const original=list.scrollTop;
+ try{
+  tree.openPreviewMarket(false);
+  const limit=list.scrollHeight-list.clientHeight;
+  if(limit>0){
+   const start=list.scrollTop;
+   list.scrollTop=start===0?Math.min(72,limit):0;
+   const moved=list.scrollTop!==start;
+   list.scrollTop=start;
+   scroll=moved&&list.scrollTop===start&&inspectMarketScroll(document).status==='passed'
+    ? {status:'passed',detail:'The live market list moved and returned to its starting offset.'}
+    : {status:'issue',detail:'The market list did not scroll and restore.'};
+  }
+  if(play){
+   const icon=[...list.querySelectorAll<HTMLElement>('.preview-extension[data-package-installed="true"][data-package-pending="false"] .preview-extension-icon[data-plugin-icon]')]
+    .find(e=>e.dataset.pluginIcon!=='custom-background'&&BACKGROUND_PLUGIN_IDS.includes(e.dataset.pluginIcon!)&&e.checkVisibility());
+   if(icon){
+    const box=list.getBoundingClientRect(),rect=icon.getBoundingClientRect();
+    if(rect.top<box.top||rect.bottom>box.bottom)list.scrollTop+=rect.top-box.top-48;
+    // Flush this scroll before the production scroll listener can dismiss the hover.
+    await new Promise(requestAnimationFrame);
+    if(allowed()&&!market.hidden&&icon.isConnected)hover=await hoverIcon(icon,market);
+   }
+  }
+ }finally{
+  list.scrollTop=original;
+  if(!market.hidden)close.click();
+  if(focus instanceof HTMLElement&&focus.isConnected)focus.focus({preventScroll:true});
+ }
+ if(!market.hidden)scroll={status:'issue',detail:'The compatibility check did not close the market.'};
+ return {scroll,hover};
+}
+
 export function inspectMarketScroll(root:Document):Pick<Check,'status'|'detail'> {
  const roots=Array.from(root.querySelectorAll<HTMLElement>('[data-code-codex-owned="true"]'),h=>h.shadowRoot);
  const lists=roots.flatMap(r=>Array.from(r?.querySelectorAll<HTMLElement>('.preview-market-list')??[])).filter(e=>!e.hidden&&e.getBoundingClientRect().height>0);
@@ -634,7 +727,30 @@ function accountObservations():Check[]{
   {id:'host.account-compaction-receipt',scope:'actual-host-read-only',...receipt('compaction','Completed compact-only turn without a user message')},
   {id:'host.account-reset-receipt',scope:'actual-host-read-only',...receipt('reset','User redemption and matching quota readback')}];
 }
-export function observeHostUpdate(scope:'account'|'market'){
+function surfaceChecks():Check[]{
+ const checks:Check[]=[];
+ const add=(id:string,result:MarketResult)=>{
+  if(result.status!=='manual')checks.push({id,...result,scope:'actual-host-read-only'});
+ };
+ add('host.toolbar-summary-paint',inspectToolbarPanelPaint(document,'summary'));
+ add('host.dot-onboarding-paint',inspectDotSetup(document));
+ if(isNativeDotView()){
+  add('host.dot-background-paint',inspectDotBackgroundPaint(document));
+  add('host.dot-panels-paint',inspectDotPanelsPaint(document));
+ }else{
+  const destination=document.querySelector('[data-sidebar-destination][aria-current="page"]')?.getAttribute('data-sidebar-destination');
+  const page=destination?.match(/^builtin:(space|automations|customize|skills|pull-requests|sites|explore)$/)?.[1];
+  const coverage=inspectSecondaryPaintCoverage(document);
+  if(coverage.status!=='manual'){
+   add('host.nav-region-paint',{...coverage,detail:(page?page+': ':'')+coverage.detail});
+   for(const part of ['header','edge','content'] as const)add('host.nav-page-'+part,inspectSecondaryPaint(document,part));
+  }
+ }
+ return checks;
+}
+
+export function observeHostUpdate(scope:'account'|'market'|'surfaces'){
+ if(scope==='surfaces')return {document:documentObservation(),checks:surfaceChecks()};
  const observed=scope==='account'?(()=>{
    const account=inspectAccountExecution(window as unknown as Record<symbol,unknown>);
    return [['host.account-execution-owner',account.owner],['host.account-execution-route',account.route],
@@ -654,6 +770,28 @@ function observePendingScenes(checks:Check[]):void {
  if(checks.some(c=>['host.market-scroll','host.background-hover-preview'].includes(c.id)&&c.status==='manual'))
   window.addEventListener('code-codex:update-market-opened',()=>void request('market')?.catch(()=>undefined),{once:true,signal});
  const owner=Reflect.get(window,documentOwnerKey);
+ let pendingFrame=0,lastSurface='';
+ const schedule=()=>{
+  if(pendingFrame||document.hidden)return;
+  pendingFrame=requestAnimationFrame(()=>{
+   pendingFrame=0;
+   if(owner!==Reflect.get(window,documentOwnerKey)){controller.abort();return;}
+   const key=['[data-sidebar-destination][aria-current="page"]','[data-summary-panel-variant="summary"] header',
+    '[data-dot-copy],#dot-connector-title,#dot-notifications-title,#orbit-introduction-title','.messaging-embedded',
+    '[data-orbit-profile-trigger][aria-expanded="true"],.codex-dialog [aria-pressed]',
+    '[data-app-shell-main-content-layout="full-bleed"],[data-app-shell-inline-page-header]']
+    .map(selector=>activePageElements(document,selector).find(node=>node.checkVisibility()));
+   const signature=key.map((node,i)=>!node?'':i===0?node.getAttribute('data-sidebar-destination'):node.id||node.tagName).join('|');
+   if(lastSurface===signature)return;
+   lastSurface=signature;
+   if(key.slice(1).some(Boolean))void request('surfaces')?.catch(()=>undefined);
+  });
+ };
+ const structure=observeNativeStructure(schedule);
+ document.addEventListener('click',event=>{
+  if(event.target instanceof Element&&event.target.closest('[data-sidebar-destination],[data-orbit-profile-trigger],button[aria-pressed],button[class~="group/edit-appearance"]'))schedule();
+ },{capture:true,signal});
+ signal.addEventListener('abort',()=>{structure.disconnect();cancelAnimationFrame(pendingFrame);},{once:true});
  // Cache occupancy fluctuates during ordinary refreshes; only consistency changes warrant a new report.
  const fingerprint=(rows:Check[])=>JSON.stringify(rows.map(row=>row.id==='host.account-reset-cache'?row.status==='issue':[row.id,row.status,row.detail]));
  let saved=fingerprint(observeHostUpdate('account').checks),pending=false,again=false;
@@ -693,6 +831,7 @@ function observePendingScenes(checks:Check[]):void {
  Reflect.set(window,receiptKey,Object.assign(observe,{receipts,owner}));
  signal.addEventListener('abort',()=>Reflect.deleteProperty(window,receiptKey),{once:true});
 }
+declare const __UPDATE_SOURCE_CHECKS__:Record<string,boolean>;
 export async function probeHostUpdate(manifest:any, options?:{version:string;background:string[]}):Promise<{checks:Check[];documentVersion:string|null;document?:ReturnType<typeof documentObservation>}>{
  const checks:Check[]=[];
  const add=(id:string,status:Check['status'],detail:string,scope='actual-host-read-only')=>checks.push({id,status,scope,detail,...(id.startsWith('isolated.host.')?{evidenceFor:id.slice(9)}:{})});
@@ -701,6 +840,9 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
   catch{add(id,'manual','Probe error: the mounted surface could not be measured. Business behavior remains unverified.');}
  };
  if(location.href!=='app://-/index.html')return {checks:[{id:'host.document',status:'manual',scope:'actual-host-read-only',detail:'The qualified official main document is not available.'}],documentVersion:null};
+ if(typeof __UPDATE_SOURCE_CHECKS__!=='undefined')for(const [name,valid] of Object.entries(__UPDATE_SOURCE_CHECKS__)){
+  add('source.'+name,valid?'passed':'manual',valid?'Build-time source contract matched. No runtime behavior is inferred.':'Source contract changed. Review the implementation before accepting behavior.','build-source-contract');
+ }
  const readiness = options ? waitForUpdateMount(options.version) : undefined;
 
  // Controlled regressions reuse production functions in private objects and
@@ -980,6 +1122,8 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  const explorer = mountedExplorer();
  const dotTree = inspectDotTree(document);
  add('host.dot-tree-visibility',dotTree.status,dotTree.detail);
+ const setup=inspectDotSetup(document);
+ add('host.dot-onboarding-paint',setup.status,setup.detail);
  const dotPaint = inspectDotBackgroundPaint(document);
  add('host.dot-background-paint',dotPaint.status,dotPaint.detail);
  const dotPanels = inspectDotPanelsPaint(document);
@@ -1149,6 +1293,8 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
    ?{status:'passed',detail:'Verified loaded packages: '+verified.join(', ')+'. No package was loaded by this check.',packages:verified}
    :{status:'manual',detail:'The current document has no verified loaded package receipt. Opening a market card does not confirm package registration.'};
  });
+ add('host.market-scroll-action','manual','Confirm the live check to move and restore the market list.');
+ add('host.background-hover-playback','manual','Confirm the live check to play an installed preview and release its video.');
  inspect('host.market-scroll',()=>inspectMarketScroll(document));
  inspect('host.background-hover-preview',()=>inspectBackgroundHoverPreview(document));
  if(options){
