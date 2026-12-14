@@ -54,10 +54,10 @@ function fixture(){
  checks.push('Failure after release keeps the old endpoint retired; retry acquires only the replacement without a second release');
 }
 {
- for(const scenario of ['idle','busy','active','cancelled','other-stage']){
+ for(const failure of ['ACCOUNT_RUNTIME_RETIRED','ACCOUNT_HOST_TIMEOUT'])for(const scenario of ['idle','busy','active','cancelled',...(failure==='ACCOUNT_RUNTIME_RETIRED'?['other-stage']:[])]){
   const previousCalls=[];let probes=0,disposed=0,current=true;
   const stage=scenario==='other-stage'?'document-fence':'post-release-observation';
-  const retired=Object.assign(Error(`Old lease unavailable. stage=${stage};`),{code:'ACCOUNT_RUNTIME_RETIRED'});
+  const retired=Object.assign(Error(`Old lease unavailable. stage=${stage};`),{code:failure});
   const port=bindAccountTransport(async p=>{previousCalls.push(p.action);throw retired;},`post-release-${scenario}`);
   const state={adapter:{request:port,canDisable:()=>false,async dispose(){disposed++;}}};
   window[key]={request:port};window[stateKey]=state;
@@ -78,7 +78,7 @@ function fixture(){
   assert.deepEqual(previousCalls,['info']);
   assert.equal(probes,scenario==='other-stage'?0:scenario==='active'?2:1);
  }
- checks.push('A post-release receipt resumes only through a current, exclusive, idle candidate, without repeating the old release');
+ checks.push('An owner timeout or post-release receipt resumes only through a current, exclusive, idle candidate, without repeating the old release');
 }
 {
  const received=[];delete window[key];

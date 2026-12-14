@@ -31,7 +31,7 @@ const server=createServer((req,res)=>{
  if(mode==='legacy-upgrade') html=html.replace('<script src=',`<script>
  localStorage.removeItem('code-codex:market-seen-plugins:v1');
  localStorage.setItem('code-codex:market-seen-plugins:v1',JSON.stringify(${JSON.stringify(previousCatalog)}));
- window[Symbol.for('code-codex:update-popover:v1')]={candidate:{status:'updateAvailable',currentVersion:'${notes.previousVersion}',latestVersion:${JSON.stringify(version)},tagName:'v${version}',releaseUrl:'https://github.com/Rice-dog/code-codex/releases/tag/v${version}'},message:'Installation complete. Reloading Code-Codex…',stage:5};
+ window[Symbol.for('code-codex:update-popover:v1')]={candidate:{status:'updateAvailable',currentVersion:'0.7.0',latestVersion:${JSON.stringify(version)},tagName:'v${version}',releaseUrl:'https://github.com/Rice-dog/code-codex/releases/tag/v${version}'},message:'Installation complete. Reloading Code-Codex…',stage:5};
  </script><script src=`);
  if(mode==='fresh') html=html.replace('<script src=',`<script>localStorage.removeItem('code-codex:market-seen-plugins:v1');</script><script src=`);
  res.end(html);
@@ -59,7 +59,7 @@ try{
  assert.ok(await e(`!${popover}.hidden && ${message}.textContent.includes('Reloading') && ${shell}.querySelector('.update-install').disabled`));
  checks.push('File commit advances to reload without closing or regressing');
  await e(`window.emitUpdatePhase('activation ready');`);
- assert.ok(await e(`!${popover}.hidden && ${message}.textContent.includes('installed and running') && ${shell}.querySelector('.update-install').hidden`));
+ assert.ok(await e(`!${popover}.hidden && ${popover}.querySelector('h3').textContent==='Update complete' && ${message}.textContent.includes('installed and running') && ${shell}.querySelector('.update-install').hidden`));
  await e(`${shell}.querySelector('.update-later').click()`);
  assert.ok(await e(`${popover}.hidden`));checks.push('Verified activation stays visible until Close');
  await open('timeout');await wait(`window.installFinished && ${message}.textContent.includes('has not been confirmed')`,'unconfirmed');
@@ -67,8 +67,8 @@ try{
  await open('legacy');await wait(`window.installFinished && ${message}.textContent.includes('has not been confirmed')`,'legacy result');checks.push('Legacy two-field response never falsely claims window readiness');
  await open('exit');await wait(`${message}.textContent.includes('exited before')`,'early exit');assert.ok(await e(`${notice}.hidden && !${popover}.hidden`));checks.push('Early installer exit appears only on the update panel');
  await open('unconfirmed-activation');await wait(`window.installFinished`,'installation start');
- await e(`window.emitUpdatePhase('activation unconfirmed');`);
- assert.ok(await e(`${message}.textContent.includes('Installation completed') && ${shell}.querySelector('.update-install').hidden && !!window[Symbol.for('code-codex:update-popover:v1')]`));
+ await e(`window.emitUpdatePhase('activation unconfirmed',{code:'CC-INSTALL-ACTIVATE-007'});`);
+ assert.ok(await e(`${popover}.querySelector('h3').textContent==='Installation complete' && ${message}.textContent.includes('CC-INSTALL-ACTIVATE-007') && ${shell}.querySelector('.update-install').hidden && !!window[Symbol.for('code-codex:update-popover:v1')]`));
  checks.push('Committed install with unconfirmed activation retains the handoff and does not offer another install');
  await browser.command('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/?case=legacy-upgrade`});
  await wait(`location.search==='?case=legacy-upgrade' && document.querySelector('${builtExplorerTag(root)}') && !window[Symbol.for('code-codex:update-popover:v1')]`,'legacy handoff consumed');

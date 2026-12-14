@@ -110,6 +110,8 @@
   "uninstall.fe199528850a": "卸载",
   "setup.activation.ready": "当前 Codex 界面已更新。",
   "setup.activation.pending": "文件已安装，当前 Codex 界面尚未确认更新。",
+  "update.popup.successTitle": "更新完成",
+  "update.popup.pendingTitle": "正在更新 Code-Codex…",
   "update.popup.installing": "正在安装更新…",
   "update.popup.reloading": "安装完成，正在热加载 Code-Codex…",
   "update.popup.complete": "更新完成，Code-Codex v{version} 已生效。",

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 195,
+  "revision": 198,
   "rules": [
     {
       "id": "plugin-background-hover-preview",
@@ -545,7 +545,10 @@
         "crates/launcher/src/process_preflight.rs",
         "crates/launcher/src/main.rs",
         "crates/launcher/src/bin/code-codex-uninstall.rs",
-        "crates/launcher/src/gui_support.rs"
+        "crates/launcher/src/gui_support.rs",
+        "packages/explorer-ui/src/features/startup/login-startup.ts",
+        "crates/launcher/src/login_startup.rs",
+        "crates/launcher/src/bridge/routes/login_startup.rs"
       ],
       "tests": [
         "scripts/test-application-menu.mjs",
@@ -554,12 +557,15 @@
         "crates/launcher/src/feedback/panel.rs",
         "crates/launcher/src/menu_restart.rs",
         "scripts/test-host-update-probes.mjs",
-        "crates/launcher/src/host_updates/validation_tests.rs"
+        "crates/launcher/src/host_updates/validation_tests.rs",
+        "crates/launcher/src/login_startup.rs",
+        "scripts/test-login-startup-installer.ps1"
       ],
       "tokens": [
         "radix-menubar",
         "application-menu",
-        "appActions"
+        "appActions",
+        "windows.startupTask"
       ],
       "paths": [],
       "checks": [
@@ -581,7 +587,7 @@
         "language-en: apply English and verify icons, accessible names and labels in the native menu.",
         "check-updates: keep the original row visible while the shared release check resolves. Join an in-flight startup check without repeating it. Close on installer dialog handoff and verify no-update, errors and explicit dismissal.",
         "repository: open the fixed project repository URL through the normal native external-link action.",
-        "login-startup: toggle registration in an isolated install without duplicating startup entries.",
+        "login-startup: inspect the packaged App startup task and CodeCodexLogin without writing. In isolation verify one launcher on enable, both off on disable, cancel, policy denial and unknown states. Never authorize a queued launch from the packaged task alone.",
         "restart: keep the progress row visible through preparation, confirmation and focus loss. Confirm only after the scheduled state is rendered in the requesting document. Reject a wrong operation, stale document or absent confirmation without closing. Recheck the pinned process and unique direct dual-stack loopback owner, using the full ancestry check when direct ownership is unavailable. Keep duplicate and failure handling. Verify graceful exit, managed relaunch and Bridge in an isolated session.",
         "uninstall: keep the progress row until the owned wizard confirms Shown. A focus transfer, staging process spawn or legacy opened-only receipt cannot close the menu. Reject duplicate clicks, allow explicit dismissal, restore on failure, and verify wizard cancellation preserves files/settings in a disposable install.",
         "Sweep ordinary and submenu rows with the menu open. The native popover branch keeps pointer entry free of placement reads and DOM visibility/ARIA attribute rewrites, links the trigger to the submenu, and exposes browser-managed expanded state. Verify placement on open, resize, scroll and label change and keyboard behavior on the capability fallback.",
@@ -1545,7 +1551,11 @@
         "packages/explorer-ui/src/core/localization/owned-ui.ts",
         "packages/explorer-ui/src/core/localization/runtime.ts",
         "packages/explorer-ui/src/features/accounts/error-presentation.ts",
-        "packages/explorer-ui/src/features/accounts/plan-badge.ts"
+        "packages/explorer-ui/src/features/accounts/plan-badge.ts",
+        "crates/launcher/src/accounts/host_read.js",
+        "crates/launcher/src/accounts/host_identity.js",
+        "packages/explorer-ui/src/features/accounts/legacy-handoff.ts",
+        "crates/launcher/src/accounts/host.rs"
       ],
       "tests": [
         "scripts/test-host-update-probes.mjs",
@@ -1558,7 +1568,8 @@
         "scripts/test-account-assets.mjs",
         "scripts/test-account-check-feedback.mjs",
         "scripts/test-global-language.mjs",
-        "scripts/test-account-error-presentation.mjs"
+        "scripts/test-account-error-presentation.mjs",
+        "scripts/test-account-host-read.mjs"
       ],
       "tokens": [
         "data-composer-trailing-controls",
@@ -1567,12 +1578,15 @@
         "thread/read",
         "account/usage/read",
         "CodexRequest",
-        "/wham/rate-limit-reset-credits/consume"
+        "/wham/rate-limit-reset-credits/consume",
+        "sendRequest",
+        "account/read"
       ],
       "paths": [],
       "checks": [
         "At normal and narrow widths, the inline account selector is a sibling of the native model measuring group, with no overlap or trailing row horizontal overflow. Preserve older inline mounts and reattach after native toolbar replacement.",
         "Verify the account plugin entry independently, native account/selector boundaries and controlled quota behavior. One-click primary promotion uses the existing local app server lifecycle when available and verifies the resulting identity. Verify live project/sidebar, local conversation history, profile settings and account persistence separately.",
+        "Read native owner and thread metadata through the local RPC manager when present. Keep dispatcher-only legacy hosts compatible, reject unready or ambiguous managers, and never replay a timed out read across transports. Distinguish manager open, manager request and legacy response timeouts.",
         "Recognize a duplicate quota scope only when a unique candidate store is used by the mounted composer subscriptions. Reject missing or ambiguous usage and keep legacy single-scope support.",
         "Qualify the loaded renderer's numbered RPC manager (dup, open, subscribe) and dispatcher, or the supported legacy manager and dispatcher. Missing or ambiguous roles cannot qualify the account channel; independent workspace checks still execute.",
         "Routing disabled: opening settings shows real two-window quota and assets for the signed-in primary and connected official children while leaving account routing and inference off; closing stops queued panel reads.",
@@ -1686,7 +1700,9 @@
         "scripts/test-version-feedback.mjs",
         "scripts/test-update-handoff.mjs",
         "scripts/test-activation-observer.ps1",
-        "scripts/test-same-version-install.ps1"
+        "scripts/test-same-version-install.ps1",
+        "crates/launcher/src/services/updates.rs",
+        "crates/launcher/src/process_guard.rs"
       ],
       "tokens": [
         "data-app-shell-main-surface",
@@ -1697,7 +1713,7 @@
         "Startup version number, checking indicator, latest and update-available feedback, failure, reduced motion and collapsed-tree feedback deferral. With intact controls, workspace loading defers the version assertion; a wrong running version after readiness or missing required controls is an issue.",
         "Footer manual recheck, no-change/ahead/available/error feedback, Later and focus restoration.",
         "Menu and footer share the update dialog. Check download percentage, package verification, single progress surface, and keep the dialog open when setup is visible. Exercise stale notifications, an early installer exit and an unconfirmed window.",
-        "The original version dialog advances from installation to hot activation and remains visible through renderer replacement. The normal setup finish page shows file installation completion. In the original dialog, only a visible target-version tree with a working Bridge confirms completion; distinguish timeout or loss of the target. Verify the native listener fast path on the original window and retain the full compatibility check for ambiguous listeners.",
+        "The original version dialog advances from installation to hot activation and remains visible through renderer replacement. The normal setup finish page shows file installation completion. In the original dialog, only a visible target-version tree with a working Bridge confirms completion; distinguish timeout or loss of the target. Verify the native listener fast path on the original window and retain the full compatibility check for ambiguous listeners. Check Windows 10 and 11 with a legacy updater and a pinned initiating port. Reject stale identities, unrelated ports and ambiguous roots. Record the activation stage on early exit.",
         "A confirmed stable release upgrade initiated by the footer opens its bundled release notes once after target renderer readiness. Legacy upgrade handoffs without entry metadata retain this behavior; explicit menu, failed, same-version and plugin-only operations remain silent. Check the committed but unconfirmed state, late activation, and first-look seeding from the previous public release when market history is absent. Manual notes opening remains independent and localized."
       ],
       "automatedChecks": [
@@ -2201,9 +2217,6 @@
     ],
     "e3344cd04ad5bdf8eb8d1dea91676a8fcca6feba32385ee4d90e4877cc17dda2": [
       "menu.repository"
-    ],
-    "53d16f912a375ffe9e1639bcaa6240a3c6ea3c209c9318b062ce78c0fd8c48fc": [
-      "menu.login-startup"
     ],
     "bc6bd1a02e41651cf432fbde358cd8fb1c9feb6c389a140e4d312362a9c998dc": [
       "menu.restart"
@@ -2877,10 +2890,6 @@
     "b5c14d9b909e0a6bb6f9152dfff5fe21ee2fb6d28a95e51bf88c92d4a3d9ff56": [
       "regression.tree-version-install"
     ],
-    "d8fefb377b68654da123b6c6574c612739ac1c84579a422098c3192d4b54ad75": [
-      "host.update-hot-activation",
-      "regression.tree-version-install"
-    ],
     "6be3b1566ed802674cb70336a43a0aba9f9abc792e41085f6bc03bec757a363d": [
       "menu.release-notes",
       "host.update-hot-activation"
@@ -2970,6 +2979,16 @@
       "host.plugin-surface-opacity",
       "background.nav-page-paint",
       "background.side-panel-paint"
+    ],
+    "14a13d1e33da19e16680ee5a4b0e71c3bff8e4417c6c0eb38f70515a2cde8950": [
+      "menu.login-startup"
+    ],
+    "21f5ee508d3718d5d90fcd176416b338cd40d5eeb2b88ee7def7935b5c2cbeb0": [
+      "host.account-native-channel"
+    ],
+    "14bda4d9f4a0867b770db94efb713fa9f319317ea12b03b325f7cb061f111716": [
+      "host.update-hot-activation",
+      "regression.tree-version-install"
     ]
   }
 }

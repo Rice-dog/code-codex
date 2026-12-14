@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Rice-dog/code-codex/releases"><img alt="版本" src="https://img.shields.io/badge/version-0.7.23-blue"></a>
+  <a href="https://github.com/Rice-dog/code-codex/releases"><img alt="版本" src="https://img.shields.io/badge/version-0.7.26-blue"></a>
   <a href="LICENSE"><img alt="许可证" src="https://img.shields.io/badge/license-MIT-green"></a>
   <img alt="支持 Windows 10 x64" src="https://img.shields.io/badge/platform-Windows%2010%2B%20x64-0078D4?logo=windows&logoColor=white">
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D20-brightgreen">
@@ -28,7 +28,7 @@ Code-Codex 是一个非官方社区项目，用来为 Codex Desktop 增加本地
 
 ![带语法高亮的 Code-Codex 代码预览](docs/screenshots/code-preview.png)
 
-当前版本 **v0.7.23** 统一文件树与官方侧栏高亮，修复对话摘要和 Dot 初始化页背景遮挡，细化兼容检测。见[发布说明](releases/README.md)。
+当前版本 **v0.7.26** 改进了 Windows 原窗口热更新和安装状态反馈，统一了登录自启开关。见[发布说明](releases/README.md)。
 
 有新版可升级时，版本号右侧显示低调的绿色小箭头；已是最新版时不显示箭头。
 
@@ -44,15 +44,15 @@ Code-Codex 是一个非官方社区项目，用来为 Codex Desktop 增加本地
 运行环境要求：Windows 10 版本 2004（build 19041）或更高版本、x64，
 并已安装官方稳定版 Codex/ChatGPT Desktop。
 
-- 推荐：`CodeCodex-0.7.23-x64-setup.exe`
-- 备选：`CodeCodex-0.7.23-x64.msi`
-- 便携包：`CodeCodex-0.7.23-x64.zip`
+- 推荐：`CodeCodex-0.7.26-x64-setup.exe`
+- 备选：`CodeCodex-0.7.26-x64.msi`
+- 便携包：`CodeCodex-0.7.26-x64.zip`
 - 独立卸载程序：`Uninstall-CodeCodex.exe`
 
 可以用下面的命令校验下载文件：
 
 ```powershell
-Get-FileHash .\CodeCodex-0.7.23-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\CodeCodex-0.7.26-x64-setup.exe -Algorithm SHA256
 ```
 
 然后和 [`SHA256SUMS.txt`](releases/SHA256SUMS.txt) 中的值对比。
@@ -71,7 +71,7 @@ v0.5.21 及更早公开版采用找不到原生入口时才创建独立入口的
 
 ### 集中目录与自定义安装
 
-EXE 使用紧凑白色品牌向导：客户区宽度保持720逻辑像素，整体窗口宽高比为3∶1.8，按实际屏幕 DPI 绘制文字和按钮，品牌图保持比例：Welcome → License Agreement → Installation Folder → Installing → Finish。阅读并同意 MIT 协议后，进入目录页；勾选 Custom installation 展开地址栏，点击 Install 后在同一窗口连续安装，成功后点击 Finish 关闭。默认 `%LOCALAPPDATA%\Programs\Code-Codex`，也可选择其他固定本地盘中的专用文件夹。已安装时更新沿用该目录；本版及以后版本的应用内自动更新在同一品牌窗口直接显示 Installing → Finish，跳过欢迎、协议和目录页。旧公开版 v0.4.4 首次升级到本版会显示完整向导，沿用原目录；这是预期兼容流程，尚未实际执行该旧版升级测试。需要搬迁时先普通卸载保留数据，再安装到新目录，安装器会复制保留的数据并保留原来源。MSI 可使用 `msiexec /i CodeCodex-0.7.23-x64.msi INSTALLFOLDER="D:\Apps\Code-Codex"` 指定目录。
+EXE 使用紧凑白色品牌向导：客户区宽度保持720逻辑像素，整体窗口宽高比为3∶1.8，按实际屏幕 DPI 绘制文字和按钮，品牌图保持比例：Welcome → License Agreement → Installation Folder → Installing → Finish。阅读并同意 MIT 协议后，进入目录页；勾选 Custom installation 展开地址栏，点击 Install 后在同一窗口连续安装，成功后点击 Finish 关闭。默认 `%LOCALAPPDATA%\Programs\Code-Codex`，也可选择其他固定本地盘中的专用文件夹。已安装时更新沿用该目录；本版及以后版本的应用内自动更新在同一品牌窗口直接显示 Installing → Finish，跳过欢迎、协议和目录页。旧公开版 v0.4.4 首次升级到本版会显示完整向导，沿用原目录；这是预期兼容流程，尚未实际执行该旧版升级测试。需要搬迁时先普通卸载保留数据，再安装到新目录，安装器会复制保留的数据并保留原来源。MSI 可使用 `msiexec /i CodeCodex-0.7.26-x64.msi INSTALLFOLDER="D:\Apps\Code-Codex"` 指定目录。
 
 - `versions/`：不可变程序版本；`integration/`：快捷方式与安装事务。
 - `data/`：文件树设置、插件参数与用户图片/视频；官方 Codex 账号、聊天、项目文件仍由官方客户端管理。
@@ -113,7 +113,7 @@ EXE 成功安装后保留当前版本与实际上一版，安全清理更旧的�
 生成可下载的 setup EXE、MSI 和 ZIP：
 
 ```powershell
-./scripts/package.ps1 -Version 0.7.23
+./scripts/package.ps1 -Version 0.7.26
 ```
 
 生成结果会写入 `releases/`。
@@ -309,7 +309,7 @@ releases/              已生成的可下载安装包
 
 通过 Code-Codex 启动时若原版 Codex 已打开，会提示是否关闭并通过 Code-Codex 重新打开，并提醒正在运行的任务和未保存的内容可能中断。可勾选“以后自动执行”，取消或关闭弹窗则保留当前会话；正常退出超时不会强制终止。授权撤销与验证边界见[启动冲突恢复](docs/startup-conflict-recovery.md)。
 
-顶部 **Code-Codex** 菜单提供“登录 Windows 时启动 Code-Codex”开关，默认关闭，可随时取消。只注册当前用户的 Code-Codex 启动项，不修改原版 Codex 自启，也不自动授予关闭原版的权限；升级保留选择，卸载移除启动项。详情和命令行取消方式见[登录自启](docs/login-startup.md)。
+顶部 **Code-Codex** 菜单中的“开机自启 Codex”统一控制登录启动。开启后由 Code-Codex 启动 Codex，关闭后两者都不再随登录启动。操作不会关闭当前会话。详见[登录自启](docs/login-startup.md)。
 
 `target/`、`node_modules/`、`dist/`、`artifacts/` 等生成目录会被 Git 忽略。源码包含 Rust 单元/集成测试、scripts 下的浏览器与 PowerShell 验证，以及 `.github/workflows/architecture.yml` 的公共合同检查。Windows 原生窗口、官方客户端和 Office 等能力需要在具备相应环境时单独验收。
 

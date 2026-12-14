@@ -516,6 +516,8 @@ fn update_activation_check(document: &Value) -> Value {
             } else {
                 check(id, "manual", "local-install-receipt", "An exact-build activation receipt is available. The current document has not confirmed that UI build.")
             },
+        Some("no-verified-running-target" | "official-process-running-without-verified-listener" | "official-package-required") if activation["inApp"] == true =>
+            check(id, "issue", "local-install-receipt", "In-app update committed files but did not recover the initiating Codex window."),
         Some("readiness-timeout" | "process-exited" | "activation-error" | "ready") =>
             check(id, "issue", "local-install-receipt", "The files were installed, but the installer did not produce a valid current-window readiness receipt."),
         _ => unmatched(),

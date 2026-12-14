@@ -63,7 +63,7 @@ try{
  await check('Left arrow returns to last native menu',`popup.hidden&&help.getAttribute('aria-expanded')==='true'`);
  await ev(`closeNative();trigger.click();${settle}`);
  await check('Default off; refresh never registers startup',`item.getAttribute('aria-checked')==='false'&&!item.disabled&&fixture.writes.length===0`);
- await check('Checkbox has a normal right-side check and no leading spacer',`item.getAttribute('role')==='menuitemcheckbox'&&item.lastElementChild.dataset.codeCodexMenuCheck==='true'&&item.lastElementChild.querySelector('svg')?.getAttribute('viewBox')==='0 0 17 17'&&item.lastElementChild.hidden&&item.firstElementChild.textContent==='Start Code-Codex at login'&&item.firstElementChild.getBoundingClientRect().left===popup.firstElementChild.getBoundingClientRect().left+16`);
+ await check('Checkbox has a normal right-side check and no leading spacer',`item.getAttribute('role')==='menuitemcheckbox'&&item.lastElementChild.dataset.codeCodexMenuCheck==='true'&&item.lastElementChild.querySelector('svg')?.getAttribute('viewBox')==='0 0 17 17'&&item.lastElementChild.hidden&&item.firstElementChild.textContent==='Start Codex at login'&&item.firstElementChild.getBoundingClientRect().left===popup.firstElementChild.getBoundingClientRect().left+16`);
  await ev(`fixture.deferRead=true;trigger.click();trigger.click();`);
  await check('Slow refresh keeps foreground fully opaque but blocks clicks',`item.disabled&&item.getAttribute('aria-busy')==='true'&&getComputedStyle(item).opacity==='1'`);
  await ev(`item.click();`);
@@ -71,7 +71,7 @@ try{
  await ev(`fixture.deferRead=false;fixture.finishRead();${settle}`);
  await check('Read completion retains the same text opacity',`!item.disabled&&getComputedStyle(item).opacity==='1'&&item.getAttribute('aria-busy')==='false'`);
  await ev(`item.click();${settle}`);await wait(`!!document.querySelector('[data-code-codex-application-dialog]')`);
- await check('English title/body/buttons replace browser origin UI',`(()=>{const d=document.querySelector('[data-code-codex-application-dialog]'),s=d.querySelector('[data-code-codex-dialog-content]').shadowRoot;return d.open&&d.getAttribute('aria-label')==='Enable Code-Codex login startup?'&&s.querySelector('p').textContent==='When enabled, signing in to Windows will automatically start Codex through Code-Codex. This will not close the Codex session currently running.'&&s.querySelector('[data-accept]').textContent==='OK'&&s.activeElement===s.querySelector('[data-cancel]')&&!s.textContent.includes('app://')})()`);
+ await check('English title/body/buttons replace browser origin UI',`(()=>{const d=document.querySelector('[data-code-codex-application-dialog]'),s=d.querySelector('[data-code-codex-dialog-content]').shadowRoot;return d.open&&d.getAttribute('aria-label')==='Enable Code-Codex login startup?'&&s.querySelector('p').textContent==='Only Code-Codex will start Codex at Windows sign-in. Turning this off disables login startup for both apps. This will not close the Codex session currently running.'&&s.querySelector('[data-accept]').textContent==='OK'&&s.activeElement===s.querySelector('[data-cancel]')&&!s.textContent.includes('app://')})()`);
  await ev(`window.hostReset=document.createElement('style');hostReset.textContent='dialog{position:fixed;inset:0;margin:0}';document.head.append(hostReset)`);
  await check('Dialog remains centered under the actual host margin/inset reset',`(()=>{const r=document.querySelector('[data-code-codex-application-dialog]').getBoundingClientRect();return Math.abs(r.left+r.width/2-innerWidth/2)<1&&Math.abs(r.top+r.height/2-innerHeight/2)<1})()`);
  await browser.command('Emulation.setDeviceMetricsOverride',{width:640,height:480,deviceScaleFactor:1,mobile:false});
@@ -96,7 +96,7 @@ try{
  await shot('confirm-en');await answer(false);
  await check('Cancel leaves OS state untouched',`fixture.writes.length===0&&!fixture.enabled&&!item.disabled`);
  await ev(`setLocale('zh-CN');item.click();${settle}`);
- await check('Simplified Chinese title/message/buttons follow global locale',`(()=>{const d=document.querySelector('[data-code-codex-application-dialog]'),s=d.querySelector('[data-code-codex-dialog-content]').shadowRoot;return d.getAttribute('aria-label')==='是否开启 Code-Codex 开机自启？'&&s.querySelector('p').textContent==='开启后，登录 Windows 时将自动通过 Code-Codex 启动 Codex。此操作不会关闭当前正在运行的 Codex。'&&s.querySelector('[data-accept]').textContent==='确定'&&s.querySelector('[data-cancel]').textContent==='取消'})()`);
+ await check('Simplified Chinese title/message/buttons follow global locale',`(()=>{const d=document.querySelector('[data-code-codex-application-dialog]'),s=d.querySelector('[data-code-codex-dialog-content]').shadowRoot;return d.getAttribute('aria-label')==='是否开启 Code-Codex 开机自启？'&&s.querySelector('p').textContent==='登录 Windows 时将只通过 Code-Codex 启动 Codex。关闭此开关会同时关闭两者的开机自启。当前会话不受影响。'&&s.querySelector('[data-accept]').textContent==='确定'&&s.querySelector('[data-cancel]').textContent==='取消'})()`);
  await check('Chinese dialog center follows content height',`(()=>{const r=document.querySelector('[data-code-codex-application-dialog]').getBoundingClientRect();return Math.abs(r.left+r.width/2-innerWidth/2)<1&&Math.abs(r.top+r.height/2-innerHeight/2)<1})()`);
  await shot('confirm-zh');await ev(`setLocale('en');${settle}`);
  await check('Already-open confirmation updates language without recreation',`document.querySelector('[data-code-codex-application-dialog] [data-code-codex-dialog-content]').shadowRoot.querySelector('[data-accept]').textContent==='OK'`);
@@ -111,7 +111,7 @@ try{
  await ev(`fixture.writeError=false;item.click();${settle}`);
  await check('Uncertain write only allows explicit revoke',`fixture.writes.at(-1)===false&&!fixture.enabled&&!document.querySelector('[data-code-codex-application-dialog]')`);
  await ev(`fixture.readError=true;trigger.click();trigger.click();${settle}`);
- await check('Read failure offers explicit revoke',`!item.disabled&&item.firstElementChild.textContent==='关闭开机自启 Code-Codex'`);
+ await check('Read failure offers explicit revoke',`!item.disabled&&item.firstElementChild.textContent==='关闭开机自启 Codex'`);
  await ev(`item.click();${settle}`);
  await check('Revoke does not require reading prior state',`fixture.writes.at(-1)===false`);
  await ev(`fixture.readError=false;fixture.supported=false;trigger.click();trigger.click();${settle}`);
@@ -140,7 +140,7 @@ try{
  await check('Reconcile keeps one menu instance',`document.querySelectorAll('#code-codex-application-menu-trigger').length===1&&fixture.writes.length===readsBefore`);
  await ev(`setLocale('zh-CN');trigger.click();${settle}`);
  await check('System actions are grouped at bottom in visual and keyboard order',`(()=>{const rows=[...popup.children];const login=popup.querySelector('[data-code-codex-login-startup]'),restart=popup.querySelector('[data-code-codex-restart]'),uninstall=popup.querySelector('[data-code-codex-uninstall]');return login.nextElementSibling===restart&&restart.nextElementSibling===uninstall&&login.previousElementSibling?.getAttribute('role')==='separator'&&rows.at(-1)===uninstall;})()`);
- await check('Chinese login label puts action before product',`document.querySelector('[data-code-codex-login-startup]').textContent==='开机自启 Code-Codex'`);
+ await check('Chinese login label puts action before product',`document.querySelector('[data-code-codex-login-startup]').textContent==='开机自启 Codex'`);
  await check('Restart label follows Chinese',`document.querySelector('[data-code-codex-restart]').textContent==='重启 Code-Codex'`);
  await ev(`setLocale('en');${settle}`);
  await check('Restart label follows English',`document.querySelector('[data-code-codex-restart]').textContent==='Restart Code-Codex'`);
