@@ -625,7 +625,7 @@ pub(super) async fn activate(args: ActivateArgs) -> Result<(), AppError> {
         return Ok(());
     }
     let executable = installation.executable.clone();
-    let activation_target = tokio::task::spawn_blocking(move || discover_activation_target(&executable))
+    let activation_target = tokio::task::spawn_blocking(move || discover_activation_target(&executable, args.update_port))
         .await
         .map_err(|error| {
             ProcessGuardError::OwnershipUnknown.context("activate ownership worker", error)
@@ -650,7 +650,7 @@ pub(super) async fn activate(args: ActivateArgs) -> Result<(), AppError> {
         "launcher",
         "activation lifetime",
         "attached",
-        json!({"code":"CC-SESSION-OWNER-001","pid":observed_process.pid(),"listenerProof":proof,"retainedHandle":true,"terminationRights":false,"idlePolicy":"recover-until-process-exit"}),
+        json!({"code":"CC-SESSION-OWNER-001","pid":observed_process.pid(),"listenerProof":proof,"initiatingPortMatched":args.update_port==Some(port),"retainedHandle":true,"terminationRights":false,"idlePolicy":"recover-until-process-exit"}),
     );
     record_renderer_port(port);
     record_listener_verified();

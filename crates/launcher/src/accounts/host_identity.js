@@ -1,24 +1,21 @@
 (async()=>{
- const namespace=await (__HOST_SHARED__.includes("#cc-host=")?loadHostNamespace(__HOST_SHARED__):import(__HOST_SHARED__));const dispatcher=namespace[__HOST_DISPATCHER__];
+ const namespace=await (__HOST_SHARED__.includes("#cc-host=")?loadHostNamespace(__HOST_SHARED__):import(__HOST_SHARED__));
+ const channel=accountHostReadChannel(namespace,__HOST_DISPATCHER__);
+ const budget=createAccountHostDeadline(8000);
  const started=Date.now(),deadline=started+8000,steps=[];let attempts=0;
  const reasons=new Map([
   ['workspace routing discovery failed','workspace-routing-discovery-failed'],
   ['workspace routing discovery timed out','workspace-routing-discovery-timeout'],
   ['Workspace routing is unavailable','workspace-routing-unavailable']
  ]);
- const failure=(code,reason,rpcCode=null)=>({failure:{code,reason,rpcCode,attempts,elapsedMs:Date.now()-started,steps}});
- const read=()=>new Promise(resolve=>{
-  const id='code-codex-owner-'+crypto.randomUUID();let unsubscribe,done=false;
-  const finish=value=>{if(done)return;done=true;clearTimeout(timer);unsubscribe?.();resolve(value);};
-  const timer=setTimeout(()=>finish({timeout:true}),Math.max(1,deadline-Date.now()));
-  try{
-   unsubscribe=dispatcher.subscribe('mcp-response',event=>{if(event.message?.id===id)finish({message:event.message});});
-   dispatcher.dispatchMessage('mcp-request',{hostId:'local',request:{id,method:'account/read',params:{refreshToken:false}},priority:'interactive',timeoutMs:Math.max(1,deadline-Date.now())});
-  }catch{finish({transport:true});}
- });
+ const failure=(code,reason,rpcCode=null)=>({failure:{code,reason,rpcCode,attempts,elapsedMs:Date.now()-started,steps,transport:channel.name}});
+ try{
  for(;;){
-  attempts++;const response=await read();
-  if(response.timeout||Date.now()>deadline)return failure('ACCOUNT_HOST_TIMEOUT','official-read-timeout');
+  attempts++;const response=await channel.read('account/read',{refreshToken:false},Math.max(1,deadline-Date.now()),budget);
+  if(response.timeout||Date.now()>deadline){
+   steps.push({attempt:attempts,phase:response.phase??'late-response',elapsedMs:Date.now()-started});
+   return failure('ACCOUNT_HOST_TIMEOUT','official-read-timeout');
+  }
   if(response.transport)return failure('ACCOUNT_HOST_IDENTITY','official-read-transport');
   const message=response.message,error=message.error;
   if(error){
@@ -39,6 +36,7 @@
   if(typeof result.account.email!=='string'||!result.account.email||result.account.email.length>=320)return failure('ACCOUNT_HOST_IDENTITY','official-account-schema');
   const workspace=result.workspaceRouting?.chatgptAccountId;
   if(workspace!=null&&(typeof workspace!=='string'||!workspace||workspace.length>=256))return failure('ACCOUNT_HOST_IDENTITY','official-routing-schema');
-  return {email:result.account.email,plan:typeof result.account.planType==='string'&&/^[a-z][a-z0-9_-]{0,39}$/i.test(result.account.planType)?result.account.planType:null,workspace:workspace??null,observation:{attempts,elapsedMs:Date.now()-started,recovered:attempts>1,steps}};
+  return {email:result.account.email,plan:typeof result.account.planType==='string'&&/^[a-z][a-z0-9_-]{0,39}$/i.test(result.account.planType)?result.account.planType:null,workspace:workspace??null,observation:{attempts,elapsedMs:Date.now()-started,recovered:attempts>1,steps,transport:channel.name}};
  }
+ }finally{budget.dispose();}
 })()

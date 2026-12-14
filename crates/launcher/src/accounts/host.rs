@@ -13,7 +13,7 @@ use tokio_tungstenite::tungstenite::Message;
 /// Fixed native read operations, through the exact qualified dispatcher. Never returns auth tokens.
 pub async fn thread_metadata(endpoint: CdpEndpoint, id: &str) -> Result<Value> {
     let expression = format!(
-        r#"(async()=>{{const m=await loadHostNamespace({});const d=m[{}];const id='cc-shared-'+crypto.randomUUID();const r=await new Promise((resolve,reject)=>{{let off;const timer=setTimeout(()=>{{off?.();reject(Error('Thread metadata timed out'));}},8000);off=d.subscribe('mcp-response',e=>{{if(e.message?.id!==id)return;off();clearTimeout(timer);resolve(e.message);}});d.dispatchMessage('mcp-request',{{hostId:'local',request:{{id,method:'thread/read',params:{{threadId:{},includeTurns:false}}}},priority:'interactive',timeoutMs:8000}});}});if(r.error)throw Error('Thread metadata unavailable');const t=r.result.thread;return {{id:t.id,path:t.path,cwd:t.cwd,status:t.status,modelProvider:t.modelProvider}};}})()"#,
+        r#"(async()=>{{const m=await loadHostNamespace({});const channel=accountHostReadChannel(m,{});const deadline=createAccountHostDeadline(8000);try{{const response=await channel.read('thread/read',{{threadId:{},includeTurns:false}},8000,deadline);const t=response.message?.result?.thread;if(!t)throw Error('Thread metadata unavailable');return {{id:t.id,path:t.path,cwd:t.cwd,status:t.status,modelProvider:t.modelProvider}};}}finally{{deadline.dispose();}}}})()"#,
         profile()["shared"],profile()["dispatcherExport"],json!(id)
     );
     evaluate(endpoint, &expression).await
@@ -32,7 +32,7 @@ fn evaluation_failure(details:&Value)->AccountError {
     AccountError::new("ACCOUNT_PROTOCOL",format!("Native host evaluation failed. stage=renderer-evaluate; exceptionClass={class}; line={}; operation outcome was not verified.",line.map(|v|v.to_string()).unwrap_or_else(||"unavailable".into())))
 }
 fn module_expression(expression:&str)->String {
-    format!("(async()=>{{{};{};return await ({});}})()",include_str!("host_rpc_deadline.js"),include_str!("../../../../resources/account-host-capabilities.js").replace("export ",""),expression)
+    format!("(async()=>{{{};{};{};return await ({});}})()",include_str!("host_rpc_deadline.js"),include_str!("../../../../resources/account-host-capabilities.js").replace("export ",""),include_str!("host_read.js"),expression)
 }
 pub(crate) async fn evaluate(endpoint: CdpEndpoint, expression: &str) -> Result<Value> {
     evaluate_budget(endpoint,expression,Duration::from_secs(12)).await
@@ -201,7 +201,7 @@ pub async fn observe(endpoint: CdpEndpoint) -> Result<Owner> {
             if let Some(failure)=account.get("failure") {
                 let code=match failure["code"].as_str(){Some("ACCOUNT_WORKSPACE_ROUTING")=>"ACCOUNT_WORKSPACE_ROUTING",Some("ACCOUNT_HOST_TIMEOUT")=>"ACCOUNT_HOST_TIMEOUT",Some("ACCOUNT_SIGN_IN")=>"ACCOUNT_SIGN_IN",_=>"ACCOUNT_HOST_IDENTITY"};
                 let reason=failure["reason"].as_str().filter(|v|v.len()<=64&&v.bytes().all(|c|c.is_ascii_lowercase()||c==b'-')).unwrap_or("official-read-invalid-result");
-                crate::runtime_log::record("accounts","account.host-read","failed",json!({"stage":"official-owner-read","errorCode":code,"reason":reason,"rpcCode":failure["rpcCode"].as_i64(),"attempts":failure["attempts"].as_u64(),"durationMs":failure["elapsedMs"].as_u64(),"steps":failure["steps"],"taskSent":false,"credentialsChanged":false,"accountStateChanged":false}));
+                crate::runtime_log::record("accounts","account.host-read","failed",json!({"stage":"official-owner-read","transport":failure["transport"],"errorCode":code,"reason":reason,"rpcCode":failure["rpcCode"].as_i64(),"attempts":failure["attempts"].as_u64(),"durationMs":failure["elapsedMs"].as_u64(),"steps":failure["steps"],"taskSent":false,"credentialsChanged":false,"accountStateChanged":false}));
                 return Err(AccountError::new(code,format!("Official account observation failed. stage=official-owner-read; reason={reason}; rpcCode={}; attempts={}; elapsedMs={}; taskSent=false; credentialsChanged=false; existing account state retained. Retry the read after connectivity or the official workspace recovers.",failure["rpcCode"].as_i64().map(|v|v.to_string()).unwrap_or_else(||"unavailable".into()),failure["attempts"].as_u64().unwrap_or(0),failure["elapsedMs"].as_u64().unwrap_or(0))));
             }
             if account["observation"]["recovered"]==true {

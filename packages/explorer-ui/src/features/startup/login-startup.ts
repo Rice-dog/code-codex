@@ -50,7 +50,7 @@ export class LoginStartupController {
       if (!this.disposed) this.accept(value);
     } catch {
       // If inspection fails, expose only explicit revocation, never guess that
-      // a fresh enable is safe. The CLI provides the same recovery command.
+      // a fresh enable is safe.
       if (!this.disposed) { this.state = undefined; this.failed = true; }
     } finally {
       this.refreshing = false;
@@ -73,7 +73,7 @@ export class LoginStartupController {
       if (!this.disposed) {
         this.state = undefined;
         this.failed = true;
-        window.alert(`Login startup could not be confirmed. Click the menu item to turn it off, or use code-codex login-startup --disable.\n${String(error)}`);
+        window.alert(`Login startup could not be confirmed. Check Windows Startup Apps and retry.\n${String(error)}`);
       }
     } finally {
       this.pending = false;

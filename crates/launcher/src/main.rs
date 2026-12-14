@@ -229,6 +229,8 @@ struct ActivateArgs {
     channel: ChannelPreference,
     #[arg(long, hide = true)]
     activation_worker: bool,
+    #[arg(long, hide = true)]
+    update_port: Option<u16>,
 }
 
 #[derive(Debug, Args)]

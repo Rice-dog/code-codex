@@ -1,38 +1,16 @@
 # Windows login startup
 
-Open the top **Code-Codex** application menu and toggle **Start Code-Codex when I
-sign in**. This feature is off by default; installation, upgrade, menu inspection
-and ordinary launches never opt a user in. Enabling requires an explicit
-confirmation. Turning it off removes only Code-Codex's current-user entry and
-does not close a running application.
-
-The Chinese menu label is **Code-Codex 开机自启**. As described below, this starts
-Code-Codex after Windows sign-in, not before a user logs in.
-
-The registry entry itself is the source of truth; no second settings boolean can
-silently restore a choice removed in Windows. This registers a login launch,
-not a service running before sign-in. Windows may delay it or additionally
-disable it in Startup Apps/Task Manager; that OS-level control is not overridden.
+Open **Code-Codex → Start Codex at login** (开机自启 Codex). The checkmark reflects either the managed entry or the official startup task. Installation and upgrades never opt you in.
 
 ## Existing official Codex startup
 
-The official app's startup setting is left untouched. Enabling login startup
-does **not** grant permission to close or interrupt official Codex sessions.
-If the official app is already running without a debugging port, the separate
-[startup-conflict recovery](startup-conflict-recovery.md) consent still applies.
-Its optional remembered permission remains independently revocable. A
-debug-managed existing session is preserved and the automatic launch quietly
-returns instead of showing a duplicate-start error.
+When you confirm, Code-Codex registers its own launcher and disables the official startup task for this Windows user to avoid duplicate launches. Turning the switch off disables both. If Windows policy prevents the change, check Startup Apps. The switch does not grant permission to close any running session. The separate [startup conflict setting](startup-conflict-recovery.md) still applies.
 
-Windows does not guarantee the order of Run entries. This is not a guarantee
-against every simultaneous-launch race. Users who want just one login entry can
-manually disable the official app's own startup setting; Code-Codex never does
-that on their behalf. A queued Code-Codex login command rechecks registration and
-does nothing after registration has been removed or cannot be verified.
+Windows may delay startup. A queued Code-Codex login command rechecks registration and exits if it cannot verify it. The CLI and uninstaller only manage the Code-Codex entry.
 
 ## Storage and lifecycle
 
-The sole value is `CodeCodexLogin` under
+The managed entry is `CodeCodexLogin` under
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`:
 
 ```text

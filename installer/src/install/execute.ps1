@@ -336,14 +336,24 @@ Publish-CodeCodexUpdateMarker 'files-installed' 'committed'
 try {
     if ($NoActivate) { $script:ActivationReport=[ordered]@{outcome='explicitly-skipped';code='CC-INSTALL-ACTIVATE-006'} }
     else {
-        $activation=Start-Process -FilePath $installedCommandLine -ArgumentList @("activate") -WindowStyle Hidden -PassThru
-        $script:ActivationReport=[ordered]@{outcome='waiting';code='CC-INSTALL-ACTIVATE-003';pid=$activation.Id;expectedVersion=$Version;installationCommitted=$true}
+        $activationArgs = @('activate')
+        if ($env:CLE_UPDATE_WINDOW_READY -and $env:CLE_UPDATE_PORT) {
+            $port = [uint16]$env:CLE_UPDATE_PORT
+            if (!$port) { throw 'Invalid update listener port.' }
+            $activationArgs += @('--update-port', $port)
+        }
+        $activation=Start-Process -FilePath $installedCommandLine -ArgumentList $activationArgs -WorkingDirectory $VersionRoot -WindowStyle Hidden -PassThru
+        $script:ActivationReport=[ordered]@{outcome='waiting';code='CC-INSTALL-ACTIVATE-003';pid=$activation.Id;expectedVersion=$Version;installationCommitted=$true;inApp=[bool]$env:CLE_UPDATE_WINDOW_READY}
         $watch=[Diagnostics.Stopwatch]::StartNew()
         while ($watch.ElapsedMilliseconds -lt 45000) {
-            $log=Get-ChildItem -LiteralPath (Join-Path $InstallRoot 'logs\runtime') -Filter ('*-'+$activation.Id+'.jsonl') -File -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($log -and $log.Length -le 5MB) {
-                foreach ($line in @(Get-Content -LiteralPath $log.FullName -Tail 160 -ErrorAction SilentlyContinue)) {
+            $log=Get-ChildItem -LiteralPath (Join-Path $InstallRoot 'logs\runtime') -Filter ('*-'+$activation.Id+'.jsonl') -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+            if ($log -and $log.Length -le 5MB -and $log.LastWriteTimeUtc -ge $activation.StartTime.ToUniversalTime().AddSeconds(-1)) {
+                foreach ($line in @(Get-Content -LiteralPath $log.FullName -Encoding UTF8 -Tail 160 -ErrorAction SilentlyContinue)) {
                     try { $event=$line|ConvertFrom-Json -ErrorAction Stop } catch { continue }
+                    if ($event.source -eq 'launcher') {
+                        if ($event.action -eq 'startup diagnostic') { $script:ActivationReport.supportCode=$event.details.supportCode }
+                        elseif ($event.action -notin @('exit','session')) { $script:ActivationReport.stage=$event.action }
+                    }
                     if ($event.source -eq 'launcher' -and $event.action -eq 'activation lifetime' -and $event.outcome -eq 'delegated' -and $event.details.version -eq $Version -and [int]$event.details.pid -gt 0) {
                         $worker=[Diagnostics.Process]::GetProcessById([int]$event.details.pid)
                         if (-not [string]::Equals($worker.MainModule.FileName,$installedCommandLine,[StringComparison]::OrdinalIgnoreCase) -or $worker.StartTime.ToUniversalTime() -lt $activation.StartTime.ToUniversalTime().AddSeconds(-1)) { throw 'CC-ACTIVATE-LIFETIME-004: The delegated activation identity did not match the installed executable.' }
@@ -381,6 +391,10 @@ catch {
 
 Save-CodeCodexInstallReport 'passed'
 $updateResult = if ($script:ActivationReport.outcome -eq 'ready') { 'ready' } else { 'unconfirmed' }
+if ($env:CLE_UPDATE_PORT -and $updateResult -eq 'unconfirmed') {
+    $detail = $script:ActivationReport | Select-Object code,outcome,stage,supportCode,elapsedMs,exitCode
+    Publish-CodeCodexUpdateMarker 'activation-detail' ($detail | ConvertTo-Json -Compress)
+}
 Publish-CodeCodexUpdateMarker 'activation-result' $updateResult
 Write-Host ('CODECODEX_ACTIVATION_STATE='+$script:ActivationReport.outcome)
 Write-Host "Code-Codex managed shortcut: $managedShortcut"

@@ -296,6 +296,32 @@ fn command_line(handle: HANDLE) -> Option<String> {
     command_text(&buffer)
 }
 
+// Only collect the browser switch for matching image names. The caller
+// authenticates the image, generation and listener before using the port.
+pub(crate) fn activation_candidates(image: &Path) -> Result<Vec<(u32, u16, u64)>, ProcessGuardError> {
+    use windows_sys::Win32::{Foundation::FILETIME, System::Threading::GetProcessTimes};
+    let name = image.file_name().ok_or_else(|| failure("official file name"))?.to_string_lossy();
+    let mut candidates = Vec::new();
+    for entry in capture_entries(Instant::now(), Duration::from_millis(1500))? {
+        let len = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
+        if !String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case(&name) { continue; }
+        let pid = entry.th32ProcessID;
+        let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, 0, pid) };
+        if raw.is_null() { return Err(failure("activation process handle")); }
+        let _handle = unsafe { OwnedHandle::from_raw_handle(raw) };
+        let line = command_line(raw).ok_or_else(|| failure("activation browser switches"))?;
+        let Some(port) = crate::process_guard::loopback_debugging_port(&line) else { continue; };
+        let mut times = [FILETIME::default(); 4];
+        let t = times.as_mut_ptr();
+        if unsafe { GetProcessTimes(raw, t, t.add(1), t.add(2), t.add(3)) } == 0 {
+            return Err(failure("activation process generation"));
+        }
+        let ticks = ((times[0].dwHighDateTime as u64) << 32) | times[0].dwLowDateTime as u64;
+        candidates.push((pid, port, ticks.saturating_sub(116444736000000000) / 10000));
+    }
+    Ok(candidates)
+}
+
 pub(crate) fn is_running(image: &Path) -> Result<bool, ProcessGuardError> {
     inspect_with_policy(image, false)
 }

@@ -519,6 +519,7 @@ fn installer_exit_recovers_coalesced_receipts_and_preserves_exact_commit() {
 pub(super) fn launch_downloaded_update(
     update: DownloadedUpdate,
     progress: UpdateProgress,
+    port: Option<u16>,
 ) -> Result<UpdateInstallResult, BridgeError> {
     if UPDATE_INSTALLER_ACTIVE.swap(true, Ordering::AcqRel) {
         return Err(update_busy_error());
@@ -529,17 +530,25 @@ pub(super) fn launch_downloaded_update(
     let installed_path = directory.join("files-installed");
     let activation_path = directory.join("activation-result");
     let receipt = std::sync::Arc::new(std::sync::Mutex::new(InstallReceipt::default()));
+    let detail_path = directory.join("activation-detail");
+    let report = move |phase: &str| {
+        let detail = if phase == "activation unconfirmed" {
+            std::fs::read_to_string(&detail_path).ok()
+                .and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| json!({}))
+        } else { json!({}) };
+        progress.publish(phase, detail);
+    };
     let mut observer = notify::recommended_watcher({
         let installed = installed_path.clone();
         let activation = activation_path.clone();
-        let progress = progress.clone();
+        let report = report.clone();
         let receipt = receipt.clone();
         move |event: notify::Result<notify::Event>| {
             let Ok(event) = event else { return };
             if (event.paths.contains(&activation) || event.paths.contains(&installed))
                 && let Ok(mut receipt) = receipt.lock()
             {
-                receipt.observe(&installed, &activation, false, |phase| progress.publish(phase, json!({})));
+                receipt.observe(&installed, &activation, false, &report);
             }
         }
     }).ok();
@@ -556,6 +565,7 @@ pub(super) fn launch_downloaded_update(
     );
     let mut child = Command::new(&update.installer_path)
         .env("CLE_UPDATE_WINDOW_READY", &ready_path)
+        .env("CLE_UPDATE_PORT", port.map(|p| p.to_string()).unwrap_or_default())
         .env("CLE_UPDATE_TRACK_INSTALL", if tracking { "1" } else { "0" })
         .spawn()
         .map_err(|error| {
@@ -576,10 +586,11 @@ pub(super) fn launch_downloaded_update(
         let _ = child.wait();
         drop(observer);
         if tracking && let Ok(mut receipt) = receipt.lock() {
-            receipt.observe(&installed_path, &activation_path, true, |phase| progress.publish(phase, json!({})));
+            receipt.observe(&installed_path, &activation_path, true, &report);
         }
         let _ = std::fs::remove_file(installed_path);
         let _ = std::fs::remove_file(activation_path);
+        let _ = std::fs::remove_file(retained_directory.join("activation-detail"));
         UPDATE_INSTALLER_ACTIVE.store(false, Ordering::Release);
         let _ = std::fs::remove_file(installer_path);
         let _ = std::fs::remove_file(ready_path);
@@ -641,6 +652,7 @@ pub(super) fn await_installer_window(
 pub(super) fn launch_downloaded_update(
     _update: DownloadedUpdate,
     _progress: UpdateProgress,
+    _port: Option<u16>,
 ) -> Result<UpdateInstallResult, BridgeError> {
     Err(BridgeError::new(
         "UPDATE_INSTALL_UNSUPPORTED",
