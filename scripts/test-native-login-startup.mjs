@@ -37,7 +37,9 @@ async function clickNative(){const p=await ev(`(()=>{window.nativeClicks=0;const
 try{
  await ev(`(async()=>{const canvas=document.createElement('canvas');canvas.width=160;canvas.height=90;const ctx=canvas.getContext('2d');ctx.fillStyle='#147894';ctx.fillRect(0,0,160,90);const stream=canvas.captureStream(15),chunks=[],rec=new MediaRecorder(stream,{mimeType:'video/webm'});const blob=await new Promise(ok=>{rec.ondataavailable=e=>chunks.push(e.data);rec.onstop=()=>{clearInterval(timer);stream.getTracks().forEach(t=>t.stop());ok(new Blob(chunks,{type:'video/webm'}));};const timer=setInterval(()=>ctx.fillRect(0,0,160,90),60);rec.start();setTimeout(()=>rec.stop(),1600);});const db=await new Promise(ok=>{const req=indexedDB.open('code-codex-startup-transition',1);req.onupgradeneeded=()=>req.result.createObjectStore('video',{keyPath:'id'});req.onsuccess=()=>ok(req.result);});await new Promise(ok=>{const tx=db.transaction('video','readwrite');tx.objectStore('video').put({id:'audit',blob,name:'Audit.webm',duration:1.6,size:blob.size,type:'video/webm'});tx.oncomplete=ok;});db.close();localStorage.setItem('code-codex:startup-transition:v1',JSON.stringify({enabled:true,source:'video',selectedVideoId:'audit',clipStart:0,clipEnd:1.5,playbackRate:1,minimumVisiblePercent:0,fadePercent:10,videoBrightness:1,videoFit:'cover'}));})()`);
  await browser.command('Page.enable');
- await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:player+'\n'+login+'\n'+early});
+ await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:player+'\n'+login+`
+if(location.pathname.startsWith('/sidebar'))window.__CODE_CODEX_STARTUP_PRESENTATION__={managed:true,expiresAt:Date.now()+15000,committed:false};
+`+early});
  for(const [name,html] of layouts){
   await browser.command('Page.navigate',{url:url+'/'+name});await wait(`window.__CODE_CODEX_EARLY_STARTUP_STATUS__?.stage==='playing'`);
   await native(html);await wait(`window.__CODE_CODEX_EARLY_STARTUP_STATUS__?.stage==='complete'`);
@@ -46,6 +48,26 @@ try{
   assert.ok(await ev(`window[Symbol.for('code-codex:runtime-events:v1')].events.some(e=>e.action==='readiness evidence'&&e.details.loginLayout===${JSON.stringify(name)}&&e.details.loginEnabledControls===1)`));check(`${name}: English readiness evidence includes layout and enabled controls`);
  }
  const current=layouts[1][1],legacy=layouts[0][1],main='<main class="main-surface" style="height:300px"><form>Ready</form></main><nav data-app-navigation-rail></nav>';
+ await browser.command('Page.navigate',{url:url+'/sidebar'});
+ await wait("window.__CODE_CODEX_STARTUP_PRESENTATION__?.prepare?.()==='frame-ready'");
+ assert.equal(await ev('window.__CODE_CODEX_STARTUP_PRESENTATION__.reveal()'),'revealed');
+ await ev("document.getElementById('native').style.zIndex='1'");
+ await native(main+'<aside class="app-shell-left-panel"><div style="opacity:.45"><nav class="sidebar-navigation">Chats</nav></div></aside>');
+ await wait("window[Symbol.for('code-codex:runtime-events:v1')].events.some(e=>e.action==='readiness evidence'&&e.details.sidebarReady===false)");
+ assert.equal(await ev("!!document.querySelector('body > .code-codex-startup-host')"),true);
+ assert.equal(await ev("document.elementFromPoint(10,10)===document.querySelector('.code-codex-startup-host')"),true);
+ await delay(1150);
+ assert.equal(await ev("window[Symbol.for('code-codex:startup-transition:controller:v1')].phase"),'loading');
+ await ev("document.querySelector('.sidebar-navigation').parentElement.style.opacity='1'");
+ await wait("window.__CODE_CODEX_EARLY_STARTUP_STATUS__?.stage==='complete'");
+ assert.equal(await ev("!!document.querySelector('.code-codex-startup-host')"),false);
+ check('Managed startup waits for the expanded sidebar to settle and releases its overlay');
+ await browser.command('Page.navigate',{url:url+'/sidebar-collapsed'});
+ await wait("window.__CODE_CODEX_STARTUP_PRESENTATION__?.prepare?.()==='frame-ready'");
+ assert.equal(await ev('window.__CODE_CODEX_STARTUP_PRESENTATION__.reveal()'),'revealed');
+ await native(main+'<aside class="app-shell-left-panel" style="width:0"><div style="opacity:0"><nav class="sidebar-navigation">Chats</nav></div></aside>');
+ await wait("window.__CODE_CODEX_EARLY_STARTUP_STATUS__?.stage==='complete'");
+ check('Collapsed navigation does not block managed startup');
  const cases=[
   ['inactive cached login and navigation ignored',`<div data-app-shell-active-page="false">${legacy}<nav data-app-navigation-rail></nav></div>${current}`,true,'column'],
   ['hidden old login ignored',`<div hidden>${legacy}</div>${current}`,true,'column'],

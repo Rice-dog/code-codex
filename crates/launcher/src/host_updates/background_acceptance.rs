@@ -1,4 +1,4 @@
-use std::{io, net::Ipv4Addr, path::PathBuf, process::Stdio, sync::Arc, time::Duration};
+use std::{io, net::Ipv4Addr, process::Stdio, sync::Arc, time::Duration};
 
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{Method, Request, Response, StatusCode, body::{Bytes, Incoming}, server::conn::http1, service::service_fn};
@@ -11,26 +11,6 @@ use tokio_util::sync::CancellationToken;
 pub(super) const BUNDLE: &str = include_str!("../../../../packages/explorer-ui/dist/host-background-acceptance.js");
 const PAGE: &str = "<!doctype html><meta charset=utf-8><title>Code-Codex compatibility</title><script src=run.js defer></script>";
 const STARTUP_PACKAGE: &str = "codex-startup-transition";
-
-#[cfg(windows)]
-fn browser() -> io::Result<PathBuf> {
-    for (variable, relative) in [
-        ("ProgramFiles(x86)", "Microsoft/Edge/Application/msedge.exe"),
-        ("ProgramFiles", "Microsoft/Edge/Application/msedge.exe"),
-        ("ProgramFiles", "Google/Chrome/Application/chrome.exe"),
-        ("ProgramFiles(x86)", "Google/Chrome/Application/chrome.exe"),
-    ] {
-        if let Some(path) = std::env::var_os(variable).map(PathBuf::from).map(|path| path.join(relative)).filter(|path| path.is_file()) {
-            return Ok(path);
-        }
-    }
-    Err(io::Error::other("No system-installed Edge or Chrome browser is available for isolated background tests."))
-}
-
-#[cfg(not(windows))]
-fn browser() -> io::Result<PathBuf> {
-    Err(io::Error::other("Isolated background tests are unavailable on this platform."))
-}
 
 struct Session {
     prefix: String,
@@ -91,7 +71,7 @@ impl Session {
 }
 
 pub(super) async fn run(cancel: &CancellationToken) -> io::Result<Value> {
-    let browser = browser()?;
+    let browser = crate::system_browser::executable(false)?;
     wait_for_idle_launch(cancel).await?;
     let catalog = crate::plugin_store::catalog().map_err(|error| io::Error::other(error.message))?;
     let identity = |p: &crate::plugin_store::Package| json!({"id":p.id,"version":p.version});

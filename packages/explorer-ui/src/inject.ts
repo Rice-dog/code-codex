@@ -37,19 +37,15 @@ import { isWorkspaceDestination } from "./host/sidebar-navigation";
 import { isNativeDotView } from './host/native-dot-view';
 import { LOGIN_BACKGROUND_CSS, reconcileLoginBackground, isNativeLoginView } from "./native-login";
 import {observeNativeStructure} from './native-structure-changes';
-import {canRetainWorkspaceMount, UPDATE_MOUNT_READY} from './host-update-mount';
+import {canRetainWorkspaceMount, NATIVE_PAGE_SLOT, workspaceAnchor, UPDATE_MOUNT_READY} from './host-update-mount';
 import {
   clearExplorerDismissalForSession,
   dismissExplorerForSession,
   isExplorerDismissedForSession,
 } from "./session-state";
 
-declare const __CODE_CODEX_VERSION__: string;
-declare const __CODE_CODEX_BUILD_ID__: string;
-
-const UI_VERSION = __CODE_CODEX_VERSION__;
-const UI_BUILD=typeof __CODE_CODEX_BUILD_ID__==='string'&&/^[a-f0-9]{12}$/.test(__CODE_CODEX_BUILD_ID__)?`-b${__CODE_CODEX_BUILD_ID__}`:'';
-export const EXPLORER_TAG = `code-codex-v${UI_VERSION.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}${UI_BUILD}`;
+import { UI_TAG_SUFFIX, UI_VERSION } from "./core/configuration/ui-identity";
+export const EXPLORER_TAG = `code-codex-${UI_TAG_SUFFIX}`;
 const DISMISS_EVENT = "code-codex:dismiss";
 const RESELECTION_LISTENER_STATE = Symbol.for("code-codex:reselection-listener:v1");
 const SHELL_LAYOUT_STYLE_SELECTOR = 'style[data-code-codex-shell-layout="codex-26.715"]';
@@ -83,7 +79,7 @@ ${NATIVE_WORKSPACE_BACKGROUND_CSS}
 ${NATIVE_PREVIEW_RESERVATION_CSS}
 /* Native split motion width is based on the shell, before our inline tree.
  * Let the native frame fit its actual viewport; preserve native single/full views. */
-${CURRENT_LAYOUT_EXPLORER_SELECTOR} + * ${MAIN_SURFACE_SELECTOR} ${SPLIT_MAIN_VIEW_SELECTOR} > [data-code-codex-native-split-frame] {
+${CURRENT_LAYOUT_EXPLORER_SELECTOR} ~ :not([data-app-shell-active-page="false"]) ${MAIN_SURFACE_SELECTOR} ${SPLIT_MAIN_VIEW_SELECTOR} > [data-code-codex-native-split-frame] {
   max-width: 100% !important;
 }
 
@@ -103,7 +99,7 @@ ${CURRENT_LAYOUT_EXPLORER_SELECTOR} {
 /* Cached pages can mount while Chromium pauses their animation timeline.
  * Keep the inline tree at its flex position instead of leaving it at the
  * entrance animation's translated, transparent first frame. */
-:is([data-app-shell-workspace-row="true"], [data-app-shell-workspace="true"]):has(> [data-app-shell-active-page]) > ${CURRENT_LAYOUT_EXPLORER_SELECTOR} {
+:is([data-app-shell-workspace-row="true"], [data-app-shell-workspace="true"]):has(> ${NATIVE_PAGE_SLOT}) > ${CURRENT_LAYOUT_EXPLORER_SELECTOR} {
   animation: none !important;
 }
 
@@ -117,7 +113,7 @@ html:is([data-code-codex-particle-image-background], [data-code-codex-glow-horiz
   background-clip: border-box !important;
 }
 
-html:is([data-code-codex-particle-image-background], [data-code-codex-glow-horizon-background]) body ${OWNED_EXPLORER_SELECTOR}[data-placement="inline"][data-collapsed="true"][data-mount-strategy="known:workspace-row"] + * ${MAIN_SURFACE_SELECTOR} {
+html:is([data-code-codex-particle-image-background], [data-code-codex-glow-horizon-background]) body ${OWNED_EXPLORER_SELECTOR}[data-placement="inline"][data-collapsed="true"][data-mount-strategy="known:workspace-row"] ~ :not([data-app-shell-active-page="false"]) ${MAIN_SURFACE_SELECTOR} {
   border-left-color: transparent !important;
   background-clip: border-box !important;
 }
@@ -412,7 +408,7 @@ function stableInlineMount(mainSurface: HTMLElement | null): MountPoint | null {
     if (current && isVisibleMount(current.row) && isVisibleMount(current.workspace)) {
       return {
         parent: current.row,
-        before: current.workspace,
+        before: workspaceAnchor(current.row, current.workspace),
         placement: "inline",
         strategy: "known:workspace-row",
         mainSurface,
@@ -651,7 +647,6 @@ export function injectExplorer(): CodeCodexElement | null {
   }
   const mount = chooseMount();
   if (!mount) return existing;
-  if (mount.strategy === "known:main.main-surface" || mount.strategy === "known:workspace-row") installShellLayoutStyle();
 
   if (existing) {
     if (mount.strategy === "safe-drawer" && !mount.mainSurface &&
@@ -791,6 +786,7 @@ export function installInjector(): void {
   installTransparentBackgroundStyle();
   installParticleBackgroundStyle();
   installGlowHorizonBackgroundStyle();
+  installShellLayoutStyle();
   installReselectionListener();
   const start = () => {
     const startupTransitionPromise = getEarlyStartupTransition();

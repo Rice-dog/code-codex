@@ -27,7 +27,6 @@ pub async fn end_with_policy(state:&mut OwnerState,root:&Path)->Result<()> {
 async fn end_retaining(state:&mut OwnerState,root:&Path)->Result<()> {
     crate::renderer_storage::atomic(&root.join("ended-session.json"),&serde_json::json!({"schema":1,"explicitLogout":true,"retain":true})).map_err(|_|AccountError::protocol("Retained logout state could not be saved."))?;
     state.generation=super::nonce();
-    super::retention::remember(root,&state.registry.connections)?;
     for worker in state.executors.values().chain(state.workers.values()){worker.stop_checked().await?;}
     state.executors.clear();state.workers.clear();state.registry=super::Registry{schema:1,..Default::default()};
     state.threads.clear();state.active.clear();state.cursors.clear();state.login=None;
@@ -73,6 +72,7 @@ mod tests {
         let id="b".repeat(32);let home=a.join(&id);std::fs::create_dir(&home).unwrap();std::fs::write(home.join("auth.json"),"synthetic-authorization").unwrap();
         let mut state=OwnerState{generation:"old".into(),executors:HashMap::new(),workers:HashMap::new(),login:None,threads:HashMap::new(),active:HashMap::new(),cursors:HashMap::new(),registry:super::super::Registry{schema:1,..Default::default()},lease_generation:None,_lease:tempfile::tempfile().unwrap()};
         state.registry.connections.push(super::super::Connection{id:id.clone(),label:"B".into(),email:Some("b@example.invalid".into()),plan:None,api:None});state.registry.selected.insert("old-task".into(),id.clone());state.active.insert("old-task".into(),id.clone());
+        super::super::retention::remember(&a,&state.registry.connections).unwrap();
         super::super::retention::set_follow(&a,false).unwrap();
         crate::renderer_storage::atomic(&a.join("ended-session.json"),&serde_json::json!({"schema":1,"explicitLogout":true,"retain":true})).unwrap();
         complete_pending(&mut state,&a).await.unwrap();assert!(home.join("auth.json").exists());assert!(state.registry.connections.is_empty()&&state.active.is_empty()&&state.registry.selected.is_empty());assert!(!a.join("ended-session.json").exists());

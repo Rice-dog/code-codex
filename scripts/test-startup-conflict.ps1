@@ -141,7 +141,6 @@ try {
         $script:first = New-FakeCandidate
         $script:queue.Enqueue($script:first)
         $script:queue.Enqueue((New-FakeCandidate))
-        $script:queue.Enqueue($null)
         $script:choice = [pscustomobject]@{Accepted=$Accept;Remember=$Remember}
         $script:promptCount=0
         $script:closeCount=0
@@ -176,7 +175,7 @@ try {
     try {
         Verify ((Invoke-RestartRecovery $image $preference) -eq 'ready-preference-warning') 'Locked preference does not strand the user after close'
         Verify ($script:first.Process.HasExited -and $script:closeCount -eq 1) 'Preference failure does not retry closing the app'
-        Verify ($script:queue.Count -eq 0) 'A fresh no-process check still precedes the optional save'
+        Verify ($script:queue.Count -eq 0) 'Only the pre-consent and pre-close inspections are required'
         Verify ([IO.File]::ReadAllText($preference) -ceq $beforeSave) 'Failed persistence preserves prior consent bytes'
         Verify (-not (Read-RestartPreference $preference)) 'Persistence failure does not infer automatic consent'
         Verify (@(Get-ChildItem -LiteralPath $parent -Force).Count -eq 1) 'Failed save cleans its temporary file'
@@ -245,18 +244,14 @@ try {
     $script:queue.Clear()
     $script:queue.Enqueue($script:first)
     $script:queue.Enqueue((New-FakeCandidate 41 100 $true))
-    $script:queue.Enqueue($null)
+    # A stale CIM record could fail identity inspection while the old handle is held.
+    $script:queue.Enqueue($script:first)
     $env:CLE_UPDATE_RESTART_ALLOWED='1'
     try { Verify ((Invoke-RestartRecovery $image $preference) -eq 'ready') 'Verified update accepts its single authorized replacement' }
     finally { Remove-Item Env:CLE_UPDATE_RESTART_ALLOWED }
     Verify ($script:promptCount -eq 0 -and $script:closeCount -eq 1 -and -not (Read-RestartPreference $preference)) 'Update consent reaches one close without becoming permanent'
-    Prepare-Scenario $false $true $true
-    $script:queue.Clear()
-    $script:queue.Enqueue($script:first)
-    $script:queue.Enqueue((New-FakeCandidate))
-    $script:queue.Enqueue((New-FakeCandidate 42))
-    Reject { Invoke-RestartRecovery $image $preference } 'New process during exit prevents relaunch'
-    Verify (-not (Read-RestartPreference $preference)) 'No remembered consent on raced restart'
+    Verify ($script:first.Process.Disposed -and $script:queue.Count -eq 1) 'Release old handle without inspecting stale post-exit CIM records'
+    # The launcher owns the final conflict check. See post_close_still_detects_live_and_different_exact_images.
     $env:CLE_RESTART_MODE='reset'
     $env:CLE_RESTART_PREFERENCE=$preference
     Save-RestartPreference $preference $true

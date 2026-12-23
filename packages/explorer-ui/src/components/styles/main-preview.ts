@@ -1200,7 +1200,6 @@ export const mainPreviewStyles = String.raw`
   .markdown-editor-surface[data-limit-reached="true"] {
     box-shadow: inset 0 0 0 1px var(--cle-syntax-deleted);
   }
-  .markdown-editor-surface a { cursor: text; }
   .markdown-editor-surface .task-list-item input { cursor: pointer; }
   .markdown-editor-surface .markdown-image-placeholder {
     cursor: default;
@@ -1279,7 +1278,20 @@ export const mainPreviewStyles = String.raw`
     text-decoration: none;
     cursor: not-allowed;
   }
-  .markdown-body a:hover { text-decoration: underline; }
+  .markdown-reader a:is([href], [role="link"]) {
+    text-decoration: underline;
+    text-underline-offset: .13em;
+    cursor: pointer;
+  }
+  .markdown-reader a:has(code) { color: var(--cle-main-text); }
+  .markdown-reader .markdown-editor-surface a { cursor: text; }
+  .markdown-reader :is(h1,h2) { border: 0; padding-bottom: 0; }
+  .markdown-reader :not(pre) > code {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    font-size: .96em;
+  }
   .markdown-body strong { font-weight: 650; }
   .markdown-body code {
     padding: .12em .32em;
@@ -1327,10 +1339,24 @@ export const mainPreviewStyles = String.raw`
     font-weight: 600;
     background: var(--cle-main-raised);
   }
+  .markdown-reader table {
+    display: table;
+    table-layout: fixed;
+    width: 100%;
+  }
+  .markdown-reader :is(td,th) {
+    text-align: left;
+    vertical-align: top;
+    padding: 9px 12px;
+    border: 0;
+    border-bottom: 1px solid var(--cle-main-line);
+    background: transparent;
+  }
+  .markdown-reader tbody tr:last-child td { border-bottom: 0; }
   .markdown-body .markdown-align-left { text-align: left; }
   .markdown-body .markdown-align-center { text-align: center; }
   .markdown-body .markdown-align-right { text-align: right; }
-  .markdown-body tr:nth-child(2n) td { background: var(--cle-main-hover); }
+  .notebook-markdown tr:nth-child(2n) td { background: var(--cle-main-hover); }
   .markdown-body .task-list { padding-left: .4em; list-style: none; }
   .markdown-body .task-list-item { list-style: none; }
   .markdown-body .task-list-item input {

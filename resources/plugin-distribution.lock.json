@@ -874,7 +874,7 @@
       "inputs": {
         "src/native-paint-markers.ts": "1fce96c7c182badc9f04628f7fc59fcb5157562b32a39ed35af00d66a8537b02",
         "src/surface-opacity-runtime.ts": "5d01df3c1e7d40c001026daa47d5fe247a77bcd3e742fb6a17c5aae9b0e24900",
-        "scripts/utility-packages.mjs": "fd7637b051029748c0174c68a8b2336f5a07eb724e2255e6e4c99f2b2b8c284e",
+        "scripts/utility-packages.mjs": "5b318ea5f2ccdb7e2747ef9818d6df79aab739652ba9d185a0eaade8c1096a4c",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
         "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
@@ -909,7 +909,7 @@
       },
       "inputs": {
         "src/transparent-background-runtime.ts": "4f81e1bbeb974038b7822c12bc50c794ba5187c931b531b4eb7b4cc1604896a4",
-        "scripts/utility-packages.mjs": "fd7637b051029748c0174c68a8b2336f5a07eb724e2255e6e4c99f2b2b8c284e",
+        "scripts/utility-packages.mjs": "5b318ea5f2ccdb7e2747ef9818d6df79aab739652ba9d185a0eaade8c1096a4c",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
         "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
@@ -944,7 +944,7 @@
       },
       "inputs": {
         "src/git-history-runtime.ts": "33bce36ef26e64b457520c7c2ddebcbd91d6d9b911f37349686fd1e5f28ba7a6",
-        "scripts/utility-packages.mjs": "fd7637b051029748c0174c68a8b2336f5a07eb724e2255e6e4c99f2b2b8c284e",
+        "scripts/utility-packages.mjs": "5b318ea5f2ccdb7e2747ef9818d6df79aab739652ba9d185a0eaade8c1096a4c",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
         "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
@@ -965,12 +965,12 @@
         "name": "Codex Startup Transition",
         "category": "appearance",
         "api": 1,
-        "version": "1.1.36",
-        "releaseTag": "plugin-assets-2026-11-22",
-        "asset": "CodeCodex-plugin-codex-startup-transition-1.1.36.js",
-        "relativePath": "CodeCodex-plugin-codex-startup-transition-1.1.36.js",
-        "size": 42714,
-        "sha256": "4b59b624c881da377d3ec8a286e8e6b68547d06adb223c6a8ef463a6cb5d8dac",
+        "version": "1.1.37",
+        "releaseTag": "plugin-assets-2026-12-22",
+        "asset": "CodeCodex-plugin-codex-startup-transition-1.1.37.js",
+        "relativePath": "CodeCodex-plugin-codex-startup-transition-1.1.37.js",
+        "size": 43145,
+        "sha256": "1df1a64f1d337dda42ed39cc2af4bcc9bfcf38e9bb35daf310420559c9ad0948",
         "resources": [],
         "capabilities": [
           "startup",
@@ -987,7 +987,7 @@
         "src/startup-transition-retirement.ts": "106a9b96e23c03c1988b9812be6667295e1b8a5bae29eaba6086de6c8c998c25",
         "src/background-startup-hold.ts": "5f5501a52a9986e186aed47bc958c4e4146df02e55d342e334043d0354277f88",
         "src/native-login-observation.ts": "1461c0451c0328adc5ed28456fad70581b7bcb533c4b615a58f0038afa3ebd7a",
-        "src/startup-readiness.ts": "65f5c7aba2010047ded944dc556b28a47b68919fa38127851fb354d7e7b0288e",
+        "src/startup-readiness.ts": "e6b2ee9ba7adbd3108e360996835d594189ef5c532c18ea7ae7e772b7ad5829b",
         "src/startup-transition-media.ts": "d7a4fb7b64d119885554c2c388c4999f1f66de932238db335191030fea3cad96",
         "src/core/localization/preference.ts": "f056e93449867d4b2e0fa61dba8661fb39dfba3a4e197d067a508582e4108bc7",
         "src/i18n.ts": "f90495f19c889f8b49dd48d8156d79363190a0730461ad0955b55de3e0f15ee9",
@@ -1013,7 +1013,7 @@
       },
       "inputFormat": "lf-v1",
       "buildMetadata": {
-        "definition": "2be74a91506aeae93be50f19849124ba36bec8e6ee29ffb5c8ee099848172265",
+        "definition": "0af8b59fecfc490f3970a38df7b9288ab7419541aefae45fc4004166f00db5be",
         "compiler": "0.25.12"
       },
       "artifactRoot": "releases/plugins/appearance/codex-startup-transition"
@@ -1025,12 +1025,12 @@
         "hostId": "code-codex.markdown-preview",
         "category": "file-preview",
         "api": 1,
-        "version": "1.0.0",
-        "releaseTag": "v0.3.96",
-        "size": 207915,
-        "sha256": "69e849e596dd0295f8dcc1b4d4a1298e7d9f7c48dc8b476df07903d307c2ac0d",
-        "asset": "CodeCodex-plugin-markdown-preview-1.0.0.js",
-        "relativePath": "CodeCodex-plugin-markdown-preview-1.0.0.js",
+        "version": "1.0.1",
+        "releaseTag": "plugin-assets-2026-12-22",
+        "size": 208831,
+        "sha256": "0b157ae8bd9947263425f90d9b08bf6232150042f74e440381b5494d5956fd2d",
+        "asset": "CodeCodex-plugin-markdown-preview-1.0.1.js",
+        "relativePath": "CodeCodex-plugin-markdown-preview-1.0.1.js",
         "resources": [],
         "defaultImageCount": 0,
         "capabilities": [
@@ -1064,7 +1064,7 @@
         "node_modules/turndown/lib/turndown.browser.es.js": "3bcd2dd53d6eb3f7a8ed2363404c8869d92cfcaae7a76dca2d556e7ec4cb1f42",
         "node_modules/turndown-plugin-gfm/lib/turndown-plugin-gfm.es.js": "a72c38fcd28def3da6c561bac9689dc334c24ebdc3967294efa0f735792b9858",
         "src/syntax-highlight.ts": "321ce3838fd4382eabf56d74b57fa8fdeb7ee39ec13eb0aa53886fc47b0e782a",
-        "src/file-preview/markdown-preview.ts": "dc30f3df7f1f89976240d023d7353193145f9a95976a6c4c3da34ce64c511f7e",
+        "src/file-preview/markdown-preview.ts": "6dc739002cf37b77056e18aee2c8adf250e91b02761a41b0b4735d405c4f31e8",
         "scripts/file-preview-packages.mjs": "32c8bd26f0a0dabcb4ccfef96d762b01d768d4aad3ddca9640c6e07b2999f43a",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
@@ -1076,7 +1076,7 @@
       },
       "inputFormat": "lf-v1",
       "buildMetadata": {
-        "definition": "0f93de93146ffcc6109d457e3310cd3d8615ba05f43f30be589ef7be9e8b0643",
+        "definition": "40ea9cf267ccc3bdeeefef27e4b33b0f2c036b7e19c3eb52bb00448eb327815a",
         "compiler": "0.25.12"
       },
       "artifactRoot": "releases/plugins/file-preview/markdown-preview"
@@ -2532,16 +2532,16 @@
         "name": "Shallow Ocean Letters Background",
         "category": "appearance",
         "api": 1,
-        "version": "1.0.17",
-        "releaseTag": "plugin-assets-2026-11-01",
+        "version": "1.0.18",
+        "releaseTag": "plugin-assets-2026-12-22",
         "capabilities": [
           "background",
           "preview"
         ],
-        "asset": "CodeCodex-background-shallow-ocean-1.0.17.js",
-        "relativePath": "CodeCodex-background-shallow-ocean-1.0.17.js",
-        "size": 937136,
-        "sha256": "1da590e0c8640ca9c60e1223303eab051c0822c12b631084ad41b0bcb97b7278",
+        "asset": "CodeCodex-background-shallow-ocean-1.0.18.js",
+        "relativePath": "CodeCodex-background-shallow-ocean-1.0.18.js",
+        "size": 937346,
+        "sha256": "e5adf2d33d8e18c8245f622a6c38cd698e7e98fca40f9a9ec306cf104da8297f",
         "resources": [],
         "source": "https://github.com/Rice-dog/code-codex"
       },
@@ -2569,7 +2569,7 @@
         "plugins/appearance/shallow-ocean/source/visitors.js": "3ee2cb6e2220fecbb9ec8056e8cd32d68ebc3b3ae243288a492f565c37a26b72",
         "plugins/appearance/shallow-ocean/source/meteor-event.js": "3ce43bf51d707fecaee846db958a110fe46906918ebe7a9231a8f16ca0025f23",
         "plugins/appearance/shallow-ocean/source/audio-engine.js": "ee98d8347a8cbc31c588d00f97445052dc2e2e14bb3777c1695aaf8a785fe22f",
-        "plugins/appearance/shallow-ocean/source/water-seabed.js": "6f32f8b06a1cc7f695384b9e232cfdd7035ad5e60c0fd0d6fd78e7b3147b445b",
+        "plugins/appearance/shallow-ocean/source/water-seabed.js": "0178cba7dbb119aa4d4815be70be183583b368b57fa846179eb081dacf257ae2",
         "plugins/appearance/shallow-ocean/source/marine-life.js": "3888ee6a8b92930f698b7a4e0c8a4e6972de4f4029dbf8af0d352cb877220436",
         "plugins/appearance/shallow-ocean/source/reef-ecosystem.js": "2f4d4200d1f0e454b0c43a95e8fb54deccc09da25b50e6f92e6269f9ea57587c",
         "plugins/appearance/shallow-ocean/source/opening-animation.js": "3203aa4032f0f01380c331e739508574d03e9b8a58be85d73207b9686752f69f",
@@ -2593,7 +2593,7 @@
       },
       "inputFormat": "lf-v1",
       "buildMetadata": {
-        "definition": "261827f1ee43e0e49b851d8fd97cf414615b831a174116e63703dd802d053bce",
+        "definition": "63a5ba0a2c994a7573fbeca9b4608201e3a0249c3132c4023e6a232e80acedbe",
         "compiler": "0.25.12"
       },
       "artifactRoot": "releases/plugins/appearance/shallow-ocean"
@@ -2660,7 +2660,7 @@
         "src/features/accounts/native-adapter.ts": "41de50d32f0b9905a29cd95eb9e9ad3688954c2e9268495e35c8c336d9c21ca1",
         "src/features/accounts/primary-status.ts": "c3596b21eaa077626459f836668d48263616bd1d7b4d81388c5e464ec8bbc764",
         "src/multi-account-runtime.ts": "5015bbc3f62a27398484520c31bf222feaa367113cf5e6f5ad34907759e1254b",
-        "scripts/utility-packages.mjs": "fd7637b051029748c0174c68a8b2336f5a07eb724e2255e6e4c99f2b2b8c284e",
+        "scripts/utility-packages.mjs": "5b318ea5f2ccdb7e2747ef9818d6df79aab739652ba9d185a0eaade8c1096a4c",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
         "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
@@ -2948,7 +2948,7 @@
         "src/effects/pixel-companions/catalog.json": "4afa2fa5744e30a49ccfea77c137e2f5d3a2e11b132d72dfe12fee03fb21baa9",
         "src/effects/pixel-companions/sprites.generated.json": "5aa9a6f93a98bca38cca432355f6f90a83a6620db3ad908e6b05d6a2e2fff688",
         "src/white-cat-runtime.js": "069a6e9afbef0dbdfed060d0b934c4acce4e07f6dd7d4e2034cef1b1dcaaa5f2",
-        "scripts/utility-packages.mjs": "fd7637b051029748c0174c68a8b2336f5a07eb724e2255e6e4c99f2b2b8c284e",
+        "scripts/utility-packages.mjs": "5b318ea5f2ccdb7e2747ef9818d6df79aab739652ba9d185a0eaade8c1096a4c",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
         "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
@@ -2962,7 +2962,75 @@
         "compiler": "0.25.12"
       },
       "artifactRoot": "releases/plugins/appearance/white-cat-companion"
+    },
+    {
+      "descriptor": {
+        "id": "pulse",
+        "name": "X News",
+        "category": "developer-tools",
+        "api": 1,
+        "version": "1.0.6",
+        "releaseTag": "plugin-assets-2026-12-22",
+        "asset": "CodeCodex-plugin-pulse-1.0.6.js",
+        "relativePath": "CodeCodex-plugin-pulse-1.0.6.js",
+        "size": 32651,
+        "sha256": "78fa11e2806423574d8278ceeabec12a4bf61de60b924d1ab27e12b966a3a279",
+        "resources": [],
+        "capabilities": [
+          "developer-tools"
+        ],
+        "source": "https://github.com/Rice-dog/code-codex"
+      },
+      "inputs": {
+        "src/pulse-language.ts": "258456febf8ab422d218238b5078880915c9daa10a3f0d2af1f15334e30d0e7f",
+        "src/pulse-feed.ts": "a95d17af79b237aa5538b6fe2bc1ddcc7aeee4e4344ee18d8235dbe63bd0b37d",
+        "src/pulse-style.ts": "f8003a01267318cf830529ab5c9f58d234c952bce8a8c30d1d9777d348a8ed2f",
+        "src/pulse-order.ts": "43a23e847bc6611b7f17f1fb98295466eea1587f1861df5b6a53acf2bf5993dc",
+        "src/pulse-runtime.ts": "3b9b3f255baef59ecf539c4e1fea7c9671709d00c6346e20a760b45d3cf7f4f1",
+        "scripts/utility-packages.mjs": "5b318ea5f2ccdb7e2747ef9818d6df79aab739652ba9d185a0eaade8c1096a4c",
+        "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
+        "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
+        "scripts/plugin-source-definition.mjs": "b4d240663c90507ea3074e705c8e640cc33921e3de4de6db8a067808f173d52c",
+        "scripts/plugin-build-inputs.mjs": "c2cc625c5ace84cdedf285ca479425407bb59b887e978497164c632e06aca99a",
+        "scripts/plugin-distribution.mjs": "8e83015a8984811bf0d18391977cd26a7ea847179604902dcf2fd4d0bba54bb4",
+        "../../THIRD_PARTY_NOTICES_EN.md": "0f0648426bc0eb4863708f0529e3d55399cb5b6b9522cd98396c6e53ebec09b5"
+      },
+      "inputFormat": "lf-v1",
+      "buildMetadata": {
+        "definition": "5dfca9b2f565824a80c9d443b1e08206b80255c8addeeee9f5f6c10c57380e31",
+        "compiler": "0.25.12"
+      },
+      "artifactRoot": "releases/plugins/developer-tools/pulse"
     }
   ],
-  "pendingPublicationAssets": []
+  "pendingPublicationAssets": [
+    {
+      "id": "codex-startup-transition",
+      "tag": "plugin-assets-2026-12-22",
+      "name": "CodeCodex-plugin-codex-startup-transition-1.1.37.js",
+      "size": 43145,
+      "sha256": "1df1a64f1d337dda42ed39cc2af4bcc9bfcf38e9bb35daf310420559c9ad0948"
+    },
+    {
+      "id": "markdown-preview",
+      "tag": "plugin-assets-2026-12-22",
+      "name": "CodeCodex-plugin-markdown-preview-1.0.1.js",
+      "size": 208831,
+      "sha256": "0b157ae8bd9947263425f90d9b08bf6232150042f74e440381b5494d5956fd2d"
+    },
+    {
+      "id": "shallow-ocean",
+      "tag": "plugin-assets-2026-12-22",
+      "name": "CodeCodex-background-shallow-ocean-1.0.18.js",
+      "size": 937346,
+      "sha256": "e5adf2d33d8e18c8245f622a6c38cd698e7e98fca40f9a9ec306cf104da8297f"
+    },
+    {
+      "id": "pulse",
+      "tag": "plugin-assets-2026-12-22",
+      "name": "CodeCodex-plugin-pulse-1.0.6.js",
+      "size": 32651,
+      "sha256": "78fa11e2806423574d8278ceeabec12a4bf61de60b924d1ab27e12b966a3a279"
+    }
+  ]
 }

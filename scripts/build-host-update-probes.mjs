@@ -18,7 +18,12 @@ const shader=read('plugins/appearance/lunar-earthrise/original/shaders/scene.fra
 const spectral=read('src/effects/spectral-drape/renderer.js');
 const health=read('src/runtime-health.ts');
 const contains=(source,...terms)=>terms.every(term=>source.includes(term));
+const recovery=read('../../crates/launcher/src/startup_conflict.ps1').split('function Invoke-RestartRecovery(')[1]??'';
+const launch=read('../../crates/launcher/src/app/runtime.rs');
 const sourceChecks={
+ 'restart-handoff':contains(recovery,'Wait-RestartProcessExit $candidate','old-exited','$candidate.Process.Dispose()') &&
+   !recovery.split('Wait-RestartProcessExit $candidate').at(-1).includes('Get-RestartCandidate') &&
+   /resolve_after_update[\s\S]+process_preflight::after_restart[\s\S]+if remaining\s*\{\s*return Err\(AppError::AlreadyRunning\)/.test(launch),
  'lunar-sampling':contains(shader,'baseMacro + 0.075 > mEdge0 || 1.006 * spkMod > spkLo','lunarSample.a > 0.98','mix(col, lunarSample.rgb, lunarSample.a)')&&shader.split('texture(uLunarTex,').length===2,
  'spectral-ndc':contains(spectral,'clip.xy / clip.w','e.clientX - rect.left','e.clientY - rect.top','2 * pointer.x - 1','2 * pointer.y - 1'),
  'health-events':contains(health,'observeNativeStructure(schedule)','visibilitychange','resize','longtask','network hint')&&!health.includes('setInterval('),

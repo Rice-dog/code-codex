@@ -5,7 +5,7 @@ use super::{AccountError, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all="camelCase", deny_unknown_fields)]
 pub(super) struct Settings { pub base_url:String, pub model:String, #[serde(default,skip_serializing_if="Option::is_none")] pub models:Option<Vec<String>> }
 impl Settings {

@@ -1,3 +1,4 @@
+import {PULSE_ENABLED,shareAnchor} from './host/pulse-anchor';
 import {dotSetupRoot,inspectDotSetup,inspectCollapsedTreePaint,inspectConversationTopPaint,inspectDotBackgroundPaint,inspectDotPanelsPaint,inspectDotTree,inspectNativeSurfaceLayers,inspectSettingsPaint,inspectSplitLayout,inspectTreeTopAlignment,inspectWorkspaceBackingPaint,mountedExplorer,runBackgroundChecks,waitForUpdateMount} from './host-update-background';
 import {AccountUsageStore,quotaRemaining} from './features/accounts/quota';
 import {quotaElement,updateQuota} from './features/accounts/quota-view';
@@ -18,12 +19,12 @@ import {UpdatesController,type UpdatesControllerPorts} from './features/workspac
 import {DEFAULT_STARTUP_TRANSITION_SETTINGS,settingsForStartupVideo,startupDefaultClip,startupPlaybackVideoId} from './startup-transition-settings';
 import {clipFadeOpacity,moveTimelineBoundary,startupTimelineGeometry} from './startup-transition-timeline';
 import {inspectConversationToolbar,inspectNavigationDestination,inspectSecondaryPaint,inspectSecondaryPaintCoverage,inspectToolbarPanelPaint} from './host-navigation-inspection';
-import {inspectPreviewTitlebarClearance} from './host/native-preview-titlebar';
+import {compatibilityPreviewFile,inspectPreviewTitlebarClearance} from './host/native-preview-titlebar';
 import {AccountList} from './features/accounts/account-list';
 import {planBadge,updatePlanBadge} from './features/accounts/plan-badge';
 import {normalizeLunarSettings} from './effects/lunar-earthrise/model';
 import {ACCOUNT_UI_CHANGED,type AccountsInfo} from './features/accounts/contracts';
-import {canRetainWorkspaceMount} from './host-update-mount';
+import {canRetainWorkspaceMount,workspaceAnchor} from './host-update-mount';
 import {ApplicationDialog} from './components/application-dialog';
 import {showCompatibilityProgress,updateCompatibilityProgress} from './components/compatibility-progress';
 import {observeNativeStructure} from './native-structure-changes';
@@ -36,8 +37,8 @@ const visibleNative = (element: HTMLElement): boolean => element.checkVisibility
  !element.closest('[inert],[aria-hidden="true"],[data-app-shell-active-page="false"]');
 const nativeThreadRows = () => activePageElements<HTMLElement>(document,
  'aside.app-shell-left-panel [data-app-action-sidebar-thread-id]').filter(visibleNative);
-const activeNativeThread = (): HTMLElement | undefined => {
- const rows = nativeThreadRows().filter(row => row.matches(ACTIVE_LOCAL_THREAD_SELECTOR + ',[aria-current="page"]'));
+const currentRows = () => nativeThreadRows().filter(row => row.matches(ACTIVE_LOCAL_THREAD_SELECTOR + ',[aria-current="page"]'));
+const activeNativeThread = (rows=currentRows()): HTMLElement | undefined => {
  const keys = new Set(rows.map(row=>row.getAttribute('data-app-action-sidebar-thread-id')));
  if (keys.size !== 1) return undefined;
  return rows.find(row=>nativeThreadAction(row));
@@ -46,7 +47,7 @@ function nativeThreadAction(row: HTMLElement): HTMLElement | undefined {
  const controls = [...row.querySelectorAll<HTMLElement>(
   '[data-interactive-row-button],[data-interactive-row-link]:not([tabindex="-1"])')].filter(visibleNative);
  if (controls.length > 0) return controls.length === 1 ? controls[0] : undefined;
- return row.matches('button,a[href]') ? row : undefined;
+ return row.matches('button:enabled,a[href],[data-app-action-sidebar-thread-id][role="button"]:not([aria-disabled="true"]):not([data-sidebar-thread-actions-disabled="true"])') ? row : undefined;
 }
 function hasNativeDraft(): boolean {
  return activePageElements<HTMLElement>(document, '[data-codex-composer-root] :is(textarea,[contenteditable="true"])')
@@ -61,16 +62,17 @@ function nativeNavigationBlocker(): string | undefined {
 const liveQueueKey=Symbol.for('code-codex:compatibility-live-queue:v1');
 
 function hasVisibleActiveTurn():boolean {
- return [...document.querySelectorAll('[data-codex-composer-root] button')]
-  .some(button=>button.checkVisibility()&&button.matches('[data-testid="stop-button"],[aria-label="Stop"],[aria-label="停止"]'));
+ return activePageElements<HTMLElement>(document,'[data-codex-composer-root] button:is([data-testid="stop-button"],[aria-label="Stop"],[aria-label="停止"])').some(visibleNative);
 }
 
 function waitForLiveWindow(signal:AbortSignal, ownsDocument:()=>boolean, needsNavigation:boolean):Promise<boolean>{
- const ready=()=>!document.hidden&&document.hasFocus()&&!hasVisibleActiveTurn()&&
-  (!needsNavigation||!nativeNavigationBlocker());
+ // Missing return targets only block the navigation steps, not the whole run.
+ const waiting=()=>document.hidden||!document.hasFocus()?'compatibility.progressQueued':
+  hasVisibleActiveTurn()?'compatibility.progressTurn':needsNavigation&&hasNativeDraft()?'compatibility.progressDraft':undefined;
  if(!ownsDocument()||signal.aborted)return Promise.resolve(false);
- if(ready())return Promise.resolve(true);
- updateCompatibilityProgress('compatibility.progressQueued');
+ let reason=waiting();
+ if(!reason)return Promise.resolve(true);
+ updateCompatibilityProgress(reason);
  return new Promise(resolve=>{
   const listener=new AbortController();
   let frame=0;
@@ -82,16 +84,19 @@ function waitForLiveWindow(signal:AbortSignal, ownsDocument:()=>boolean, needsNa
    resolve(value);
   }
   function recheck(){
-   if(!ownsDocument()||signal.aborted)finish(false);
-   else if(ready())finish(true);
+   if(!ownsDocument()||signal.aborted)return finish(false);
+   const next=waiting();
+   if(!next)return finish(true);
+   if(next!==reason)updateCompatibilityProgress(reason=next);
   }
   const options={signal:listener.signal};
   window.addEventListener('focus',recheck,options);
+  window.addEventListener('blur',recheck,options);
   document.addEventListener('visibilitychange',recheck,options);
   signal.addEventListener('abort',recheck,options);
   if (needsNavigation) document.addEventListener('input',recheck,options);
   observer.observe(document.body,{subtree:true,childList:true,attributes:true,
-   attributeFilter:['aria-label','hidden','data-testid','aria-current','aria-hidden','inert','data-app-action-sidebar-thread-active','data-app-shell-active-page']});
+   attributeFilter:['aria-label','hidden','data-testid','aria-hidden','inert','data-app-shell-active-page','data-attachment-id','contenteditable']});
  });
 }
 
@@ -115,10 +120,23 @@ export function offerLiveDotCheck(report:string, needsNavigation=false):void {
    Reflect.set(window,liveQueueKey,lifetime);
    const finish=showCompatibilityProgress(origin);
    try{
-    if(!await waitForLiveWindow(lifetime.signal,ownsDocument,needsNavigation)){finish('pending');return;}
+    if(!await waitForLiveWindow(lifetime.signal,ownsDocument,needsNavigation)){finish('skipped');return;}
     updateCompatibilityProgress('compatibility.progressWaiting');
-    const result=await slot.request('explorer.host.updates.observe',{scope:'live-dot',report},65_000);
-    finish(result?.liveOutcome==='passed'?'complete':result?.liveOutcome==='issue'?'error':'pending');
+    const method='explorer.host.updates.observe';
+    const params={scope:'live-dot',report};
+    const plan=await slot.request(method,params);
+    if(plan.status!=='ready'||!ownsDocument()){finish('skipped');return;}
+    const batch=await runLiveWindowChecks(plan.ids,plan.document);
+    // A route change can replace the transport. Only the completed receipt crosses it.
+    if(lifetime.signal.aborted||Reflect.get(window,liveQueueKey)!==lifetime){finish('unsaved');return;}
+    Object.assign(lifetime,{receipt:(key:string)=>key===report && sameDocument(batch.document)
+      ? {...batch,requested:plan.ids} : null});
+    const result=await slot.request(method,{...params,save:true});
+    const {liveOutcome,liveChecked,liveTotal}=result;
+    if(result.liveOutcome===undefined){
+     finish('unsaved');return;
+    }
+    finish(!liveChecked?'skipped':liveOutcome==='passed'?'complete':liveOutcome==='issue'?'error':'pending',liveChecked,liveTotal);
    }catch(error){
     finish('error');
     console.warn('Code-Codex live compatibility check failed.',error);
@@ -137,9 +155,10 @@ function afterNativeMount(test:()=>boolean,root:Node=document.body):Promise<bool
  return new Promise(resolve=>{
   let frame=0;
   const observer=new MutationObserver(()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;if(test())finish(true);});});
-  const timeout=setTimeout(()=>finish(false),1800);
+  // A busy renderer can service the deadline before the queued animation frame.
+  const timeout=setTimeout(()=>finish(test()),4000);
   function finish(ok:boolean){cancelAnimationFrame(frame);observer.disconnect();clearTimeout(timeout);resolve(ok);}
-  observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-current','aria-hidden','aria-busy','data-app-shell-active-page','data-app-action-sidebar-thread-active','data-state','aria-expanded','aria-controls','disabled','aria-disabled','data-disabled','hidden']});
+  observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-current','aria-hidden','inert','aria-busy','data-app-shell-active-page','data-app-action-sidebar-thread-active','data-state','aria-expanded','aria-controls','disabled','aria-disabled','data-disabled','hidden']});
  });
 }
 
@@ -170,8 +189,10 @@ async function inspectLiveDotPanel(): Promise<Pick<Check,'status'|'detail'>> {
  const controls = activePageElements<HTMLButtonElement>(document,
   'main button[data-orbit-profile-trigger]').filter(button=>!button.disabled&&visibleNative(button));
  const avatars = controls.length > 1 ? controls.filter(button=>button.matches('[class~="group/orbit-profile"] > [aria-expanded]')) : controls;
- if (avatars.length !== 1) return {status:'manual',detail:'A unique native Dot profile control was not available.'};
- const control = avatars[0]!;
+ const headers = activePageElements<HTMLButtonElement>(document,'button[data-dot-activity-header-control][aria-expanded]')
+  .filter(button=>!button.disabled&&visibleNative(button));
+ const control = headers.length===1 ? headers[0] : avatars.length===1 ? avatars[0] : undefined;
+ if (!control) return {status:'manual',detail:'A unique native Dot profile control was not available.'};
  const group = control.closest('[class~="group/orbit-profile"]');
  const edit = () => {
   const button = group?.querySelector<HTMLButtonElement>(NATIVE_DOT_EDIT_ACTION);
@@ -186,10 +207,19 @@ async function inspectLiveDotPanel(): Promise<Pick<Check,'status'|'detail'>> {
   paint = opened && await afterNativeMount(()=>Boolean(panel())) ? inspectDotPanelsPaint(document)
    : {status:'manual',detail:'The native Dot profile panel did not mount.'};
  } finally {
-  if (panel()?.matches(NATIVE_DOT_EDITOR)) dismissNativePopup();
-  else if (control.getAttribute('aria-expanded')==='true') control.click();
+  const surface=panel();
+  if (surface?.matches(NATIVE_DOT_EDITOR)) dismissNativePopup();
+  else {
+   // The avatar may remount when Activity docks. Close only the toggle for this panel.
+   const id=surface?.closest('[role="region"][id],[role="dialog"][id]')?.id ?? control.getAttribute('aria-controls');
+   const toggles=id ? activePageElements<HTMLButtonElement>(document,'button[aria-expanded="true"][aria-controls]')
+    .filter(button=>button.getAttribute('aria-controls')===id && !button.hasAttribute('data-orbit-profile-trigger') &&
+     !button.disabled && visibleNative(button)) : [];
+   if(toggles.length===1) toggles[0]!.click();
+   else if (control.isConnected && control.ariaExpanded==='true') control.click();
+  }
  }
- if (!await afterNativeMount(()=>!panel()&&control.getAttribute('aria-expanded')!=='true'))
+ if (!await afterNativeMount(()=>!panel()&&(!control.isConnected||control.ariaExpanded!=='true')))
   return {status:'issue',detail:'The test could not close the native Dot profile panel.'};
  return paint;
 }
@@ -275,17 +305,17 @@ async function runLiveSettingsPage(inspectPaint: () => void): Promise<Pick<Check
   if (trigger.getAttribute('aria-expanded') !== 'true') {
    // The native profile popover has both standard pointer-down and hover-enabled click variants.
    trigger.dispatchEvent(new PointerEvent('pointerdown',{pointerType:'mouse',button:0,bubbles:true,cancelable:true}));
-   trigger.dispatchEvent(new MouseEvent('click',{button:0,detail:1,bubbles:true,cancelable:true}));
+   if (trigger.getAttribute('aria-expanded') !== 'true') trigger.dispatchEvent(new MouseEvent('click',{button:0,detail:1,bubbles:true,cancelable:true}));
   }
   const menu = () => {
    const popup = document.getElementById(trigger.getAttribute('aria-controls') ?? '');
    const scopes = popup ? [popup] : activePageElements<HTMLElement>(document,'[role="menu"][aria-labelledby]')
-    .filter(node=>node.getAttribute('aria-labelledby')===trigger.id);
+    .filter(node=>trigger.id && node.getAttribute('aria-labelledby')===trigger.id);
    return scopes.flatMap(scope=>[...scope.querySelectorAll<HTMLElement>('[role="menuitem"]')]).filter(node =>
     visibleNative(node) && !node.matches('[data-disabled],[aria-disabled="true"]') &&
     (settingsLabel.test(node.getAttribute('aria-label')?.trim() ?? '') ||
      [...node.querySelectorAll('span:not([aria-hidden="true"])')].some(label=>settingsLabel.test(label.textContent?.trim()??'')) ||
-     settingsLabel.test(node.textContent?.trim() ?? '')));
+     settingsLabel.test((node.textContent ?? '').replace(/(?:Ctrl|Control|⌘)\s*\+?\s*,$/i,'').trim())));
   };
   if (!await afterNativeMount(() => menu().length === 1)) {
    if (trigger.getAttribute('aria-expanded') === 'true')
@@ -343,7 +373,14 @@ async function runLiveSettingsPage(inspectPaint: () => void): Promise<Pick<Check
   : {status:'manual',detail:'The official Settings action did not mount its navigation.'};
 }
 
-export async function runLiveWindowChecks(ids:readonly string[]){
+function sameDocument(expected:ReturnType<typeof documentObservation>){
+ const current=documentObservation();
+ return !!current && current.owner===expected?.owner && current.buildId===expected?.buildId &&
+  current.documentStartedAt===expected?.documentStartedAt;
+}
+
+export async function runLiveWindowChecks(ids:readonly string[],expected?:ReturnType<typeof documentObservation>){
+ if(expected && !sameDocument(expected))return {document:documentObservation(),checks:[]};
  const owner=Reflect.get(window,documentOwnerKey);
  const allowed=()=>owner&&!owner.pending&&Reflect.get(window,documentOwnerKey)===owner&&document.hasFocus()
   &&!document.querySelector('dialog:modal')&&!hasVisibleActiveTurn();
@@ -380,10 +417,10 @@ export async function runLiveWindowChecks(ids:readonly string[]){
    const add=(status:Check['status'],detail:string)=>checks.push({id,status,detail,scope:'actual-host-confirmed-action'});
    const tree=mountedExplorer() as (HTMLElement & {openCompatibilityPreview?(index:number,path:string):void})|undefined;
    const rows=[...tree?.shadowRoot?.querySelectorAll<HTMLElement>('.tree-row[data-node-kind="file"]')??[]]
-    .filter(row=>row.checkVisibility()&&/[.](txt|json|toml)$/i.test(row.dataset.path??''));
+    .filter(row=>row.checkVisibility()&&compatibilityPreviewFile(row.dataset.path??''));
    const selected=rows.find(row=>row.getAttribute('aria-selected')==='true');
    const candidate=selected??(tree?.openCompatibilityPreview?rows[0]:undefined);
-   const preview=()=>[...document.querySelectorAll('main > *')].find(node=>node.localName.startsWith('code-codex-main-preview-v'))?.shadowRoot;
+   const preview=()=>activePageElements(document,'main > *').find(node=>node.localName.startsWith('code-codex-main-preview-v'))?.shadowRoot;
    const tab=(root:ShadowRoot|null|undefined,path:string)=>[...root?.querySelectorAll<HTMLElement>('[data-tab-kind="file"]')??[]]
     .find(node=>node.dataset.path===path);
    const path=candidate?.dataset.path;
@@ -475,6 +512,7 @@ export async function runLiveWindowChecks(ids:readonly string[]){
  const marketIds=['host.market-scroll-action','host.background-hover-playback'];
  if(marketIds.some(id=>ids.includes(id))&&allowed()){
   await runStep(marketIds,'The confirmed market operation did not finish.',async()=>{
+   updateCompatibilityProgress('compatibility.progressMarket');
    const result=await exerciseMarket(allowed,ids.includes('host.background-hover-playback'));
    record('host.market-scroll-action',result.scroll);
    record('host.background-hover-playback',result.hover);
@@ -875,6 +913,13 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
    assert(codex26715Adapter.activeThreadId(root)==='thread_active');
   }
   root.innerHTML=marker('thread_active')+marker('thread_other');assert(codex26715Adapter.activeThreadId(root)===null);
+  root.innerHTML=marker('thread_active');
+  const row=root.firstElementChild as HTMLElement;
+  assert(!nativeThreadAction(row));
+  row.setAttribute('role','button');
+  assert(nativeThreadAction(row)===row);
+  row.setAttribute('data-sidebar-thread-actions-disabled','true');
+  assert(!nativeThreadAction(row));
   add('regression.layout','passed','Executed production layout qualification and collapsed-sidebar thread identity positive/ambiguous fixtures on detached DOM.','controlled-production-regression');
  }catch{add('regression.layout','issue','A controlled production layout regression failed.','controlled-production-regression');}
  try{
@@ -949,6 +994,14 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
   try{
    assert(canRetainWorkspaceMount(explorer,1200,false));
    assert(!canRetainWorkspaceMount(explorer,820,false)&&!canRetainWorkspaceMount(explorer,1200,true));
+   const first=document.createElement('div'),second=document.createElement('div');
+   first.dataset.appShellActivePage='false';
+   second.dataset.appShellActivePage='true';
+   row.append(first,second);
+   assert(workspaceAnchor(row,second)===first && workspaceAnchor(row,first)===first);
+   second.removeAttribute('data-app-shell-active-page');
+   second.dataset.appShellSharedLocalFrame='true';
+   assert(workspaceAnchor(row,second)===first);
    const duplicate=rail.cloneNode() as HTMLElement;
    row.prepend(duplicate);
    assert(!canRetainWorkspaceMount(explorer,1200,false));
@@ -1119,6 +1172,10 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  await readiness;
  const mains=activePageElements(document,MAIN_SURFACE_SELECTOR);
  add('host.layout',mains.length===0?'manual':codex26715Adapter.qualifiesRenderer(document)?'passed':'issue',mains.length===0?'No native workspace is mounted; check an existing conversation and New Chat.':'Production workspace qualification checked active-page ownership, native rail and main surface.');
+ const rows=currentRows();
+ const canReturn=activeNativeThread(rows);
+ add('host.thread-return',!rows.length?'manual':canReturn?'passed':'issue',
+  !rows.length?'No visible active conversation row.':canReturn?'The active conversation has an actionable return target.':'The active conversation return target is ambiguous or not actionable.');
  const explorer = mountedExplorer();
  const dotTree = inspectDotTree(document);
  add('host.dot-tree-visibility',dotTree.status,dotTree.detail);
@@ -1148,6 +1205,12 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  add('host.plugin-git-history',...marketCards('git-history'));
  add('host.plugin-multi-account',...marketCards('multi-account'));
  add('host.plugin-lan-remote',...marketCards('lan-remote'));
+ add('host.plugin-pulse',...marketCards('pulse'));
+ const share=shareAnchor(document);
+ const mounted=share?.previousElementSibling?.hasAttribute('data-code-codex-pulse')??false;
+ const enabled=localStorage.getItem(PULSE_ENABLED)==='true';
+ add('host.pulse-anchor',!share?'manual':mounted===enabled?'passed':'issue',
+  share?`Pulse before Share: ${mounted}, enabled: ${enabled}.`:'Open a thread with one visible Share button.');
  const conversationTop = inspectConversationTopPaint(document);
  add('host.conversation-top-paint',conversationTop.status,conversationTop.detail);
  const [pageFrame,changeCard] = inspectNativeSurfaceLayers(document,mains.length===1?mains[0]:undefined);

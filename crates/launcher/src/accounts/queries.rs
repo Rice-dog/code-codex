@@ -1,5 +1,5 @@
 //! Read-only account observations release the registry during backend/network waits.
-use super::{AccountError,AccountService,OwnerState,Result,Worker,host,save,text};
+use super::{AccountError,AccountService,OwnerState,Result,Worker,host,text};
 use cdp_client::CdpEndpoint;
 use serde_json::{Value,json};
 use std::{path::Path,sync::Arc,time::{Duration,Instant}};
@@ -20,9 +20,9 @@ impl Snapshot {
     }
 }
 fn update_observed_connection(connection:&mut super::Connection,account:&Value,reauthorizing:bool)->Result<()>{
- if !reauthorizing{if let Some(expected)=connection.email.as_deref(){super::identity::check(account,Some(expected))?;}}
  // An unfinished explicit login must not erase the previously saved identity.
- if account["account"].is_null(){return Ok(());}
+ if reauthorizing && account["account"].is_null(){return Ok(());}
+ super::identity::check(account,if reauthorizing{None}else{connection.email.as_deref()})?;
  connection.email=account["account"]["email"].as_str().map(str::to_owned);
  connection.plan=account["account"]["planType"].as_str().map(str::to_owned);Ok(())
 }
@@ -49,14 +49,24 @@ pub(super) async fn read(service:&AccountService,snapshot:Snapshot,root:&Path,en
         if let Some(id)=&snapshot.id {
             if let Some(w)=&worker {if !state.workers.get(id).is_some_and(|current|Arc::ptr_eq(current,w)){return Err(stale());}}
             if let Some(observed)=&account {
-                let expected=state.registry.connections.iter().find(|c|&c.id==id).and_then(|c|c.email.as_deref());
+                let index=state.registry.connections.iter().position(|c|&c.id==id).ok_or_else(stale)?;
+                let original=&state.registry.connections[index];
+                let expected=original.email.as_deref();
                 super::presentation::observe(root,id,observed,expected,&state.registry.connections)?;
                 let account=observed.as_ref().map_err(Clone::clone)?;
                 let reauthorizing=state.login.as_ref().is_some_and(|v|&v.0==id);
-                let connection=state.registry.connections.iter_mut().find(|c|&c.id==id).ok_or_else(stale)?;
-                update_observed_connection(connection,account,reauthorizing)?;
-                if account["account"]["type"]=="chatgpt" && state.login.as_ref().is_some_and(|v|&v.0==id){state.login=None;}
-                save(root,&state.registry)?;
+                let mut connection=original.clone();
+                update_observed_connection(&mut connection,account,reauthorizing)?;
+                if let Some(email)=connection.email.as_deref().filter(|_|&connection!=original){
+                    if email.eq_ignore_ascii_case(&owner.label)||state.registry.connections.iter().any(|c|&c.id!=id&&c.email.as_ref().is_some_and(|v|v.eq_ignore_ascii_case(email))){
+                        return Err(AccountError::new("ACCOUNT_DUPLICATE","This account is already connected."));
+                    }
+                    let mut next=state.registry.clone();
+                    next.connections[index]=connection;
+                    super::retention::save_connection(root,&state.registry,&next,id)?;
+                    state.registry=next;
+                }
+                if reauthorizing && account["account"]["type"]=="chatgpt" {state.login=None;}
             }
         }
         if verify {let a=&account.as_ref().ok_or_else(stale)?.as_ref().map_err(Clone::clone)?["account"];Ok(json!({"signedIn":a["type"]=="chatgpt","email":a["email"],"plan":a["planType"]}))}

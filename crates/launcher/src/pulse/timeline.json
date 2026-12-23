@@ -1,0 +1,21 @@
+{
+  "path": "/graphql/aU7x1A4h5OHsus85-Hjv_w/UserOriginalsTimeline",
+  "vars": {
+    "__relay_internal__pv__brandpartnerlabelenabledrelayprovider": false,
+    "__relay_internal__pv__brandpartnerreviewenabledrelayprovider": false,
+    "__relay_internal__pv__composerv2enabledrelayprovider": false,
+    "__relay_internal__pv__replydownvoteenabledrelayprovider": false,
+    "__relay_internal__pv__timelineuserbioautotranslationrelayprovider": true,
+    "__relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider": false,
+    "__relay_internal__pv__xclientsfeaturestranslationgroktranslatedpostenabledrelayprovider": true,
+    "__relay_internal__pv__xclientsfeaturestranslationnoteautotranslationenabledrelayprovider": true,
+    "__relay_internal__pv__xclientsfeaturestweetcomponentsgrokanalyzepostrelayprovider": true,
+    "__relay_internal__pv__xclientsfeaturestweetcomponentsmediavideochaptersfetchenabledrelayprovider": false,
+    "__relay_internal__pv__xclientsfeaturestweetcomponentspostctapostctafetchenabledrelayprovider": true,
+    "__relay_internal__pv__xclientsfeaturestweetcomponentssupplementaryframeenabledrelayprovider": false,
+    "__relay_internal__pv__xclientsfeaturestweetliveeventpostcontextliveeventpostcontextenabledrelayprovider": true,
+    "__relay_internal__pv__xclientsfeaturestweetsportspostcontextenabledrelayprovider": true,
+    "count": 20,
+    "cursor": null
+  }
+}

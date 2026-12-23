@@ -5,7 +5,7 @@ import {NATIVE_MODAL_SELECTED_DOT,NATIVE_SELECTED_DOT} from './host/native-dot-v
 export const NATIVE_WORKSPACE_SELECTOR =
   ':is([data-app-shell-workspace="true"],[data-app-shell-workspace-row="true"])';
 export const NATIVE_WORKSPACE_BACKING_SELECTOR =
-  '[data-app-shell-surface-backing="true"].pointer-events-none';
+  '[data-app-shell-surface-backing="true"]';
 export const NATIVE_PAGE_FRAME_SELECTOR =
   '[data-app-shell-frame="true"][data-app-shell-page-surface="true"]';
 export const NATIVE_TURN_CHANGE_HEADER = '[class~="group/turn-diff-header"]';
@@ -46,7 +46,8 @@ const editingDot = `:is(:has(${profileTrigger}):has(${editorOverlay} ${editorDia
 export const NATIVE_DOT_PAINT_SCOPE = `html${NATIVE_SECONDARY_PAINT_SCOPE}:is(:has(${NATIVE_SELECTED_DOT}),:has(${NATIVE_MODAL_SELECTED_DOT})${editingDot})`;
 const dotBackground = `${NATIVE_DOT_PAINT_SCOPE} body`;
 const dotEditor = `${NATIVE_DOT_PAINT_SCOPE}${editingDot} body`;
-export const NATIVE_DOT_CUSTOMIZE = '[data-orbit-profile] [data-summary-panel-variant="dynamic-isle"][data-summary-panel-density]';
+// Dot Activity uses the shared Summary surface in docked and popover layouts.
+export const NATIVE_DOT_CUSTOMIZE = ':is([data-orbit-profile] [data-summary-panel-variant="dynamic-isle"], [data-summary-panel-variant="summary"]:is([role="region"][id], [role="dialog"][id] *))[data-summary-panel-density]';
 export const DOT_SETUP_MARKERS = '[data-dot-copy],[data-dot-computer-preview],[data-dot-greeting],#dot-connector-title,#dot-notifications-title,#orbit-introduction-title';
 export const DOT_SETUP_LAYERS = `:is(div.isolate.h-full.w-full.overflow-hidden,section.h-full[aria-labelledby]):has(${DOT_SETUP_MARKERS})`;
 const setupPaint = `:is(${DOT_SETUP_LAYERS},${DOT_SETUP_LAYERS} footer.bg-surface):not([role="dialog"] *,[popover] *)`;
@@ -89,11 +90,11 @@ export const NATIVE_CONVERSATION_TOP_FADE_SELECTOR = `${MAIN_SURFACE_SELECTOR} :
   ${EDGE_SCROLL_LAYOUT} .pointer-events-none.absolute.top-0[class*="--app-shell-content-fade"]
 )`;
 
-// The official shell draws this decorative layer behind both the injected
-// tree and the conversation. Their own opacity controls cannot uncover it.
+// The backing can belong to the workspace or to each cached page.
+// The latter paints its fill on ::before and its native outline on ::after.
+const workspaceBacking = `html${NATIVE_SECONDARY_PAINT_SCOPE} :is(${NATIVE_WORKSPACE_SELECTOR},${NATIVE_WORKSPACE_SELECTOR} [data-app-shell-page-surface="true"]) > ${NATIVE_WORKSPACE_BACKING_SELECTOR}.pointer-events-none`;
 export const NATIVE_WORKSPACE_BACKGROUND_CSS = `
-html:is(${BACKGROUND_SURFACE_ATTRIBUTES.map(attribute=>`[${attribute}]`).join(',')})
-  ${NATIVE_WORKSPACE_SELECTOR} > ${NATIVE_WORKSPACE_BACKING_SELECTOR} {
+${workspaceBacking}, ${workspaceBacking}::before {
   background: transparent !important;
 }
 ${MASK_SCOPE} body ${NATIVE_PAGE_FRAME_SELECTOR} {

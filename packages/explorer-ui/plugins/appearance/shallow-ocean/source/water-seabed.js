@@ -16,22 +16,28 @@ export function install(root, document, window, matchMedia) {
     return fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453123);
   }
 
-  function noise2(x, y) {
+  function noise2(x, y, cell) {
     const ix = Math.floor(x), iy = Math.floor(y);
     const fx = x - ix, fy = y - iy;
     const ux = fx * fx * (3 - 2 * fx);
     const uy = fy * fy * (3 - 2 * fy);
-    const a = hash2(ix, iy);
-    const b = hash2(ix + 1, iy);
-    const c = hash2(ix, iy + 1);
-    const d = hash2(ix + 1, iy + 1);
+    // Adjacent texels usually share the same four lattice corners.
+    if (cell && cell.x === ix && cell.y === iy) {
+      return mix(mix(cell.a, cell.b, ux), mix(cell.c, cell.d, ux), uy);
+    }
+    const a = hash2(ix, iy), b = hash2(ix + 1, iy);
+    const c = hash2(ix, iy + 1), d = hash2(ix + 1, iy + 1);
+    if (cell) {
+      cell.x = ix; cell.y = iy;
+      cell.a = a; cell.b = b; cell.c = c; cell.d = d;
+    }
     return mix(mix(a, b, ux), mix(c, d, ux), uy);
   }
 
-  function fbm2(x, y) {
+  function fbm2(x, y, cells) {
     let v = 0, amp = 0.5;
     for (let i = 0; i < 4; i++) {
-      v += amp * noise2(x, y);
+      v += amp * noise2(x, y, cells?.[i]);
       x = x * 2.03 + 13.7;
       y = y * 2.03 + 7.1;
       amp *= 0.5;
@@ -153,6 +159,8 @@ export function install(root, document, window, matchMedia) {
         undulation: new Float32Array(size * size),
         turf: new Float32Array(size * size)
       };
+      const octaves = () => Array.from({length: 4}, () => ({}));
+      const slope = octaves(), waves = octaves(), grass = octaves(), sand = {};
       for (let y = 0; y < size; y++) {
         const v = 1.0 - y / size;
         for (let x = 0; x < size; x++) {
@@ -160,18 +168,18 @@ export function install(root, document, window, matchMedia) {
           const idx1D = y * size + x;
           const idx = idx1D * 4;
 
-          const und = (fbm2(u * 6.5 + 2.1, v * 6.5 + 4.3) - 0.5) * 0.45;
+          const und = (fbm2(u * 6.5 + 2.1, v * 6.5 + 4.3, slope) - 0.5) * 0.45;
           baseCache.undulation[idx1D] = und;
 
           const diag = u * 0.76 + (1.0 - v) * 0.65;
           const cross = -u * 0.65 + (1.0 - v) * 0.76;
-          const warp = fbm2(u * 14.0, v * 14.0) * 0.035;
+          const warp = fbm2(u * 14.0, v * 14.0, waves) * 0.035;
           const rippleWave = Math.sin((diag + warp) * 210.0) * 0.5 + 0.5;
           const fineRipple = Math.sin((diag * 1.4 - warp) * 420.0 + cross * 40.0) * 0.5 + 0.5;
           const rawRipple = rippleWave * 0.72 + fineRipple * 0.28;
 
-          const grain = (hash2(x * 0.7, y * 0.7) - 0.5) * 14.0 + (noise2(u * 95.0, v * 95.0) - 0.5) * 18.0;
-          baseCache.turf[idx1D] = fbm2(u * 65.0, v * 65.0);
+          const grain = (hash2(x * 0.7, y * 0.7) - 0.5) * 14.0 + (noise2(u * 95.0, v * 95.0, sand) - 0.5) * 18.0;
+          baseCache.turf[idx1D] = fbm2(u * 65.0, v * 65.0, grass);
 
           let r = 236 + (rawRipple - 0.4) * 22 + grain;
           let g = 221 + (rawRipple - 0.4) * 19 + grain * 0.9;

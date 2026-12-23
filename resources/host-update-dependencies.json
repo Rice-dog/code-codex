@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 198,
+  "revision": 225,
   "rules": [
     {
       "id": "plugin-background-hover-preview",
@@ -59,6 +59,7 @@
         "packages/explorer-ui/src/adapters/codex-26.715.ts",
         "packages/explorer-ui/src/inject.ts",
         "packages/explorer-ui/src/active-thread.ts",
+        "packages/explorer-ui/src/components/compatibility-progress.ts",
         "packages/explorer-ui/src/host-update-probes.ts",
         "packages/explorer-ui/src/components/styles/status-and-market.ts",
         "packages/explorer-ui/src/native-structure-changes.ts",
@@ -95,6 +96,7 @@
         "scripts/test-codex-layout.mjs",
         "scripts/test-background-surfaces.mjs",
         "scripts/test-codex-current-ui.mjs",
+        "scripts/test-file-preview-packages.mjs",
         "scripts/test-preview-native-header.mjs",
         "scripts/test-account-selector.mjs",
         "scripts/test-account-thread-identity.mjs",
@@ -120,6 +122,10 @@
         "data-thread-scroll-footer",
         "data-app-shell-main-surface",
         "data-app-action-sidebar-thread-active",
+        "data-app-action-sidebar-thread-id",
+        "data-interactive-row-button",
+        "data-interactive-row-link",
+        "data-sidebar-thread-actions-disabled",
         "aria-hidden",
         "inert",
         "data-app-shell-workspace-layout",
@@ -127,6 +133,7 @@
         "MainContentFrame",
         "builtin:home",
         "builtin:orbit:",
+        "sidebar-navigation",
         "data-app-startup-loading",
         "data-app-navigation-rail",
         "data-app-shell-sidebar-trigger",
@@ -138,6 +145,7 @@
       "paths": [],
       "checks": [
         "Compare hover, selected and menu rows with sidebar ghost hover in light and dark themes, with and without backgrounds. Missing token uses a translucent ink fallback. Preserve the drop indicator.",
+        "Check the active thread return target on legacy inner controls and button rows, excluding disabled or ambiguous rows. Verify foreground, task and draft waits independently. Run confirmed checks with an unrelated hidden turn, block a visible stop or draft, reject stale documents before navigation and distinguish zero receipts from partial checks. Concurrent passive market publication must retain completed actions and their original denominator. Hold success for 5 seconds and incomplete results for 9 seconds. Exercise the Dot Activity region and popover, lazy profile menu, both Settings backings and exact thread restoration across delayed frames. Verify tree placement during a task switch. Close the panel through its matching expanded control after avatar remount, never a different panel. Include Markdown in the visible text-file sample and ignore cached previews. Prefer the unique Dot activity header button when present. Wait for local preview package loading before reporting unsupported content. Check shared local frames alongside cached pages in either order.",
         "Managed renderer qualification and inline placement accept the native history-swipe MAIN with a direct contents wrapper, including a nested workspace. The signed-out desktop column holds a unique semantic login surface, heading and controls without a workspace. Reject a missing marker, wrong wrapper, duplicate rails and wrong order. In split view, the semantic main focus-area identifies the frame without the retired CSS module name.",
         "An already qualified document may briefly lose its supported layout during a host transition. In the native CDP fixture, pause dispatch until the same document passes the unchanged probe, then deliver a queued primary promotion once without reloading its UI. A persistently invalid layout or navigation must never dispatch the old document's queued write. Confirm real account switching separately. A second compatible window must not replace the managed document or terminate Codex. Block dispatch on ambiguous initial selection until a unique target remains.",
         "Existing/new/unknown composer layouts, missing and ambiguous anchors, navigation and disposal.",
@@ -161,6 +169,7 @@
         "Collapse, expand, drag the separator and use its keyboard controls. Hide until conversation selection and restore from menu. Verify no extra native header displacement after dismissal.",
         "Pin and unpin in the market and reorder through supported preferences. Verify open-only shortcut behavior, overflow menu keyboard navigation and focus return when the window narrows.",
         "Verify workspace follow, retained tab/selection, no-project and deleted-project states, cached-directory updates and watcher recovery.",
+        "After retained-document reconnect, verify active thread and root before restoring the watcher. On NO_CONTEXT retry only a current preview or list once. Reject a changed root, stale tab or thread, and never replay writes.",
         "Switch between two conversations with the same native workspace identity: keep expanded rows, filter and watcher, do not reread the root, and invalidate old context operations. Compare with a different root, an unbound conversation, a delayed reply and a legacy bridge.",
         "Enter the official Dot conversation, verify the file tree is hidden, and restore the original conversation.",
         "After confirmation scroll the real appearance list, verify displacement, restore it and close the test market."
@@ -168,6 +177,7 @@
       "automatedChecks": [
         "package.inventory",
         "host.layout",
+        "host.thread-return",
         "host.tree-top-alignment",
         "host.dot-tree-visibility",
         "host.composer",
@@ -237,7 +247,16 @@
         "crates/launcher/src/accounts/native_unload_config.rs",
         "crates/launcher/src/accounts/draft.rs",
         "crates/launcher/src/accounts/primary_transport.rs",
-        "crates/launcher/src/accounts/startup_backend.rs"
+        "crates/launcher/src/accounts/startup_backend.rs",
+        "packages/explorer-ui/src/host-account-acceptance.ts",
+        "packages/explorer-ui/src/host-background-acceptance.ts",
+        "packages/explorer-ui/src/host-update-probes.ts",
+        "packages/explorer-ui/src/host-update-feature-inspection.ts",
+        "packages/explorer-ui/src/runtime-information.ts",
+        "packages/explorer-ui/src/features/accounts/asset-controls.ts",
+        "packages/explorer-ui/src/features/accounts/host-assets.ts",
+        "packages/explorer-ui/src/features/accounts/account-list.ts",
+        "packages/explorer-ui/src/features/accounts/composer-selector.ts"
       ],
       "tests": [
         "scripts/test-host-capabilities.mjs",
@@ -247,6 +266,8 @@
         "scripts/test-account-query-lifecycle.cjs",
         "crates/launcher/src/accounts/worker.rs",
         "scripts/test-hot-activation.mjs",
+        "scripts/test-account-primary-retention.mjs",
+        "scripts/test-account-api-ui.mjs",
         "scripts/test-account-primary-host.mjs",
         "scripts/test-account-primary-diagnostics.mjs",
         "crates/launcher/src/accounts/primary.rs",
@@ -259,7 +280,8 @@
         "scripts/test-host-update-probes.mjs",
         "scripts/test-account-lease-handoff.mjs",
         "crates/launcher/src/bootstrap.rs",
-        "crates/launcher/src/host_updates/tests.rs"
+        "crates/launcher/src/host_updates/tests.rs",
+        "scripts/test-host-account-acceptance.mjs"
       ],
       "tokens": [
         "appServerManagers",
@@ -293,7 +315,7 @@
         "The initialized numbered runtime qualifies the unique appServerManagers service and dispatcher when the retired legacy prototype and clientCoordination field are absent. Distinct services reject qualification; legacy method requirements still apply without RPC. Do not open a manager, dispatch or move account state while probing.",
         "Read the installed webview.asar renderer when present and the embedded app.asar renderer otherwise. Include both archives in static inventory. Report a present but invalid split renderer without guessing a fallback; the native presentation and renderer layout, menu and local regressions remain independently observable when account module discovery fails.",
         "Hot activation can retire the uninitialized app.asar-only account endpoint after its exact pre-owner error and successful exclusive acquisition by the idle replacement. Generic ACCOUNT_PROTOCOL errors, an existing adapter or selector, and a busy or unsupported candidate must retain the previous account endpoint.",
-        "Primary settings confirmation recognizes its own modal pointer event. Keep the panel open, show localized stages and elapsed seconds, read operation progress through the existing document/source lease without official account/read, and stop observation when closed or completed. Temporary progress failure is logged and cannot override the confirmed native receipt. Retired, ended and unrelated owners cannot read the local status.",
+        "The primary menu submits one primary.promote without an extra confirmation. Check busy rejection, cancellation and owner readback. Keep the panel open, show localized stages and elapsed seconds, read operation progress through the existing document/source lease without official account/read, and stop observation when closed or completed. Temporary progress failure is logged and cannot override the confirmed native receipt. Retired, ended and unrelated owners cannot read the local status. Compare the refreshed owner to the requested target on a completed switch. Ordinary cache turnover must not publish extra reports.",
         "Failed/interrupted primary setup must release ordinary route switching and disable; explicit cancel distinguishes canceled, notFound and missing loginId. Pre-dispatch failures do not claim OAuth started. A real pending login retains existing admission. No OAuth write replay or new polling.",
         "Quota presentation distinguishes explicit connection failure, response deadline, incomplete data and generic unavailable. ACCOUNT_BACKEND/ACCOUNT_STREAM_UNCLASSIFIED alone must not imply offline or expired login. Preserve cached percentages and original diagnostic code. Current-thread terminal connection errors use existing notice, never automatic replay or extra RPC; isolated browser fixture does not certify real provider delivery.",
         "Local native.status/shared.status snapshots reuse an already-held owner lease and current document without official account/read; unknown/ended/retired sessions cannot leak another owner, and snapshot results never replace native.ensure/send/mutation admission. Reselecting a committed connection uses native.ensure, with stale-route repair and original busy/cancellation behavior.",
@@ -307,7 +329,17 @@
         "host.interfaces",
         "host.account-native-channel",
         "regression.interfaces",
-        "regression.account-behavior"
+        "regression.account-behavior",
+        "regression.account-management",
+        "regression.account-primary",
+        "regression.account-reset-errors",
+        "host.account-reset-cache",
+        "host.account-primary-receipt",
+        "host.account-continuation-receipt",
+        "host.account-compaction-receipt",
+        "host.account-reset-receipt",
+        "regression.account-route",
+        "regression.credential-selection"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
@@ -447,6 +479,7 @@
         "transcriptBackdrop",
         "composer-wrap",
         "data-orbit-profile-trigger",
+        "data-dot-activity-header-control",
         "group/orbit-profile",
         "group/edit-appearance",
         "data-orbit-profile",
@@ -522,6 +555,9 @@
       "feature": "Application menu and desktop integration",
       "sources": [
         "packages/explorer-ui/src/application-menu.ts",
+        "packages/explorer-ui/src/features/startup/login-startup.ts",
+        "crates/launcher/src/login_startup.rs",
+        "crates/launcher/src/bridge/routes/login_startup.rs",
         "packages/explorer-ui/src/problem-feedback.ts",
         "packages/explorer-ui/src/components/application-dialog.ts",
         "packages/explorer-ui/src/quick-tour.ts",
@@ -545,21 +581,18 @@
         "crates/launcher/src/process_preflight.rs",
         "crates/launcher/src/main.rs",
         "crates/launcher/src/bin/code-codex-uninstall.rs",
-        "crates/launcher/src/gui_support.rs",
-        "packages/explorer-ui/src/features/startup/login-startup.ts",
-        "crates/launcher/src/login_startup.rs",
-        "crates/launcher/src/bridge/routes/login_startup.rs"
+        "crates/launcher/src/gui_support.rs"
       ],
       "tests": [
         "scripts/test-application-menu.mjs",
+        "crates/launcher/src/login_startup.rs",
+        "scripts/test-login-startup-installer.ps1",
         "scripts/test-first-run-welcome.mjs",
         "crates/launcher/src/feedback.rs",
         "crates/launcher/src/feedback/panel.rs",
         "crates/launcher/src/menu_restart.rs",
         "scripts/test-host-update-probes.mjs",
-        "crates/launcher/src/host_updates/validation_tests.rs",
-        "crates/launcher/src/login_startup.rs",
-        "scripts/test-login-startup-installer.ps1"
+        "crates/launcher/src/host_updates/validation_tests.rs"
       ],
       "tokens": [
         "radix-menubar",
@@ -719,6 +752,7 @@
       "id": "desktop",
       "feature": "Official executable, launch and package identity",
       "sources": [
+        "crates/launcher/src/app/runtime.rs",
         "crates/launcher/src/host_updates/validation.rs",
         "crates/launcher/src/discovery.rs",
         "crates/launcher/src/process_guard.rs",
@@ -769,6 +803,7 @@
       ],
       "checks": [
         "Trusted package identity, native launch ownership, old/new/unknown versions and uninstall cleanup.",
+        "After verified Quit including Restart Manager 351, release the retained handle before native post-exit validation. Ignore stale exited records, block a live replacement and never close it.",
         "Activation helper is compiled and embedded at build time, loaded from memory without runtime Add-Type or TEMP DLL output. Verify ASCII/Chinese/Arabic/emoji TEMP load and open-stdin supervision; real packaged activation/identity/armed termination remain separate acceptance.",
         "Official update installUpdate entry retains native confirmation/deployment; only a verified newer package after retained original process exit triggers handoff. New window must have one working tree and Bridge. Cancel/failed/same-version/ordinary close must not relaunch. Real update acceptance is separate from static matching.",
         "PackageUpdating subscription precedes readiness; matching newer same-family terminal completion gates discovery after original exit; unrelated/progress/error and completion-before-exit cases retain explicit boundaries.",
@@ -788,6 +823,7 @@
         "regression.official-update-handoff",
         "host.active-primary-runtime",
         "package.compatibility-anchor",
+        "source.restart-handoff",
         "source.activation-helper"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
@@ -805,6 +841,7 @@
       "id": "startup-route",
       "feature": "Launch-owned account transport and native backend startup",
       "sources": [
+        "packages/explorer-ui/src/host-update-probes.ts",
         "crates/launcher/src/app/runtime.rs",
         "crates/launcher/src/host_updates/browser_observation.rs",
         "crates/launcher/src/host_updates/validation.rs",
@@ -836,7 +873,13 @@
         "packages/explorer-ui/src/official-update-service.ts",
         "crates/launcher/src/official_update_registration.rs",
         "crates/launcher/src/accounts/mod.rs",
-        "packages/explorer-ui/src/host-update-feature-inspection.ts"
+        "packages/explorer-ui/src/host-update-feature-inspection.ts",
+        "crates/launcher/src/accounts/retention.rs",
+        "crates/launcher/src/accounts/session.rs",
+        "crates/launcher/src/accounts/queries.rs",
+        "crates/launcher/src/accounts/model_catalog.rs",
+        "crates/launcher/src/accounts/api.rs",
+        "scripts/build-host-update-probes.mjs"
       ],
       "tests": [
         "crates/launcher/src/accounts/primary_transport.rs",
@@ -861,7 +904,10 @@
         "scripts/test-account-api-routing.mjs",
         "scripts/test-host-update-probes.mjs",
         "crates/launcher/src/host_updates/validation_tests.rs",
-        "crates/launcher/src/host_updates/browser_observation.rs"
+        "crates/launcher/src/host_updates/browser_observation.rs",
+        "crates/launcher/src/accounts/retention.rs",
+        "crates/launcher/src/accounts/session.rs",
+        "crates/launcher/src/accounts/queries.rs"
       ],
       "tokens": [
         "openai_base_url",
@@ -926,7 +972,8 @@
         "Cold restart with routing enabled: retain independent saved official child and API preferences per existing conversation, rebuild both actual routes when visited, and verify the first request goes to the intended provider exactly once. Keep a third official-primary conversation unchanged.",
         "Missing credentials/provider or unresolved conversation identity must not route a saved child/API message to primary. Preserve the draft, report the reason, and allow an explicit account change. Verify navigation and disabled startup independently.",
         "After a hot update compare the committed document binding with the account capability. An explicitly retained executor can finish existing work; when idle verify the account endpoint also moved before marking account compatibility complete.",
-        "A retained native endpoint reporting ACCOUNT_RUNTIME_RETIRED at post-release-observation must finish handoff only after the candidate verifies its own exclusive lease and idle execution. Never repeat old release or retire hooks on a busy, active or cancelled candidate."
+        "A retained native endpoint reporting ACCOUNT_RUNTIME_RETIRED at post-release-observation must finish handoff only after the candidate verifies its own exclusive lease and idle execution. Never repeat old release or retire hooks on a busy, active or cancelled candidate.",
+        "Switch primary and back: authorized additions and removals follow the local pool, excluding the current primary and unfinished logins. Keep original credential homes, owner-local selections and logout policy. Live promotion and vault use require separate acceptance."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -943,7 +990,14 @@
         "host.primary-promotion-receipt",
         "host.edge-connection-evidence",
         "host.edge-call-observation",
-        "host.account-hot-handoff"
+        "host.account-hot-handoff",
+        "regression.account-selector",
+        "source.executor-stdio",
+        "source.mcp-cwd",
+        "source.shared-routes",
+        "source.route-close",
+        "source.descriptor-reuse",
+        "source.activation-helper"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
@@ -995,7 +1049,8 @@
       "checks": [
         "Official to API to official history, provider-scoped opaque state, original archive preservation and bounded readable handoff.",
         "Duplicate/missing call_id, incomplete compaction, cancelled/unknown outcome and compressed/oversized body refusals.",
-        "An existing official conversation with a large native image context can send a 48 MiB fixture using HTTP and WebSocket through the same route. Confirm original content and no replay. The local 64 MiB official request limit, 32 MiB API limit and distinct upstream receive bound remain enforced. A real provider response requires user-triggered acceptance.",
+        "Verify GET /models with the native client_version on a committed official route, reject POST, bodies, extra query parameters and API routes. No task counter, inference or context projection.",
+        "Native HTTP requests that do not require a context rewrite stream unchanged on /responses and /responses/compact above 128 MiB. Verify the first chunk reaches the upstream before the complete body, preserve an upstream 413, and retain the projection, WebSocket and API buffer limits. On a terminal quota error, verify native compact resumes compact, and ordinary turns continue normally.",
         "HTTP/SSE completion and errors; real provider tools and multi-turn behavior require separate explicit acceptance.",
         "Return from API restores the latest original official compaction checkpoint plus readable progress without rewriting the archive or summarizing native history. Foreign reasoning is isolated; repeated provider cycles and live official stream state before archive flush preserve provenance.",
         "Legacy native pass-through learns accepted official opaque state only after successful completion. Unknown ciphertext, missing replacement history and corrupt/backwards provenance are explicit failures, never guessed ownership or silent history replacement.",
@@ -1015,7 +1070,8 @@
         "regression.context-checkpoint",
         "regression.context-companion-record",
         "regression.context-recovery",
-        "regression.context-fingerprints"
+        "regression.context-fingerprints",
+        "regression.account-relay-stream"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
@@ -1032,15 +1088,25 @@
       "feature": "Native composer quota subscriptions and switch-controlled usage banners",
       "sources": [
         "packages/explorer-ui/src/features/accounts/native-composer-quota.ts",
+        "packages/explorer-ui/src/features/accounts/composer-selector.ts",
+        "packages/explorer-ui/src/host-update-probes.ts",
         "packages/explorer-ui/src/features/accounts/native-usage-banner.ts",
         "packages/explorer-ui/src/multi-account-runtime.ts"
       ],
       "tests": [
         "scripts/test-account-quota.mjs",
+        "scripts/test-account-host-read.mjs",
         "scripts/test-account-selector.mjs",
         "scripts/test-native-composer-quota.mjs"
       ],
       "tokens": [
+        "sendBlockReasons",
+        "submitBlockReason",
+        "historyBlocksSubmit",
+        "usage-limit",
+        "reserve-limit",
+        "octane.signal-binding-read",
+        "octane.signal-handle",
         "hardBlocked",
         "luna_reserve",
         "rate_limit_upsell",
@@ -1059,6 +1125,9 @@
       ],
       "paths": [],
       "checks": [
+        "Resolve unique native quota families from direct and wrapped derived subscriptions, reject absent or ambiguous candidates and verify combined or separate subscriptions on the active composer.",
+        "On home preparation and temporary modal hide, retain the verified draft selection. Compare committed quota with native Send reasons, log only reason codes on disabled pointer and Enter, and leave independent upload, model and policy blocks intact.",
+        "After an inactive-page transition or account preparation, a reused signal handle with a stale React quota value must resynchronize on the active composer. Verify click and Enter with attachments, no replay, and no forced enabling during upload, permissions, model loading or route mismatch. The read-only probe flags divergence without changing the subscription.",
         "Exhausted primary with usable child/API: native send subscription reflects selected identity; permissions/auth remain owned by host.",
         "When the plugin is enabled, hide the native exhaustion card for any selected account in New Chat and existing conversations, including native voice input without a model control and remounted cards. Disable the plugin to restore native display and actions. Preserve image generation limits, unrelated upsells, and the real send gates.",
         "Distinguish a single exported native quota snapshot family from additional keyword-only helpers. Qualify native getter exports and earlier direct references with the same uniqueness checks. Two structural families are ambiguous, and zero structural families remain unavailable. The read-only probe waits on existing mount readiness, uses the same role discovery as Send, and reports a rejected mounted quota contract as an issue.",
@@ -1069,6 +1138,7 @@
         "Actual native ComposerScope home identity is kind=new/entrypoint=home without placement or conversationId. Local main identity and legacy new/main stay supported; panels, previews, library, side, wrong thread, distinct matching contexts and missing identity are rejected. Exercise alias context reuse and store/derived-holder dependency forms through all three quota leases and the original Send callback, not just the owner predicate.",
         "A projected quota-ready operation and its composer caller share one React animation-frame wait; unchanged draft, replaced controls, disabled/error and disposal still prevent duplicate or late sends.",
         "An owner-scoped zero-credit or included-usage result remains usable during unrelated refresh or timeout; missing, expired or contradicted spending evidence never inherits visible positive percentages. Warm send adds no quota RPC; genuine authorization uncertainty shares one targeted read.",
+        "Verify the mounted reactive reserve and usage-status signal pair, their exact React snapshot reader and each unique local subscriber. Unknown values or shared subscriptions fail qualification. Restore the inherited getter when the selected route changes.",
         "Recognize a duplicate quota scope only when a unique candidate store is used by the mounted composer subscriptions. Reject missing or ambiguous usage and keep legacy single-scope support.",
         "Verify the mounted native composer subscriptions, including the legacy three boolean roles and current reserve plus string usage status. Reject unknown status and preserve native permission, authorization, draft, credit and route gates."
       ],
@@ -1076,7 +1146,8 @@
         "package.inventory",
         "host.quota",
         "host.composer",
-        "regression.account-behavior"
+        "regression.account-behavior",
+        "regression.account-composer"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
@@ -1115,15 +1186,15 @@
         "Verify theme-colored switch progress in the existing arrow slot when collapsed and in the target row when expanded. Keep the old checkmark until a confirmed switch and restore normal controls after success or failure. Verify stable geometry and readable contrast in both themes, static feedback with reduced motion, thread isolation, and no collapsed switch indicator for same-account send preparation.",
         "While Thinking, pick another account, verify Stop, tool approval and automatic continuation still target the active route, then confirm the last choice takes effect for a manual send in the same conversation. Verify account and official-model popup responsiveness with backgrounds and opacity active.",
         "Stable account identity across ordering/navigation, late RPC/closed panel cleanup and activity admission.",
-        "Hide the composer email while retaining account avatar and both quota windows, preserve full identities in the selector menu, and verify per-account initial, ink, fill and 1 px ring sync between composer and account panel.",
-        "Check aligned avatar controls, default white fill and pale blue 1 px primary ring in the panel and composer, matching swatches, neutral brightness and saved custom colors. Close and reopen to confirm preferences persisted immediately. Both effects reuse stationary 1 px geometry and reduced motion leaves a static ring.",
         "Track narrowly scoped permissions-label CSS including compact composer-footer container queries. Desktop layout and browser-window variants must be reported independently."
       ],
       "automatedChecks": [
         "package.inventory",
         "host.composer",
         "host.ownership",
-        "regression.layout"
+        "regression.layout",
+        "regression.account-route",
+        "regression.account-selector"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
@@ -1213,7 +1284,8 @@
         "host.composer",
         "regression.models",
         "regression.account-behavior",
-        "regression.account-api-continuation"
+        "regression.account-api-continuation",
+        "regression.account-continuation"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
@@ -1280,6 +1352,14 @@
       "sources": [
         "packages/explorer-ui/src/host-file-preview-acceptance.ts",
         "packages/explorer-ui/src/host-update-feature-inspection.ts",
+        "packages/explorer-ui/src/core/configuration/ui-identity.ts",
+        "packages/explorer-ui/src/core/preview/configuration.ts",
+        "packages/explorer-ui/src/inject.ts",
+        "packages/explorer-ui/src/app/explorer-element.ts",
+        "packages/explorer-ui/src/file-preview/markdown-preview.ts",
+        "packages/explorer-ui/src/features/workspace/preview-workspace.ts",
+        "packages/explorer-ui/src/host/appearance/appearance-actions.ts",
+        "resources/account-host-capabilities.js",
         "resources/plugin-definitions.json",
         "packages/explorer-ui/src/app/main-preview-element.ts",
         "packages/explorer-ui/src/background-package-market.ts",
@@ -1291,6 +1371,7 @@
         "scripts/test-categorized-plugin-market.mjs"
       ],
       "tokens": [
+        "openIn",
         "data-preview-extension",
         "data-preview-market-section",
         "app-shell-focus-area",
@@ -1302,6 +1383,8 @@
       "checks": [
         "In an isolated updated installation, restore verified packages for saved appearance, startup-source, preview and tool preferences while keeping user parameter bytes. Verify five in flight, queued cancellation, automatic promotion, cached reuse, and cold inactive cards. Never perform downloads or mutate saved state on a live host compatibility probe.",
         "Check every mounted format card and action independently using the known preview package IDs. Run the existing production viewer fixtures for actual format decoding and errors. A preview card does not exercise decoding.",
+        "Same-version hot handoff: tree and main preview share a build suffix; a previously registered element must not retain an obsolete catalog or stylesheet.",
+        "Markdown links: test local drive and relative documents, web links and editor round-trip. Reject unsafe schemes and paths. Verify exactly one native openIn.open service and success/disposal on old, numbered and unknown capable hosts. Missing/ambiguous services must not launch files or affect workspace previews. Do not launch external apps during live scans.",
         "Markdown (links/render), CSV (parse/table), diagram (parse/fallback), image (view/zoom), video (play/seek), PDF (pages), audio (play/seek), Office (document/slides), notebook (cells) and 3D model (view/orbit) each use their own representative fixture and error case.",
         "Open file by tab and reuse the active viewer; distinguish loading failure, unsupported input and stale data after switching projects; release per-format resources on close.",
         "Open one inline text file from the actual tree and verify the native titlebar clearance before closing the test tab."
@@ -1337,6 +1420,10 @@
         "resources/plugin-definitions.json",
         "packages/explorer-ui/src/components/styles/background-surfaces.ts",
         "packages/explorer-ui/src/native-background-surfaces.ts",
+        "packages/explorer-ui/src/inject.ts",
+        "packages/explorer-ui/src/host-paint-inspection.ts",
+        "packages/explorer-ui/src/host-navigation-inspection.ts",
+        "packages/explorer-ui/src/host-update-background.ts",
         "packages/explorer-ui/src/native-workspace-background.ts",
         "packages/explorer-ui/src/core/appearance/background-actions.ts",
         "packages/explorer-ui/src/plugin-host/backgrounds/managed.ts",
@@ -1344,6 +1431,7 @@
         "crates/launcher/src/runtime_log.rs",
         "crates/launcher/src/plugin_store.rs",
         "crates/launcher/src/host_updates/background_acceptance.rs",
+        "packages/explorer-ui/plugins/appearance/shallow-ocean/source/water-seabed.js",
         "packages/explorer-ui/src/host-background-acceptance.ts"
       ],
       "tests": [
@@ -1355,16 +1443,19 @@
       ],
       "tokens": [
         "app.appearance.set",
+        "data-app-shell-shared-local-frame",
         "data-app-shell-surface-backing",
+        "data-app-shell-page-surface",
+        "data-app-shell-active-page",
         "data-app-shell-main-surface"
       ],
       "paths": [],
       "checks": [
-        "Verify that each background package has a market action, the shared workspace backing lets an active background show through, and the original native paint returns when the background stops.",
-        "Opt-in acceptance loads each verified startup preview renderer in one separate headless browser with generated image fixtures. It checks readiness, actual rendering surface and disposal during active foreground use. Missing verified packages and renderer failures remain explicit.",
+        "Verify that each background package has a market action, the shared workspace backing lets an active background show through, and the original native paint returns when the background stops. Measure first frame and opening failures separately. Shallow Ocean runs with its low graphics budget and full opening at 240x135 in SwiftShader.",
+        "Opt-in acceptance loads each verified startup preview renderer in one separate headless browser with generated image fixtures. It checks readiness, actual rendering surface and disposal during active foreground use. Missing verified packages and renderer failures remain explicit. Check the low graphics Shallow Ocean sample in the full batch with unchanged acknowledgement and first-frame limits.",
         "For each shipped renderer select its source, enable, confirm actual draw, resize, background pause/resume and clean disable, including unavailable media and fallback.",
         "Confirm mutually exclusive background ownership, live settings (including pointer/click effects where provided), assets, custom material switch and restoration across theme changes.",
-        "Read workspace backing and conversation top paint within the existing confirmed Glow Horizon activation. Test normal background enable from light and dark, dark background handoff, first-frame delay, cancellation and rollback. Check the mounted backing before and after first paint and a fold/reopen sequence at zero opacity.",
+        "Read workspace backing and conversation top paint within the existing confirmed Glow Horizon activation. Test normal background enable from light and dark, dark background handoff, first-frame delay, cancellation and rollback. Check the mounted backing before and after first paint and a fold/reopen sequence at zero opacity. Check direct and nested page backings including ::before on Dot, Settings and secondary pages. Exclude cached inactive pages, reject ambiguous backings and restore native paint when off.",
         "Activate the installed Glow Horizon in the official window, observe its rendered layer, disable it, and verify the prior theme and saved settings."
       ],
       "automatedChecks": [
@@ -1422,11 +1513,15 @@
         "scripts/test-startup-source-settings.mjs",
         "scripts/test-startup-early-basic.mjs",
         "scripts/test-startup-early-navigation.mjs",
+        "scripts/test-native-login-startup.mjs",
         "scripts/test-initial-startup-overlay.mjs",
         "scripts/test-startup-retirement.ps1",
         "scripts/test-host-startup-acceptance.mjs"
       ],
       "tokens": [
+        "sidebar-navigation",
+        "data-desktop-starting",
+        "startup-page-reveal",
         "data-app-startup-loading",
         "data-app-shell-main-surface",
         "dom-ready",
@@ -1435,9 +1530,10 @@
       ],
       "paths": [],
       "checks": [
-        "Verify a unique startup animation entry and exercise production image/media source selection, skip, reduced motion, and overlay teardown on detached fixtures.",
+        "Verify a unique startup animation entry and exercise production image/media source selection, skip, reduced motion, and overlay teardown on detached fixtures. Measure content-to-fade with no minimum in the isolated player. Verify a translucent sidebar blocks exit and inspect cold-start content, stability resets and fade separately.",
         "Select downloaded Liquid ASCII and Lunar Earthrise in the shared startup background selector. Verify each saved ID survives reload and the verified cached factory draws a first frame in preview and early playback, without enabling the desktop background. Verify cancellation removes the copy, and a missing cached package leaves normal Codex startup available.",
         "For Lunar Earthrise check the opaque original opening frame, early native readiness before the configured six-second opening ends, the prepared Earth and Moon reveal, and only then the outer fade. Verify cancellation and reduced motion; sources without an opening completion signal use their existing exit timing. In startup settings, verify that Lunar Earthrise stays blank until its first opening frame, preserves the full-size opening, and reveals the scene only after the opening completes. Check that changing sources or closing the panel cancels the pending preview.",
+        "Keep the managed player opaque above the native root during its crossfade and loader removal without interrupting playback. An expanded sidebar at partial opacity must reset readiness until stable. A collapsed or absent sidebar must not delay a ready shell or sign-in.",
         "Desktop launch animation: qualify the official main renderer or restore-last-route bootstrap and keep the native window held while the trimmed video frame or background is painted. Join the verified startup logo's parent surface when available, and retain the same player when that surface is removed. Match it to the native client size and sample its persistent lower-right compositor marker before starting playback and releasing the native window. Reject a maximized window with a restored-size animation surface. Verify that the visible playback minimum overlaps native loading and that an expired player never covers the normal window.",
         "Desktop startup video: import, validate, select, order and remove videos. Confirm the selected ID is written to native preference storage before the card confirms selection, survives reopening and cold launch, and never silently switches on a temporarily unreadable file.",
         "Actual video requests metadata, seeks to the trim start, applies rate/brightness/fit and finishes its clip with the configured fade or returns on media error.",
@@ -1546,14 +1642,14 @@
         "packages/explorer-ui/src/multi-account-runtime.ts",
         "packages/explorer-ui/src/features/accounts/account-list.ts",
         "packages/explorer-ui/src/features/accounts/host-assets.ts",
+        "crates/launcher/src/accounts/host_read.js",
+        "crates/launcher/src/accounts/host_identity.js",
         "packages/explorer-ui/src/features/accounts/quota-view.ts",
         "packages/explorer-ui/src/features/accounts/asset-controls.ts",
         "packages/explorer-ui/src/core/localization/owned-ui.ts",
         "packages/explorer-ui/src/core/localization/runtime.ts",
         "packages/explorer-ui/src/features/accounts/error-presentation.ts",
         "packages/explorer-ui/src/features/accounts/plan-badge.ts",
-        "crates/launcher/src/accounts/host_read.js",
-        "crates/launcher/src/accounts/host_identity.js",
         "packages/explorer-ui/src/features/accounts/legacy-handoff.ts",
         "crates/launcher/src/accounts/host.rs"
       ],
@@ -1575,18 +1671,18 @@
         "data-composer-trailing-controls",
         "composer-control",
         "appServerManagers",
+        "sendRequest",
+        "account/read",
         "thread/read",
         "account/usage/read",
         "CodexRequest",
-        "/wham/rate-limit-reset-credits/consume",
-        "sendRequest",
-        "account/read"
+        "/wham/rate-limit-reset-credits/consume"
       ],
       "paths": [],
       "checks": [
         "At normal and narrow widths, the inline account selector is a sibling of the native model measuring group, with no overlap or trailing row horizontal overflow. Preserve older inline mounts and reattach after native toolbar replacement.",
         "Verify the account plugin entry independently, native account/selector boundaries and controlled quota behavior. One-click primary promotion uses the existing local app server lifecycle when available and verifies the resulting identity. Verify live project/sidebar, local conversation history, profile settings and account persistence separately.",
-        "Read native owner and thread metadata through the local RPC manager when present. Keep dispatcher-only legacy hosts compatible, reject unready or ambiguous managers, and never replay a timed out read across transports. Distinguish manager open, manager request and legacy response timeouts.",
+        "Read native owner and thread metadata through the local RPC manager when present. Keep dispatcher-only legacy hosts compatible, reject unready or ambiguous managers, and never replay a timed out read across transports. Distinguish manager open, manager request and legacy response timeouts. Preserve enable intent on owner timeout and retry on settings reopen without changing credentials or replaying tasks.",
         "Recognize a duplicate quota scope only when a unique candidate store is used by the mounted composer subscriptions. Reject missing or ambiguous usage and keep legacy single-scope support.",
         "Qualify the loaded renderer's numbered RPC manager (dup, open, subscribe) and dispatcher, or the supported legacy manager and dispatcher. Missing or ambiguous roles cannot qualify the account channel; independent workspace checks still execute.",
         "Routing disabled: opening settings shows real two-window quota and assets for the signed-in primary and connected official children while leaving account routing and inference off; closing stops queued panel reads.",
@@ -1603,7 +1699,13 @@
         "Verify official plan badges preserve their product labels, including Plus across both global languages while numeric elapsed units translate.",
         "Check the primary, child, and API paths separately: chosen identity and model, confirmed route, one provider request, rendered reply and live Send recovery. A valid menu, catalog, sign-in or quota observation alone never verifies Send.",
         "Disable and restart preserve the intended primary/default route. Check login expiry versus unavailable quota, API configuration failures, non-replayed unknown send outcomes, and restored official model choices after leaving API mode.",
-        "While a native turn is active, selecting another account preserves its route and shows short feedback in the UI language. Verify active, reauthorization and generic failure in Chinese and English; raw codes and diagnostic details stay in logs."
+        "While a native turn is active, selecting another account preserves its route and shows short feedback in the UI language. Verify active, reauthorization and generic failure in Chinese and English; raw codes and diagnostic details stay in logs.",
+        "In the isolated production composer, select a child, return to host, preserve the draft, block a failed preparation, retry and admit a deferred selection after completion.",
+        "Exercise the isolated account menus: verify, reauthorize, cancel and remove the target only; refuse a busy promotion, cancel pending and reconcile a successful identity change.",
+        "With simulated account services only, validate expiration, empty state, confirmation and cancellation, duplicate clicks, quota refresh, identity mismatch, uncertain outcome and terminal receipts.",
+        "Simulate terminal quota exhaustion on a routed turn; a duplicate terminal notification must not submit a second continuation. Observe compact start and completion without replaying the request.",
+        "In an isolated voice composer remount, retain a single selector and restore the exhaustion card on disable.",
+        "Stream generated HTTP send and compact bodies through the production uploader to a loopback receiver, observe upstream 413 and subsequent success, and roundtrip a WebSocket tool pair."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -1622,7 +1724,18 @@
         "host.account-execution-owner",
         "host.account-execution-route",
         "regression.account-api-continuation",
-        "regression.account-plan-badge"
+        "regression.account-plan-badge",
+        "regression.account-selector",
+        "regression.account-management",
+        "host.account-reset-cache",
+        "regression.account-reset-dialog",
+        "regression.account-reset-errors",
+        "regression.account-primary",
+        "regression.account-continuation",
+        "regression.account-compact",
+        "regression.account-relay-stream",
+        "regression.account-route",
+        "regression.account-composer"
       ],
       "manualReason": "Actual account authorization and provider traffic need appropriate accounts and a disposable conversation.",
       "manualSteps": [
@@ -1632,6 +1745,45 @@
         "Use disposable conversations and authorized credentials to verify one provider response for each identity path. Record only route kind and request outcome."
       ],
       "area": "Accounts, execution and connections / Tools"
+    },
+    {
+      "id": "plugin-pulse",
+      "feature": "Developer Tools / X News",
+      "sources": [
+        "packages/explorer-ui/src/features/pulse.ts",
+        "packages/explorer-ui/src/app/explorer-element.ts",
+        "packages/explorer-ui/src/plugin-runtime.ts",
+        "packages/explorer-ui/src/background-package-market.ts",
+        "packages/explorer-ui/src/host/pulse-anchor.ts",
+        "packages/explorer-ui/src/pulse-runtime.ts",
+        "packages/explorer-ui/src/pulse-feed.ts",
+        "packages/explorer-ui/src/pulse-order.ts",
+        "packages/explorer-ui/src/pulse-style.ts",
+        "packages/explorer-ui/src/pulse-language.ts",
+        "packages/explorer-ui/src/i18n.ts",
+        "crates/launcher/src/bridge/router.rs",
+        "packages/explorer-ui/src/host-update-probes.ts",
+        "crates/launcher/src/pulse.rs",
+        "crates/launcher/src/pulse/reader.rs",
+        "crates/launcher/src/pulse/webview.rs",
+        "crates/launcher/src/pulse/timeline.json",
+        "crates/launcher/src/system_browser.rs"
+      ],
+      "tests": ["scripts/test-pulse.mjs", "scripts/test-pulse-order.mjs"],
+      "tokens": ["data-app-shell-header-toolbar", "share-button", "data-control-group"],
+      "paths": [],
+      "checks": [
+        "Verify the localized X News title in the market, toolbar and feed. Check avatar progress during profile and image loading, successful display without new posts and fallback on failure. Restore enabled cached Pulse before market inventory completes. Mount once before Share, including late toolbar insertion. Skip missing or ambiguous anchors. Verify disable, disposal and missing-package recovery. Check hold versus click, horizontal edge scrolling, cancellation, saved order and switching translated details back to the original without a new read. Verify last query time on restore and after a quiet minute without another request, alert or list rebuild."
+      ],
+      "automatedChecks": ["package.inventory", "host.plugin-pulse", "host.pulse-anchor"],
+      "manualReason": "The host scan cannot create a genuine post on a subscribed public X profile.",
+      "manualSteps": [
+        "Verify native Translator creation from a click, language pair reuse, unavailable model fallback and disposal. Open a populated feed without an entrance delay. Check Chinese and English post, quote and notification text, cached translations, skipping completed histories and retrying incomplete translations, failure fallback and a language change during translation.",
+        "Verify an isolated WebView2 page, up to four concurrent reads on one guest page, out-of-order replies, cold start with the bundled public query, invalidation after a failed batch and rediscovery on the next poll without storing guest credentials, SSR and dynamic timelines, wrong author and HTTP failures, browser fallback without WebView2, one browser per batch, idle exit, guest cleanup only after browser exit including delayed shutdown, bounded cross-day script cache reuse, cache reset on engine change, healthy profile first, quiet polls without feed writes, one-minute deduplication, 72-hour retention, quiet first sync and hover without live account credentials.",
+        "Enable Pulse, add a public handle and confirm silent first sync. Compare a new public post after the next poll and verify subsequent polls do not notify again.",
+        "Check the notification stays while hovered, dismisses on leave and opens only that post on click."
+      ],
+      "area": "File previews and tools / Tools"
     },
     {
       "id": "plugin-lan-remote",
@@ -1677,6 +1829,7 @@
       "id": "app-release-update",
       "feature": "Code-Codex footer version, release check and installation",
       "sources": [
+        "packages/explorer-ui/src/runtime-information.ts",
         "packages/explorer-ui/src/app/explorer-element.ts",
         "packages/explorer-ui/src/features/workspace/updates.ts",
         "packages/explorer-ui/src/components/application-dialog.ts",
@@ -1699,10 +1852,10 @@
       "tests": [
         "scripts/test-version-feedback.mjs",
         "scripts/test-update-handoff.mjs",
-        "scripts/test-activation-observer.ps1",
-        "scripts/test-same-version-install.ps1",
         "crates/launcher/src/services/updates.rs",
-        "crates/launcher/src/process_guard.rs"
+        "crates/launcher/src/process_guard.rs",
+        "scripts/test-activation-observer.ps1",
+        "scripts/test-same-version-install.ps1"
       ],
       "tokens": [
         "data-app-shell-main-surface",
@@ -1713,7 +1866,7 @@
         "Startup version number, checking indicator, latest and update-available feedback, failure, reduced motion and collapsed-tree feedback deferral. With intact controls, workspace loading defers the version assertion; a wrong running version after readiness or missing required controls is an issue.",
         "Footer manual recheck, no-change/ahead/available/error feedback, Later and focus restoration.",
         "Menu and footer share the update dialog. Check download percentage, package verification, single progress surface, and keep the dialog open when setup is visible. Exercise stale notifications, an early installer exit and an unconfirmed window.",
-        "The original version dialog advances from installation to hot activation and remains visible through renderer replacement. The normal setup finish page shows file installation completion. In the original dialog, only a visible target-version tree with a working Bridge confirms completion; distinguish timeout or loss of the target. Verify the native listener fast path on the original window and retain the full compatibility check for ambiguous listeners. Check Windows 10 and 11 with a legacy updater and a pinned initiating port. Reject stale identities, unrelated ports and ambiguous roots. Record the activation stage on early exit.",
+        "The original version dialog advances from installation to hot activation and remains visible through renderer replacement. The normal setup finish page shows file installation completion. In the original dialog, only a visible target-version tree with a working Bridge confirms completion; distinguish timeout or loss of the target. Verify the native listener fast path on the original window and retain the full compatibility check for ambiguous listeners. Check Windows 10 and 11 with a legacy updater and a pinned initiating port. Reject stale identities, unrelated ports and ambiguous roots. Record the activation stage on early exit. Verify a background window reports a ready tree before the installer deadline without waiting for its periodic log timer.",
         "A confirmed stable release upgrade initiated by the footer opens its bundled release notes once after target renderer readiness. Legacy upgrade handoffs without entry metadata retain this behavior; explicit menu, failed, same-version and plugin-only operations remain silent. Check the committed but unconfirmed state, late activation, and first-look seeding from the previous public release when market history is absent. Manual notes opening remains independent and localized."
       ],
       "automatedChecks": [
@@ -1885,47 +2038,133 @@
     }
   ],
   "scenarioEvidence": {
-    "f101f0e0409f6057da44ef35bcfb2ba9849a17bf947cbb269c642b7d366e8078": [
-      "host.background-hover-preview"
+    "1f318f7536c53fed8f4c788ace70d3a89c59add934ec06ad7a7845b61bb73f47": ["host.thread-return", "regression.layout"],
+    "1c5d5a3ecc031fbf7eea752b216c4610003f708baeeb2793abf6f93cc4ad5933": [
+      "source.restart-handoff",
+      "regression.official-update-handoff"
     ],
-    "758d1c8c54c394b0914687a94d50fdacf43fa2c22e3a37b4db7caf079674a148": {
-      "checks": [
-        "host.background-hover-preview",
-        "host.background-hover-playback"
-      ],
+    "86155e8790f19675234a91e9d7ec35222e996478a7c22ba1334dbf9f1c7ab7e8": [
+      "host.startup-playback-acceptance"
+    ],
+    "788188b759b38075d8cfb628edcc4482bbdd782aef5e49c2025a22f4503adc17": {
+      "checks": ["host.plugin-pulse", "host.pulse-anchor"],
       "complete": false
     },
-    "c4e2a297fe2dd0da8de35632498f5b419fc087b8be557b2cf23bdd8360e0eae9": [
-      "host.background-hover-preview"
+    "d67a7ad050497055e3a52be7492d1041a91852ec84df2b5c9c7cad30774eaea8": [
+      "regression.account-saved-selection"
     ],
-    "72a0869ae8ca838927df01c71ddbed1f357285e8c4936e8e5999c374d8c6dd8c": {
-      "checks": [
-        "host.background-hover-playback"
-      ],
-      "complete": true,
-      "requiredScope": "actual-host-confirmed-action"
-    },
-    "b655e4c1d852449ea09c8c8b41b33e1376c73fc82f4c4309c7e0bbd51b825ae2": [
-      "host.layout",
-      "regression.layout"
+    "a97097df61c9b5844a011271cd4a229227bec477bbd871854cdf5a824a594b85": [
+      "regression.context-recovery",
+      "regression.context-fingerprints"
+    ],
+    "ecd2c44bc9e38e491d4d4a75f1b4e9dd24f59d4beee1d501ab029240335e07ec": [
+      "host.account-compaction-receipt",
+      "regression.context-checkpoint"
+    ],
+    "9e9d66f8df9e1f0c758b6994e0ba0bacabb2412bc1625ebd23ce7e52fd62c1ba": [
+      "regression.account-composer"
+    ],
+    "f86cbf7500adf03fd9143a005eb69020b977c360e1e8fd72989c7ab66b1a7a3b": [
+      "isolated.host.plugin-white-cat-companion.complete"
+    ],
+    "18b9796d5332b9c87a29196585a25e2d85dc9c4d2efcc6673d20f34a60bf1200": [
+      "isolated.host.plugin-white-cat-companion.held",
+      "host.companion-dock"
+    ],
+    "6638fe316b20ecbc28fe6f7b9f14509d82823be39f2dc4ddca7e12c27a3fcd50": [
+      "isolated.host.plugin-white-cat-companion.click"
+    ],
+    "6bac8a77aa619cc18f0089ad0d7db2bcfec2798593b0ec5d01d20a676117174a": [
+      "isolated.host.plugin-white-cat-companion.awake"
     ],
     "cdb7499d6e83f1e61c1025f2303b5c682da7f3f5a31880f709de8910233c6eea": [
       "regression.tree-route-mount"
     ],
-    "042cd1006bf290e4f6d033ec7a02a75e8e40d6ef2e6bf4daf28f341121b99e77": [
-      "host.composer",
-      "regression.layout"
+    "5aaf0b31fa513e1c44fa9afd5520bd303138b1b4255dca567f4b0ebbba90e56b": [
+      "host.menu-actions",
+      "host.menu-closed-indicators"
     ],
-    "2d0e8adfb35ad395608a9fa7491bc8fd83662235df54cf98216f061575d7a5cd": [
-      "regression.tree-route-mount"
+    "dddde44f10f0b46a41cf44fb1bd827c867f333860db33b385a4c9f182ff87c45": [
+      "menu.release-notes"
     ],
-    "4558f00417f7610923a064411fcda3507e6573b9c3edf9fbd1efc10e75e6021e": [
-      "host.dot-tree-visibility",
-      "isolated.host.dot-tree-visibility"
+    "6be3b1566ed802674cb70336a43a0aba9f9abc792e41085f6bc03bec757a363d": [
+      "menu.release-notes",
+      "host.update-hot-activation"
     ],
-    "fe7569d49d58493c17b5e1a2407bb46aca7d664313c42072675d78ac6d8f6d57": [
-      "regression.layout",
-      "regression.account-saved-selection"
+    "46c886ac1da5280ca305e5a9be33613a1d8006966a5909b6dae13f673c520162": [
+      "package.inventory",
+      "package.compatibility-anchor"
+    ],
+    "1b3b4d0e61580b597f8a31d39814df6e4ed88a36644337cd857b0470c96cd038": [
+      "isolated.host.startup-first-visible-frame",
+      "host.startup-first-visible-frame",
+      "host.startup-playback-acceptance"
+    ],
+    "fc991c61a0ba0f1fd98c02defacfd472b1e7b29948b7989e96a8ff2aac596053": [
+      "regression.startup-video-selection"
+    ],
+    "9c405f04b3dbade8c2b7a0b41a6a2a2a76379582e2b56e3ccad73fcfe22115a5": [
+      "host.quota",
+      "regression.account-composer"
+    ],
+    "44bc18da7895e1ae35311127060434a02d9a03702a3c27650e6137730297032c": [
+      "host.account-hot-handoff",
+      "host.account-execution-owner"
+    ],
+    "d41dea6e5e20e7e05d4d83327f1c03bb52cda2d85a0ce8804d30e7ee3ebb9560": [
+      "host.quota"
+    ],
+    "827fe70451083e4b580ed12a8f0b7b3314022666a294d2e706d004eb5fe8fa89": [
+      "host.account-native-channel"
+    ],
+    "dd93c4ecdc97d37184b1b38c7b91b42a4dadb402f446a35bf1c084c2f99c950f": [
+      "regression.account-relay-payload",
+      "regression.account-relay-stream"
+    ],
+    "58f79a2cfadff3a2de3d3903d8f599389a71b8aeeccbeba186cbd2366c24b923": [
+      "host.companion-dock"
+    ],
+    "fe051bb8f7c3261321899a943eb1b3f68454b9604a07344512e0dad6ec15b4db": [
+      "host.companion-dock"
+    ],
+    "20adc5056eeaddef661e8cc9fe4efee8e98065aa50914a54944883b9c437243a": [
+      "host.companion-dock",
+      "host.plugin-white-cat-companion"
+    ],
+    "2e20ec46447be4cfaa39a2e80a44113f725c5bc223bcf1b8ee75a216d6406e08": [
+      "background.surface-transitions",
+      "background.side-panel-paint"
+    ],
+    "4ea89e29f4cf05b7b68edd035e301670550f77a35b1a8513ac35a963c9a713f2": [
+      "host.plugin-white-cat-companion"
+    ],
+    "b09e2773e0af55396b15f4e33931ded05df19214b3aead94aa6f4a083216901a": {
+      "checks": [
+        "background.market-first-look"
+      ],
+      "complete": true
+    },
+    "03294cc3fc1dfe6e76a3e683cccdd294afbfac573411032f5214336b04e58e1f": {
+      "checks": [
+        "host.account-hot-handoff"
+      ],
+      "complete": false
+    },
+    "b9dfe53c762404cfa21a4acfff03160a5c042af196e62533a042b065f028fa50": {
+      "checks": [
+        "host.primary-promotion-receipt"
+      ],
+      "complete": false
+    },
+    "12d0720faea8546e3ce0f328788a62640b4c8b2ed80f0748dd2b512109c29e20": {
+      "checks": [
+        "host.edge-connection-evidence",
+        "host.edge-call-observation"
+      ],
+      "complete": false
+    },
+    "f101f0e0409f6057da44ef35bcfb2ba9849a17bf947cbb269c642b7d366e8078": [
+      "host.background-hover-preview"
     ],
     "6b007319b7a897afe57792616fbe346b0180284c7ef97deb287270246c90f197": {
       "checks": [
@@ -1941,18 +2180,100 @@
       "isolated.host.market-scroll",
       "host.market-scroll"
     ],
-    "b09e2773e0af55396b15f4e33931ded05df19214b3aead94aa6f4a083216901a": {
-      "checks": [
-        "background.market-first-look"
-      ],
-      "complete": true
-    },
-    "64f7581704a50103e0d144a3a413da5e8b946c1b24aaddd188cf581f2963f85d": [
-      "regression.tree-route-mount"
-    ],
     "913d703e61827fb4500acade0a97c13c41f824b6e9152f207c6d7c4c5cb4b1d4": [
       "background.market-layout"
     ],
+    "10b8d23650142515fd68c66d8c9e149a7504bb11093d9f6e4448c58d01d7862f": {
+      "checks": [
+        "host.preview-titlebar-clearance",
+        "isolated.host.preview-titlebar-clearance"
+      ],
+      "complete": false
+    },
+    "ebc07eec38762a954d9e3c579302a8780f63b0bb31cdaf367d30d5b39fdb3e32": [
+      "isolated.host.workspace-backing-paint",
+      "host.workspace-backing-paint"
+    ],
+    "be531eed6528723c3d860e98f2b2db0d640c13854bf39cc1082fdba0d7777908": [
+      "isolated.host.composer-backdrop",
+      "host.composer-backdrop"
+    ],
+    "0d839cca33debaa12d2fed4349533e8707937ab293a327e51e1849087bb711a4": [
+      "isolated.host.tree-rail-paint",
+      "host.tree-rail-paint"
+    ],
+    "dd5e80ff71cdc998bf263bc48035d0a3492e60ea3e663bd5639fad3efa00b5f9": [
+      "isolated.host.conversation-top-paint"
+    ],
+    "d2ac522fc8cf60362a0082080542f426c9fe34a6f45d7f7a9a0a785a5878222d": [
+      "isolated.host.page-frame-paint",
+      "isolated.host.turn-change-paint",
+      "host.page-frame-paint",
+      "host.turn-change-paint"
+    ],
+    "6c003658d1f2510578fcb116b02fd9040e8a7bec723ec2e3ff7592778bf17784": [
+      "isolated.host.menu-closed-indicators"
+    ],
+    "f2dbdbefde3ebce0c0c7626f7e15deff05145bae647dd17de18f26e367dc4960": [
+      "host.quota"
+    ],
+    "2968b1ec25bf37a6bcaad1d01fa85d4f9851af147b05ed8e0ccfe54189feaa87": [
+      "host.quota"
+    ],
+    "b5c14d9b909e0a6bb6f9152dfff5fe21ee2fb6d28a95e51bf88c92d4a3d9ff56": [
+      "regression.tree-version-install"
+    ],
+    "22b9138c324b3e4393c318b97413954d1b101d2b82f835463c0334111945b6d0": [
+      "host.update-hot-activation",
+      "regression.tree-version-install"
+    ],
+    "9faa70167f0ae00548ed3812effd6332e1ad7a28b6947258cf7c68cc5a81c66b": {
+      "checks": [
+        "isolated.host.toolbar-summary-paint",
+        "host.toolbar-summary",
+        "host.toolbar-summary-paint",
+        "isolated.host.toolbar-summary"
+      ],
+      "complete": false
+    },
+    "b75b2148cf6b819f5a31fa5d455da24666debc61a1a7c80b0a395e83390c7899": {
+      "checks": [
+        "host.plugin-phase-observation",
+        "isolated.background.liquid-ascii.render",
+        "background.surface-transitions"
+      ],
+      "complete": false
+    },
+    "0ade90dc0ed6819afbb99203039e6533681280ade08003e1ee6028074e9e62fc": [
+      "regression.official-update-handoff"
+    ],
+    "0f832d7d765a4dca8e52832ab7272a5a30b49e6d1a91d1d2049ab93c7f84fa60": [
+      "regression.official-update-handoff"
+    ],
+    "49ee974e8f03c26d261ca48478d9bb471d817f6341ef25dbcbb855957fdf4e24": [
+      "regression.official-update-handoff"
+    ],
+    "1eaa74c7831a1bf1eea464d25c187e3c7b2a1586c5c0a19e8d535d1eb04c27a0": [
+      "host.active-primary-runtime"
+    ],
+    "828199a5e1122c5ea2167dc2c2fee83a0dfa95b5badeb085291847f7c79e0a91": {
+      "checks": [
+        "host.update-hot-activation",
+        "host.account-execution-owner",
+        "host.account-execution-route",
+        "host.account-hot-handoff"
+      ],
+      "complete": false
+    },
+    "8113cd0d9ddbb1545915357ec19c9f940ceed7b5af78fccb515f67f6489aa81d": {
+      "checks": [
+        "host.plugin-package-registration",
+        "host.plugin-phase-observation",
+        "isolated.background.liquid-ascii.render",
+        "isolated.background.lunar-earthrise.render"
+      ],
+      "complete": false
+    },
     "057e4ff24c21f401ea13dd63cadaa686f3356f2b06f7765f67eba018b1c34313": [
       "host.welcome-surface"
     ],
@@ -1962,13 +2283,6 @@
     "b94987f3de0dbd549e6e624ece60b02190934c8f6c3950ef106f183c7562fb7d": [
       "host.tree-titlebar-clearance"
     ],
-    "10b8d23650142515fd68c66d8c9e149a7504bb11093d9f6e4448c58d01d7862f": {
-      "checks": [
-        "host.preview-titlebar-clearance",
-        "isolated.host.preview-titlebar-clearance"
-      ],
-      "complete": false
-    },
     "33c94e343330078b93aa1b1e6e87a5fc11b6b27865c47025c1786b77814d9a45": [
       "host.tree-refresh"
     ],
@@ -1992,186 +2306,66 @@
     "fa29e21873095ab53a69414aff0536d6a1d6992f53901ec3cda9c421eba6dbd6": [
       "host.tree-shortcuts"
     ],
-    "8cd6b3527a47e5f6c11d712090c6abc13952b7a96b42585e734f53c12e9738fa": [
-      "regression.tree-route-mount",
-      "host.tree-refresh"
+    "92a78152ec06dc681009c5f2661738cf394cc2a35d58b9484f3bfdff8147a272": [
+      "host.account-composer-layout"
     ],
-    "a634cfe56e975905aaa5e8b9ba61d09cba52accb5cfd2101f6659696be89439e": [
-      "regression.tree-route-mount",
-      "host.tree-refresh"
-    ],
-    "cf1eab0e25a15591b19885ba191cc6f6c1e231010ca667d1e5eb7a21dc9888df": {
+    "e726cc638d482cf2b2114f7bc88167c0ddc3968f8fe244caf10e19f54a61ee0f": {
       "checks": [
-        "host.dot-tree-visibility"
-      ],
-      "complete": true,
-      "requiredScope": "actual-host-confirmed-action"
-    },
-    "c10e9d36053ac902188888559ca36ed317d730682cef6885acbe2cc4d4f5b487": {
-      "checks": [
-        "host.market-scroll-action"
-      ],
-      "complete": true,
-      "requiredScope": "actual-host-confirmed-action"
-    },
-    "97ff3ba500267557cd2cfe54c612b5fe8923f0fbe5c98db39b9289f3fe84ae76": [
-      "regression.account-behavior",
-      "host.account-native-channel"
-    ],
-    "453d85156c391151b2fa2c80f4b790932b7d5eeb5084a322d9c13220715c68d1": [
-      "package.modules",
-      "host.interfaces"
-    ],
-    "3cbcbd2a059987015e8e0609d881896fd30adcd73d91bc00d5fb22e8271d221e": [
-      "package.modules"
-    ],
-    "5f66c538396f1ed52b1ea8583a1df2b2c4746cbf734c90762b5e56c7910b0079": {
-      "checks": [
-        "host.update-hot-activation",
-        "host.account-hot-handoff"
+        "host.nav-space",
+        "host.nav-plugins",
+        "host.nav-page-header",
+        "isolated.host.nav-page-header"
       ],
       "complete": false
     },
-    "de7edb3cf0bdfa38b5a1807bdf0ffc88a92645be800aaafc6e4da40ff36c7dab": [
-      "regression.account-quota-card"
-    ],
-    "69facaf413b21b161bd0478dcb0f8dbc02ba10ca8936e9d549f83046d142539a": [
-      "host.account-native-channel"
-    ],
-    "395b84cbd6a82ace453e61a298af08b67c3366df673d98be675fb0d1be1c69f9": [
-      "regression.native-startup-send"
-    ],
-    "b740767eeda03a56c70790f2d8346c23b9c8e606d1d965191c94c8bce9d2eb32": [
-      "regression.native-local-executor-auth"
-    ],
-    "844439c1c7d64be1a7b9ebcf3563cc3bc3cad8bf4a89efff767fe782dc5066ff": [
-      "regression.models"
-    ],
-    "4cbb58d1cecdf3d2937fb954f61f22fd084dde0faa956b3c4fcdb9170df440aa": [
-      "host.models",
-      "regression.models"
-    ],
-    "5881e4cc78a0fd044f3ce167e9534d14473034bb066c238ee4913c62486eb9cd": [
-      "regression.models"
-    ],
-    "0b2cbce4aa0b6607a09d5c00a24b58f1626ccdbc8689d472e33afc6a5cff90ef": [
-      "isolated.background.lunar-earthrise.render"
-    ],
-    "d70088181b843c1a5fe39e6aab18a2758af22c4133a838eda9c2183862dc2393": {
+    "5acadb2ac124a6377199b7786bd8684fa0e74d83a6a3757d9b86699a003e54ae": {
       "checks": [
-        "regression.lunar-brightness-settings"
+        "host.nav-scheduled",
+        "host.nav-page-edge",
+        "isolated.host.nav-page-edge"
       ],
       "complete": false
     },
-    "e46cc06b0cefd6eb42953670d96a93359d9607da1dd981bc9029cb861036ff8d": [
-      "isolated.background.lunar-earthrise.render"
-    ],
-    "caab1ca305b57b011c635fcb8d61ee1bfdf8d5ba0160464adb09c1a852b4006a": [
-      "host.dot-background-paint",
-      "host.dot-panels-paint",
-      "isolated.host.dot-background-paint",
-      "isolated.host.dot-panels-paint"
-    ],
-    "ebb40b675cece8f1f34330e2dd029499b82d369768db2dde0e78ac91b7c36102": [
-      "isolated.background.lunar-earthrise.render"
-    ],
-    "599b3e14a53a10be6089891bae5e56a4ba2e775660e0c85a2a87210729430070": {
+    "7e41ca29b7521748c75a35f1ca92b1bfa863246944521fb1574a02783ecb47ce": {
       "checks": [
-        "source.lunar-sampling"
+        "host.nav-code-review",
+        "host.nav-sites",
+        "host.nav-page-content",
+        "isolated.host.nav-page-content"
       ],
       "complete": false
     },
-    "14b5efec8a6e6835ab1533b59c061d4ef6c9256403eb9d3205b3e342a20f4f14": [
-      "host.appearance-action"
+    "6cd567f7b8d5f881d2ad22da2b7c7f4e7937601d4a43e16b91826c80b6ab35ca": [
+      "host.nav-explore"
     ],
-    "ebc07eec38762a954d9e3c579302a8780f63b0bb31cdaf367d30d5b39fdb3e32": [
-      "isolated.host.workspace-backing-paint",
-      "host.workspace-backing-paint"
-    ],
-    "6c3be785e58d52b3e19f09a41c2d14621abccacf9f019c1b07abea15eaf8d93f": [
-      "isolated.background.spectral-drape.render",
-      "background.settings-paint"
-    ],
-    "ec2d2dc4dc961337ad5f318cef370455f0c17e0a6eadabf0ace11bacf563c7da": {
+    "af01c8ca50b8f5f5032280b4124c26aa3d3d7526e069cb1918fde1174fc25aed": {
       "checks": [
-        "source.spectral-ndc"
+        "host.nav-region-paint",
+        "background.nav-page-paint",
+        "isolated.host.nav-region-paint"
       ],
       "complete": false
     },
-    "be531eed6528723c3d860e98f2b2db0d640c13854bf39cc1082fdba0d7777908": [
-      "isolated.host.composer-backdrop",
-      "host.composer-backdrop"
-    ],
-    "c3f827b83477e53880fb4bbc2ac7faf5381a673a1267f4fb9d9789550ba8edea": [
-      "background.composer-backdrop",
-      "background.tree-rail-paint"
-    ],
-    "583b8293ff4507b7c5f2b5ea077069c6b21cc3346f1c9b13b911ac41a8a964fa": [
-      "host.settings-paint",
-      "isolated.host.settings-paint"
-    ],
-    "c2ae0074455be13871e87a62cc7147b16074ebff04e0c288e1a69ca39cbb0883": {
+    "e2910f14970159c70fd4c67d6704e2315250fdbbc30659bf2b4d018123030d83": {
       "checks": [
-        "host.side-panel-paint",
-        "isolated.host.side-panel-paint",
-        "isolated.host.toolbar-summary-paint"
+        "host.toolbar-share",
+        "host.toolbar-share-paint",
+        "isolated.host.toolbar-share-paint"
       ],
       "complete": false
     },
-    "0d839cca33debaa12d2fed4349533e8707937ab293a327e51e1849087bb711a4": [
-      "isolated.host.tree-rail-paint",
-      "host.tree-rail-paint"
-    ],
-    "2e20ec46447be4cfaa39a2e80a44113f725c5bc223bcf1b8ee75a216d6406e08": [
-      "background.surface-transitions",
+    "cc244a665503e80d908080cdeff3861172681ed83929a3a8c683dc138aebb3fc": {
+      "checks": [
+        "host.toolbar-tabs",
+        "host.split-layout",
+        "isolated.host.toolbar-tabs-paint",
+        "isolated.host.split-layout"
+      ],
+      "complete": false
+    },
+    "129344e59c7dd1ddbf9449e9811adbf445abffc111d5e9d9c18a46452b3b992d": [
+      "background.split-layout",
       "background.side-panel-paint"
-    ],
-    "dfd93e45fcb392fc5477345e865c1717ac9e5854f72979e882fc2ec5b485367d": [
-      "isolated.host.composer-backdrop",
-      "isolated.host.side-panel-paint",
-      "isolated.host.tree-rail-paint"
-    ],
-    "dd5e80ff71cdc998bf263bc48035d0a3492e60ea3e663bd5639fad3efa00b5f9": [
-      "isolated.host.conversation-top-paint"
-    ],
-    "d2ac522fc8cf60362a0082080542f426c9fe34a6f45d7f7a9a0a785a5878222d": [
-      "isolated.host.page-frame-paint",
-      "isolated.host.turn-change-paint",
-      "host.page-frame-paint",
-      "host.turn-change-paint"
-    ],
-    "b75b2148cf6b819f5a31fa5d455da24666debc61a1a7c80b0a395e83390c7899": {
-      "checks": [
-        "host.plugin-phase-observation",
-        "isolated.background.liquid-ascii.render",
-        "background.surface-transitions"
-      ],
-      "complete": false
-    },
-    "9a632120f935d709eb65818eeabef93c8b4ecfad24955ecfc589eb8bcba1541a": {
-      "checks": [
-        "host.dot-onboarding-paint",
-        "isolated.host.dot-onboarding-paint"
-      ],
-      "complete": false
-    },
-    "15e9263debee5a1cdd7af572573c251f32b51e9b88bc14788b70154492961a9c": {
-      "checks": [
-        "host.menu-actions",
-        "host.menu-closed-indicators",
-        "isolated.host.menu-closed-indicators"
-      ],
-      "complete": false
-    },
-    "4264c06e1a5c112f2222d69c0c413f11f0f610a7e57b0301164881bfae3e26dd": {
-      "checks": [
-        "package.compatibility-anchor"
-      ],
-      "complete": false
-    },
-    "5aaf0b31fa513e1c44fa9afd5520bd303138b1b4255dca567f4b0ebbba90e56b": [
-      "host.menu-actions",
-      "host.menu-closed-indicators"
     ],
     "a0367ca9c55f750095495f17511f9e1cef44314b07ef4aade966bd35b0670fcd": [
       "menu.file-tree"
@@ -2182,9 +2376,6 @@
     "2934b1c72ee44034eb6ffbe194f5bc67c6558a3cac29227bdab9159bcd5514f9": [
       "menu.quick-tour"
     ],
-    "dddde44f10f0b46a41cf44fb1bd827c867f333860db33b385a4c9f182ff87c45": [
-      "menu.release-notes"
-    ],
     "27a6bfc6a6b5732ee4757b23d7ebdd2b2b7a56b0ce070502f5b9010441d65aa4": [
       "menu.problem-feedback"
     ],
@@ -2193,15 +2384,6 @@
     ],
     "e9b196c43983f93241ddda97fef0396de1afae22a92467cd4e18bb3c3af4f967": [
       "menu.installation-folder"
-    ],
-    "8168b4f18b5b06af4e00296f1d48f40ab9206999d8f70923b0286acef090ccfd": [
-      "menu.compatibility"
-    ],
-    "7f452dc819393fc8d04923746ee03325fc1ef3c62f9aac263901ab3956d954ff": [
-      "menu.compatibility-report"
-    ],
-    "afcc677f372347f91c213cde391c7ab199d83578c7aa13910ef0e0b6c970a361": [
-      "menu.compatibility-recheck"
     ],
     "0f63693899a834e000462b46aafe7f2798974032a757d8fa23529f9166b16e0b": [
       "menu.language"
@@ -2218,56 +2400,124 @@
     "e3344cd04ad5bdf8eb8d1dea91676a8fcca6feba32385ee4d90e4877cc17dda2": [
       "menu.repository"
     ],
+    "14a13d1e33da19e16680ee5a4b0e71c3bff8e4417c6c0eb38f70515a2cde8950": [
+      "menu.login-startup"
+    ],
     "bc6bd1a02e41651cf432fbde358cd8fb1c9feb6c389a140e4d312362a9c998dc": [
       "menu.restart"
     ],
     "aef68d9ce22b57b6390b144bb8713dc3c2758060cd5ac563104111acc0ff970d": [
       "menu.uninstall"
     ],
+    "15e9263debee5a1cdd7af572573c251f32b51e9b88bc14788b70154492961a9c": {
+      "checks": [
+        "host.menu-actions",
+        "host.menu-closed-indicators",
+        "isolated.host.menu-closed-indicators"
+      ],
+      "complete": false
+    },
     "31414092ed2c8ec0f11feed3b4e29f482320481a48f602ca2ab90e9f31bd6410": [
       "host.menu-actions"
     ],
-    "6c003658d1f2510578fcb116b02fd9040e8a7bec723ec2e3ff7592778bf17784": [
-      "isolated.host.menu-closed-indicators"
+    "bcb844cef235479341da86834544f560e2f41d43c6b8de89289daf93c6d69d1c": [
+      "host.live-appearance-setting",
+      "host.settings-paint",
+      "isolated.host.settings-paint"
     ],
-    "ce5b966d7308bbfa39e1c795a001584413259ffe580b59028981bc1683c52d71": [
-      "host.interfaces",
-      "host.ownership",
-      "regression.interfaces"
+    "583b8293ff4507b7c5f2b5ea077069c6b21cc3346f1c9b13b911ac41a8a964fa": [
+      "host.settings-paint",
+      "isolated.host.settings-paint"
     ],
-    "c47f9a5a454aa0742cc6d03dc19458a9bef4c8fccb2c1a3369c27a99e503d2af": [
-      "regression.interfaces",
+    "caab1ca305b57b011c635fcb8d61ee1bfdf8d5ba0160464adb09c1a852b4006a": [
+      "host.dot-background-paint",
+      "host.dot-panels-paint",
+      "isolated.host.dot-background-paint",
+      "isolated.host.dot-panels-paint"
+    ],
+    "14b5efec8a6e6835ab1533b59c061d4ef6c9256403eb9d3205b3e342a20f4f14": [
+      "host.appearance-action"
+    ],
+    "c2ae0074455be13871e87a62cc7147b16074ebff04e0c288e1a69ca39cbb0883": {
+      "checks": [
+        "host.side-panel-paint",
+        "isolated.host.side-panel-paint",
+        "isolated.host.toolbar-summary-paint"
+      ],
+      "complete": false
+    },
+    "7e7103cd0525c5f23af312db40a273359e24eb09b7b2ca13453fe592728824a9": {
+      "checks": [
+        "host.plugin-backgrounds",
+        "host.workspace-backing-paint",
+        "host.background-preview-acceptance",
+        "isolated.host.workspace-backing-paint"
+      ],
+      "complete": false
+    },
+    "a39169cd8517de45ee8959b16f58cd60f6006dd8f802abe44cb0f4f9a224cbb4": [
+      "host.background-preview-acceptance"
+    ],
+    "a2b121afef924d7a510e0da78437412bef07b0dde495465d778ecaf98bc28e6e": [
+      "host.live-background-switch",
+      "host.workspace-backing-paint",
+      "host.conversation-top-paint",
+      "host.plugin-phase-observation"
+    ],
+    "cbd06c1599f317494aa411692b90a87f8b4b526af3c392220b2be27633f108ac": [
+      "host.plugin-transparent-background",
+      "host.conversation-top-paint"
+    ],
+    "7fb4d0b834a5a28f687287adfa884f4fe179d04026240a17d4b684cb597886d6": [
+      "host.plugin-surface-opacity",
+      "background.nav-page-paint",
+      "background.side-panel-paint"
+    ],
+    "07535d17743094433a0515884d3d0904ec094a9d9ab52efacd61a7d69a69cce1": [
+      "host.plugin-codex-startup-transition",
+      "regression.startup-video-selection"
+    ],
+    "5013af3ea9c38c389c03b76320b9d6dedf06883f8cc20631b9494a3b09637a4d": [
+      "regression.startup-video-timeline"
+    ],
+    "20674b9a1b03c98a17d1d62a3aaed1cfa9102654fcadf1dc869722370d9a8e69": [
+      "regression.startup-video-timeline"
+    ],
+    "184e0bf21f820a2820bb04f2959c3ae771734827a03415561f8a13967fc50dfc": [
+      "host.plugin-git-history"
+    ],
+    "d91329c4581046ed732a2610a4acffbf566bf9b0038bc87d011be4b537a0f34f": [
       "host.plugin-lan-remote"
     ],
-    "1e25a1c5ef8914d4882e0a35ca48d062f50471c13d0b01cfb3d1414fb63f45cd": {
+    "98c171b70b03babc8d2081bf5c4c306ec8a20f9c0a3628ebe43977d415f7a416": [
+      "host.plugin-markdown-preview",
+      "host.plugin-csv-preview",
+      "host.plugin-diagram-preview",
+      "host.plugin-image-preview",
+      "host.plugin-video-preview",
+      "host.plugin-pdf-preview",
+      "host.plugin-audio-preview",
+      "host.plugin-office-preview",
+      "host.plugin-notebook-preview",
+      "host.plugin-model-preview"
+    ],
+    "80daa820f8169875cb80dac521db921d8b8fd7579115e19c872de80493c3cafd": [
+      "isolated.host.plugin-markdown-preview.render",
+      "isolated.host.plugin-csv-preview.render",
+      "isolated.host.plugin-diagram-preview.render",
+      "isolated.host.plugin-image-preview.render",
+      "isolated.host.plugin-video-preview.render",
+      "isolated.host.plugin-pdf-preview.render",
+      "isolated.host.plugin-audio-preview.render",
+      "isolated.host.plugin-office-preview.render",
+      "isolated.host.plugin-notebook-preview.render",
+      "isolated.host.plugin-model-preview.render"
+    ],
+    "858e167d95432bbaf8563d6c225abd1ca014ea4f68a96e70060914bfed0e3be0": {
       "checks": [
-        "source.health-events"
-      ],
-      "complete": false
-    },
-    "23444ebb09688f30589cee969917ae61f3c160e555395d3af1465aaf9df90f08": [
-      "host.interfaces",
-      "regression.interfaces"
-    ],
-    "9dafe35f993505bbfc5cd8d9057c505c0f76cccd8e7cc97c1145587e1eaeef28": [
-      "host.interfaces"
-    ],
-    "7a9ec1ff25641ddfe4304e6490b46f91180c26a2874273435c2413b672d1706a": [
-      "package.inventory",
-      "host.ownership"
-    ],
-    "3f0f50c58cc6ce31315e3136b15eec725f9eb14406cafa03052b905a1e364478": {
-      "checks": [
-        "source.activation-helper"
-      ],
-      "complete": false
-    },
-    "0ade90dc0ed6819afbb99203039e6533681280ade08003e1ee6028074e9e62fc": [
-      "regression.official-update-handoff"
-    ],
-    "dc61bda083c53c9e01d92c164bbeffae839fcde53c75a31cf5424436bf14ad4b": {
-      "checks": [
-        "regression.official-update-handoff"
+        "host.preview-titlebar-clearance",
+        "isolated.host.plugin-markdown-preview.render",
+        "isolated.host.plugin-pdf-preview.render"
       ],
       "complete": false
     },
@@ -2279,20 +2529,228 @@
       ],
       "complete": false
     },
-    "d08ee474001a6659583ca5154c20e5e2510edbeeff588689557574211293c5a7": {
+    "cfa284d38a8e6e9c92b9c89241f086a6e9c2947258d126250c0095aff44d07e4": [
+      "host.tree-version-control",
+      "regression.tree-version-startup"
+    ],
+    "38d9c072004b916b895c395df8d0725ef5db33820e6894fc78b0f54a2d74c261": [
+      "regression.tree-version-startup"
+    ],
+    "783c57713cdc0d39c7540044ea98f26f4190281fd8882b582737cb69e44c3c42": {
       "checks": [
-        "package.compatibility-anchor"
+        "host.account-execution-owner",
+        "host.account-execution-route",
+        "host.update-hot-activation",
+        "host.account-hot-handoff",
+        "isolated.host.account-execution-owner",
+        "isolated.host.account-execution-route"
       ],
       "complete": false
     },
-    "599f46094bc591f4e4bf2a7d5015551f9906ceb1ce8b4d0a6bc2c23678ffd4d9": {
+    "2a82476dc70169cad0aa8a6769262fc95803a8e0c87ecacc340f96f45e97a7dc": [
+      "host.account-composer-layout",
+      "regression.account-selector"
+    ],
+    "03e2cbb58c6cf7dea7400f514a09db130de4c681b3fd89b73259867f9623aaee": [
+      "host.plugin-multi-account",
+      "host.account-panel-actions",
+      "host.account-primary-receipt"
+    ],
+    "4eb47002781eb39dfa8016d61197526177773f6de8e227ce82c2afff5c88c42a": {
       "checks": [
-        "regression.official-update-handoff"
+        "host.account-panel-identity",
+        "host.account-panel-quota",
+        "regression.account-quota-card",
+        "isolated.host.account-panel-identity"
       ],
       "complete": false
     },
-    "0f832d7d765a4dca8e52832ab7272a5a30b49e6d1a91d1d2049ab93c7f84fa60": [
-      "regression.official-update-handoff"
+    "8649866aa2dd2c003ef95e9860b22d50e49d8ef4c47f82612a0b6ced4c64e867": {
+      "checks": [
+        "host.account-panel-identity",
+        "host.account-panel-quota",
+        "regression.account-quota-card"
+      ],
+      "complete": false
+    },
+    "cf1eab0e25a15591b19885ba191cc6f6c1e231010ca667d1e5eb7a21dc9888df": {
+      "checks": [
+        "host.dot-tree-visibility"
+      ],
+      "complete": true,
+      "requiredScope": "actual-host-confirmed-action"
+    },
+    "3ccaf26d5dceba5179d4bd0c4f9d913a4abbf9ff892fa2fc24a930d1987347ae": {
+      "checks": [
+        "host.preview-titlebar-clearance"
+      ],
+      "complete": true,
+      "requiredScope": "actual-host-confirmed-action"
+    },
+    "0260e7187c5cb109e5807dfc8ec69364a2719df468e2bba65b418d971694ae1c": {
+      "checks": [
+        "host.live-background-switch"
+      ],
+      "complete": true,
+      "requiredScope": "actual-host-confirmed-action"
+    },
+    "08069bc1ff2132f6a2df9045365d446ed6043862bdc430a9b9002d206acc135b": {
+      "checks": [
+        "host.live-appearance-setting"
+      ],
+      "complete": true,
+      "requiredScope": "actual-host-confirmed-action"
+    },
+    "8168b4f18b5b06af4e00296f1d48f40ab9206999d8f70923b0286acef090ccfd": [
+      "menu.compatibility"
+    ],
+    "7f452dc819393fc8d04923746ee03325fc1ef3c62f9aac263901ab3956d954ff": [
+      "menu.compatibility-report"
+    ],
+    "afcc677f372347f91c213cde391c7ab199d83578c7aa13910ef0e0b6c970a361": [
+      "menu.compatibility-recheck"
+    ],
+    "97ff3ba500267557cd2cfe54c612b5fe8923f0fbe5c98db39b9289f3fe84ae76": [
+      "regression.account-behavior",
+      "host.account-native-channel"
+    ],
+    "453d85156c391151b2fa2c80f4b790932b7d5eeb5084a322d9c13220715c68d1": [
+      "package.modules",
+      "host.interfaces"
+    ],
+    "3cbcbd2a059987015e8e0609d881896fd30adcd73d91bc00d5fb22e8271d221e": [
+      "package.modules"
+    ],
+    "69facaf413b21b161bd0478dcb0f8dbc02ba10ca8936e9d549f83046d142539a": [
+      "host.account-native-channel",
+      "regression.account-route"
+    ],
+    "23444ebb09688f30589cee969917ae61f3c160e555395d3af1465aaf9df90f08": [
+      "host.interfaces",
+      "regression.interfaces"
+    ],
+    "9dafe35f993505bbfc5cd8d9057c505c0f76cccd8e7cc97c1145587e1eaeef28": [
+      "host.interfaces"
+    ],
+    "844439c1c7d64be1a7b9ebcf3563cc3bc3cad8bf4a89efff767fe782dc5066ff": [
+      "regression.models"
+    ],
+    "4cbb58d1cecdf3d2937fb954f61f22fd084dde0faa956b3c4fcdb9170df440aa": [
+      "host.models",
+      "regression.models"
+    ],
+    "5881e4cc78a0fd044f3ce167e9534d14473034bb066c238ee4913c62486eb9cd": [
+      "regression.models"
+    ],
+    "940f5bb2e5bef656294078d4d2667e50c42515ba66396000b7a4c5c0ab8e19c8": [
+      "regression.account-relay-payload"
+    ],
+    "043f00f313d70069c38a3cc762c4d5fc9ad58ab78f5a9b149ff126abe946b583": [
+      "regression.account-relay-payload"
+    ],
+    "678069052145e8dab6c810fd847996ecb18ecccb740b824930dbeecd6b063bb3": [
+      "regression.account-api-continuation",
+      "regression.account-continuation"
+    ],
+    "0c4e7f77df6e94cebfa5f582cf5ff833f719940b612f59f20b10b56ff665a644": [
+      "regression.models",
+      "regression.account-api-continuation"
+    ],
+    "1cb10bd007aa4aa41e6e9bb86b005cbe35bb1f94c53846e2c1b1837b773e234e": [
+      "regression.account-behavior",
+      "regression.account-api-continuation",
+      "regression.account-continuation",
+      "host.account-continuation-receipt"
+    ],
+    "2ff3dd423b89963c8d8c5a9c0636e6e5b7637c2c4722f6c20d7605a232c082ac": [
+      "regression.account-api-continuation"
+    ],
+    "ce5b966d7308bbfa39e1c795a001584413259ffe580b59028981bc1683c52d71": [
+      "host.interfaces",
+      "host.ownership",
+      "regression.interfaces"
+    ],
+    "c47f9a5a454aa0742cc6d03dc19458a9bef4c8fccb2c1a3369c27a99e503d2af": [
+      "regression.interfaces",
+      "host.plugin-lan-remote"
+    ],
+    "8870a175e18af8763fe1184767df1a49259bffd3c88d7124bd5afbd0a0ae79e9": [
+      "regression.account-relay-headers"
+    ],
+    "09dd34c4b25e48554328b3fd9613d9ca2d014ad5c5f0643e589d202edd0750db": [
+      "regression.native-startup-send",
+      "regression.native-local-executor-auth"
+    ],
+    "71fae6ed7b9ab360c0700d55d1ee39a1d7e055507525f82bd6a85bb88186eb35": [
+      "regression.account-saved-selection"
+    ],
+    "9730caeb5bc134692dbe9aeb6af2eef2d8aadb04a917891ea1ceabc8306de961": [
+      "regression.account-saved-selection"
+    ],
+    "c4e2a297fe2dd0da8de35632498f5b419fc087b8be557b2cf23bdd8360e0eae9": [
+      "host.background-hover-preview"
+    ],
+    "b655e4c1d852449ea09c8c8b41b33e1376c73fc82f4c4309c7e0bbd51b825ae2": [
+      "host.layout",
+      "regression.layout"
+    ],
+    "042cd1006bf290e4f6d033ec7a02a75e8e40d6ef2e6bf4daf28f341121b99e77": [
+      "host.composer",
+      "regression.layout"
+    ],
+    "2d0e8adfb35ad395608a9fa7491bc8fd83662235df54cf98216f061575d7a5cd": [
+      "regression.tree-route-mount"
+    ],
+    "fe7569d49d58493c17b5e1a2407bb46aca7d664313c42072675d78ac6d8f6d57": [
+      "regression.layout",
+      "regression.account-saved-selection"
+    ],
+    "64f7581704a50103e0d144a3a413da5e8b946c1b24aaddd188cf581f2963f85d": [
+      "regression.tree-route-mount"
+    ],
+    "8cd6b3527a47e5f6c11d712090c6abc13952b7a96b42585e734f53c12e9738fa": [
+      "regression.tree-route-mount",
+      "host.tree-refresh"
+    ],
+    "a634cfe56e975905aaa5e8b9ba61d09cba52accb5cfd2101f6659696be89439e": [
+      "regression.tree-route-mount",
+      "host.tree-refresh"
+    ],
+    "de7edb3cf0bdfa38b5a1807bdf0ffc88a92645be800aaafc6e4da40ff36c7dab": [
+      "regression.account-quota-card",
+      "host.account-reset-cache"
+    ],
+    "395b84cbd6a82ace453e61a298af08b67c3366df673d98be675fb0d1be1c69f9": [
+      "regression.native-startup-send"
+    ],
+    "b740767eeda03a56c70790f2d8346c23b9c8e606d1d965191c94c8bce9d2eb32": [
+      "regression.native-local-executor-auth"
+    ],
+    "0b2cbce4aa0b6607a09d5c00a24b58f1626ccdbc8689d472e33afc6a5cff90ef": [
+      "isolated.background.lunar-earthrise.render"
+    ],
+    "e46cc06b0cefd6eb42953670d96a93359d9607da1dd981bc9029cb861036ff8d": [
+      "isolated.background.lunar-earthrise.render"
+    ],
+    "ebb40b675cece8f1f34330e2dd029499b82d369768db2dde0e78ac91b7c36102": [
+      "isolated.background.lunar-earthrise.render"
+    ],
+    "6c3be785e58d52b3e19f09a41c2d14621abccacf9f019c1b07abea15eaf8d93f": [
+      "isolated.background.spectral-drape.render",
+      "background.settings-paint"
+    ],
+    "c3f827b83477e53880fb4bbc2ac7faf5381a673a1267f4fb9d9789550ba8edea": [
+      "background.composer-backdrop",
+      "background.tree-rail-paint"
+    ],
+    "dfd93e45fcb392fc5477345e865c1717ac9e5854f72979e882fc2ec5b485367d": [
+      "isolated.host.composer-backdrop",
+      "isolated.host.side-panel-paint",
+      "isolated.host.tree-rail-paint"
+    ],
+    "7a9ec1ff25641ddfe4304e6490b46f91180c26a2874273435c2413b672d1706a": [
+      "package.inventory",
+      "host.ownership"
     ],
     "a0bfa1de382df6e77aafa123765c7746de9ef03764198c78b05412d86742650b": [
       "regression.official-update-handoff"
@@ -2305,19 +2763,6 @@
       ],
       "complete": false
     },
-    "46c886ac1da5280ca305e5a9be33613a1d8006966a5909b6dae13f673c520162": [
-      "package.inventory",
-      "package.compatibility-anchor"
-    ],
-    "03294cc3fc1dfe6e76a3e683cccdd294afbfac573411032f5214336b04e58e1f": {
-      "checks": [
-        "host.account-hot-handoff"
-      ],
-      "complete": false
-    },
-    "49ee974e8f03c26d261ca48478d9bb471d817f6341ef25dbcbb855957fdf4e24": [
-      "regression.official-update-handoff"
-    ],
     "8b5d1116d0c0dd92ef3a9d19491fbb78603d3aad22241203bebeeb0e37dba3cb": [
       "regression.native-startup-send"
     ],
@@ -2326,16 +2771,6 @@
     ],
     "ace5f95a7d5e39b31a96b55c8157aa607385cfb5533cc42e9f5f2a88416799d7": [
       "regression.account-saved-selection"
-    ],
-    "8870a175e18af8763fe1184767df1a49259bffd3c88d7124bd5afbd0a0ae79e9": [
-      "regression.account-relay-headers"
-    ],
-    "1eaa74c7831a1bf1eea464d25c187e3c7b2a1586c5c0a19e8d535d1eb04c27a0": [
-      "host.active-primary-runtime"
-    ],
-    "09dd34c4b25e48554328b3fd9613d9ca2d014ad5c5f0643e589d202edd0750db": [
-      "regression.native-startup-send",
-      "regression.native-local-executor-auth"
     ],
     "473a8b0711e0ee09ae450ef0cfc720940fe2ff355e7f18e90e6108b609e862b2": [
       "host.active-primary-runtime"
@@ -2356,16 +2791,171 @@
       ],
       "complete": false
     },
-    "b9dfe53c762404cfa21a4acfff03160a5c042af196e62533a042b065f028fa50": {
+    "10745bdedf37970d832b98ad8ac58ebbf5f853366b22e6af17e87910646b18f8": [
+      "regression.native-local-executor-auth",
+      "regression.account-selector"
+    ],
+    "644d84aed0036f51d88ed3c48f830c8a4d236480a0e90dbd4aeef5418a72a42f": [
+      "host.account-hot-handoff"
+    ],
+    "066e5cad59ba773a8ba8f7612054bff6272e4839330446bc0c89957442f5921c": [
+      "host.quota"
+    ],
+    "23a97c140659714db62c4ea1ae40d9521c75366ea185f9b2a720c6adfe202cf8": [
+      "host.quota",
+      "regression.interfaces"
+    ],
+    "97ca183004fff72807fcaa69da0bc85878c6948d6ce605d6eff3bd8031ac12a9": [
+      "host.composer",
+      "host.quota"
+    ],
+    "8db3ef044830dd09037177a9109cc61f419629948247dff5366e40d939c41bf8": [
+      "regression.account-behavior",
+      "host.quota"
+    ],
+    "00eb40b664cf62120bd845ab15455c51547ebf587ba39e57224d65e51a2dda45": [
+      "host.composer"
+    ],
+    "112d43a2a224eb28b7a73eca088e3e59e47e942175ac9802f679a78d430fc193": [
+      "host.composer",
+      "host.account-execution-route",
+      "regression.account-behavior",
+      "regression.account-route"
+    ],
+    "0cab09a5f91b3525506c2408fca38a457213aa58590775048322ad6583541efe": [
+      "host.composer",
+      "host.account-composer-layout"
+    ],
+    "f380dfe633d623b4b013ad51c3943117589d4acbc869df232176c90d1daf4fbb": [
+      "regression.account-behavior",
+      "regression.account-api-continuation"
+    ],
+    "e0d00dc6a6020be3e7066bf0d0fe384d676cd774bf4754cd6890467136cfb4e2": [
+      "background.settings-paint",
+      "background.surface-transitions"
+    ],
+    "e45a3f48fd294b2c1f02e44f000d9b3acff4efb27c8a2701f625ae352637b917": [
+      "isolated.background.glow-horizon.render",
+      "isolated.background.black-hole.render",
+      "isolated.background.heavenly-cloud.render",
+      "isolated.background.aurora-ionosphere.render",
+      "isolated.background.milky-way.render",
+      "isolated.background.mountain.render",
+      "isolated.background.cloud-train.render",
+      "isolated.background.blinking-squares.render",
+      "isolated.background.particle-image.render",
+      "isolated.background.pixel-sculpt.render",
+      "isolated.background.custom-background.render",
+      "isolated.background.ascii-tiles.render",
+      "isolated.background.shallow-ocean.render",
+      "isolated.background.spectral-drape.render",
+      "isolated.background.liquid-ascii.render",
+      "isolated.background.lunar-earthrise.render"
+    ],
+    "eb5a274fe0ae76e072155f0952d827471a64709e3a9aa9c95ef489c199adf0a9": {
       "checks": [
-        "host.primary-promotion-receipt"
+        "host.live-background-switch",
+        "background.surface-transitions",
+        "host.background-preview-acceptance"
       ],
       "complete": false
     },
-    "12d0720faea8546e3ce0f328788a62640b4c8b2ed80f0748dd2b512109c29e20": {
+    "8ae821d119913a2ae67782ba5ba5b03a2be51a2360eaed5565c09f263ccaac0f": [
+      "isolated.background.lunar-earthrise.render",
+      "host.startup-first-visible-frame"
+    ],
+    "8aa74843ff6584fc3b8efc8a3f05344d51efbd74106b75b1823fb82bfac389f3": [
+      "regression.startup-video-timeline"
+    ],
+    "024786d4cc4541bd8ed89c3eef9e9fc9ecf0245cb33dcfbb894a1413385bfa05": [
+      "host.interfaces",
+      "host.account-native-channel"
+    ],
+    "d47024092dab9e1a34c47221d2fb147034933a589e87d5ab3722df98747dc3de": {
       "checks": [
-        "host.edge-connection-evidence",
-        "host.edge-call-observation"
+        "host.account-panel-quota",
+        "regression.account-quota-card",
+        "host.account-reset-receipt"
+      ],
+      "complete": false
+    },
+    "b32fa453818b9dd4fae2715cb8c1ac74017f53e8ae36ab6d80ef36ce33896d89": [
+      "host.account-panel-identity"
+    ],
+    "e7a3c29076667fac3f20bc9ba11bc671a1285c7148ded3bcddd06ef9884e777f": [
+      "host.account-manual-reset",
+      "host.account-panel-actions",
+      "regression.account-reset-dialog",
+      "regression.account-reset-errors",
+      "host.account-reset-receipt"
+    ],
+    "e3a9da2116abe513e2b789deb718977101a358719f982029e36c2877d9ac9cb4": [
+      "host.account-panel-identity",
+      "host.account-panel-actions",
+      "regression.account-management"
+    ],
+    "14441e9f7ec4fa8b35d352bae1c1baa57703c6c3e55e5fc9b34c021ca8a570e2": [
+      "host.primary-promotion-receipt",
+      "regression.account-primary"
+    ],
+    "0524801553923a098d20dfc793538f702cf8d428a9b8895011720887d50b0d71": {
+      "checks": [
+        "regression.account-saved-selection",
+        "host.account-execution-route",
+        "regression.models"
+      ],
+      "complete": false
+    },
+    "0427a97aa2dfb5edb92f5975b70e1f514f33fd5db8b6e5ac02e6b8af6dfbe74e": {
+      "checks": [
+        "regression.account-behavior",
+        "host.account-execution-route"
+      ],
+      "complete": false
+    },
+    "a61cce9580eb314b37b9cdf25c50d7bc183cae6ff8920469a748b749ef77e124": [
+      "host.account-execution-owner",
+      "host.account-execution-route",
+      "regression.account-relay-stream"
+    ],
+    "125ee277c495805c63e700fa449a0963c6a3b5c17076f2486f8c516e1d8030a7": [
+      "regression.account-saved-selection"
+    ],
+    "518df2586a8b5bf1a37b85b4e7d4c76f28f8aa95307a028742b66b9c1e18f63c": {
+      "checks": [
+        "host.account-execution-route",
+        "regression.account-behavior",
+        "isolated.host.account-execution-route"
+      ],
+      "complete": false
+    },
+    "2d3cb9afbe42f63fa2ceb81ae2eed0047d58fd800f7fb336114db1794cc3490b": [
+      "background.nav-page-paint",
+      "background.surface-transitions"
+    ],
+    "4f6a03958f02a31fc16503d4b95b3b7c792e85ff8f3d3bda76cc0f0e4b85ec66": [
+      "host.startup-playback-acceptance"
+    ],
+    "09c41711014acfc1798e73f6b77a3b587a501f6acfe9577b47b147ec0cb3ea31": {
+      "checks": [
+        "host.live-appearance-setting",
+        "host.market-scroll",
+        "host.background-hover-preview"
+      ],
+      "requiredScope": "actual-host-confirmed-action",
+      "complete": true
+    },
+    "758d1c8c54c394b0914687a94d50fdacf43fa2c22e3a37b4db7caf079674a148": {
+      "checks": [
+        "host.background-hover-preview",
+        "host.background-hover-playback"
+      ],
+      "complete": false
+    },
+    "5f66c538396f1ed52b1ea8583a1df2b2c4746cbf734c90762b5e56c7910b0079": {
+      "checks": [
+        "host.update-hot-activation",
+        "host.account-hot-handoff"
       ],
       "complete": false
     },
@@ -2376,53 +2966,94 @@
       ],
       "complete": false
     },
-    "10745bdedf37970d832b98ad8ac58ebbf5f853366b22e6af17e87910646b18f8": [
-      "regression.native-local-executor-auth"
-    ],
-    "828199a5e1122c5ea2167dc2c2fee83a0dfa95b5badeb085291847f7c79e0a91": {
+    "c660c57c60669cdb3f77086080e927cc1d27c2238c9a53ac56f21a7ddcf4bd1d": {
       "checks": [
-        "host.update-hot-activation",
-        "host.account-execution-owner",
-        "host.account-execution-route",
-        "host.account-hot-handoff"
-      ],
-      "complete": false
-    },
-    "71fae6ed7b9ab360c0700d55d1ee39a1d7e055507525f82bd6a85bb88186eb35": [
-      "regression.account-saved-selection"
-    ],
-    "9730caeb5bc134692dbe9aeb6af2eef2d8aadb04a917891ea1ceabc8306de961": [
-      "regression.account-saved-selection"
-    ],
-    "783c57713cdc0d39c7540044ea98f26f4190281fd8882b582737cb69e44c3c42": {
-      "checks": [
-        "host.account-execution-owner",
-        "host.account-execution-route",
-        "host.update-hot-activation",
-        "host.account-hot-handoff",
-        "isolated.host.account-execution-owner",
+        "regression.account-behavior",
         "isolated.host.account-execution-route"
       ],
       "complete": false
     },
-    "644d84aed0036f51d88ed3c48f830c8a4d236480a0e90dbd4aeef5418a72a42f": [
-      "host.account-hot-handoff"
-    ],
+    "74b07478ac9e3fae61c8c18ef05be0994ebc83d1804ed52c81a8862e4acbe413": {
+      "checks": [
+        "regression.account-behavior",
+        "regression.account-quota-card"
+      ],
+      "complete": false
+    },
+    "e19297eccb8c0c09fa92f68007bb19fe2bac3ac7b927cd870560d040d1d753ab": {
+      "checks": [
+        "isolated.host.account-panel-identity",
+        "isolated.host.account-execution-owner"
+      ],
+      "complete": false
+    },
+    "df711b852f73c9f36e1dc60a600324f733e91871a8a1e66edfcaf86491d20e27": {
+      "checks": [
+        "isolated.host.startup-first-visible-frame",
+        "host.startup-first-visible-frame"
+      ],
+      "complete": false
+    },
+    "1c2e50861ced1a35bd33fa1389aca29742e07d8b8a39e019a81e034c41c80d3a": {
+      "checks": [
+        "regression.git-history-records"
+      ],
+      "complete": false
+    },
+    "da6862295848a6eaa56eba766669369350e3d5adc17cd995f69c6756441bbf88": {
+      "checks": [
+        "regression.git-history-records"
+      ],
+      "complete": false
+    },
+    "a9fec342e3215be5f87e418f9f51b59aee99a860270077a8347ee30e63307584": {
+      "checks": [
+        "host.primary-promotion-receipt"
+      ],
+      "complete": false
+    },
+    "1575fecc3c407a3c9b591be58345b88fecca7b558023957945b4cc0b384b9270": {
+      "checks": [
+        "regression.account-plan-badge"
+      ],
+      "complete": false
+    },
+    "d70088181b843c1a5fe39e6aab18a2758af22c4133a838eda9c2183862dc2393": {
+      "checks": [
+        "regression.lunar-brightness-settings"
+      ],
+      "complete": false
+    },
+    "4264c06e1a5c112f2222d69c0c413f11f0f610a7e57b0301164881bfae3e26dd": {
+      "checks": [
+        "package.compatibility-anchor"
+      ],
+      "complete": false
+    },
+    "dc61bda083c53c9e01d92c164bbeffae839fcde53c75a31cf5424436bf14ad4b": {
+      "checks": [
+        "regression.official-update-handoff"
+      ],
+      "complete": false
+    },
+    "d08ee474001a6659583ca5154c20e5e2510edbeeff588689557574211293c5a7": {
+      "checks": [
+        "package.compatibility-anchor"
+      ],
+      "complete": false
+    },
+    "599f46094bc591f4e4bf2a7d5015551f9906ceb1ce8b4d0a6bc2c23678ffd4d9": {
+      "checks": [
+        "regression.official-update-handoff"
+      ],
+      "complete": false
+    },
     "f902218e2399b7955e2899980aa11befc209a4bebc48465577d735202e99db12": {
       "checks": [
         "regression.context-checkpoint"
       ],
       "complete": false
     },
-    "940f5bb2e5bef656294078d4d2667e50c42515ba66396000b7a4c5c0ab8e19c8": [
-      "regression.account-relay-payload"
-    ],
-    "d058a60f9b086a516d6958a4b2e145431b83ef14288443b07333043404592304": [
-      "regression.account-relay-payload"
-    ],
-    "043f00f313d70069c38a3cc762c4d5fc9ad58ab78f5a9b149ff126abe946b583": [
-      "regression.account-relay-payload"
-    ],
     "12ebf93a329eaa6c3b3d74d965d87386a90e5f76869acd2f5cd44295e3f38def": {
       "checks": [
         "regression.context-checkpoint"
@@ -2471,322 +3102,9 @@
       ],
       "complete": false
     },
-    "c660c57c60669cdb3f77086080e927cc1d27c2238c9a53ac56f21a7ddcf4bd1d": {
-      "checks": [
-        "regression.account-behavior",
-        "isolated.host.account-execution-route"
-      ],
-      "complete": false
-    },
-    "066e5cad59ba773a8ba8f7612054bff6272e4839330446bc0c89957442f5921c": [
-      "host.quota"
-    ],
-    "23a97c140659714db62c4ea1ae40d9521c75366ea185f9b2a720c6adfe202cf8": [
-      "host.quota",
-      "regression.interfaces"
-    ],
-    "97ca183004fff72807fcaa69da0bc85878c6948d6ce605d6eff3bd8031ac12a9": [
-      "host.composer",
-      "host.quota"
-    ],
-    "8db3ef044830dd09037177a9109cc61f419629948247dff5366e40d939c41bf8": [
-      "regression.account-behavior",
-      "host.quota"
-    ],
-    "00eb40b664cf62120bd845ab15455c51547ebf587ba39e57224d65e51a2dda45": [
-      "host.composer"
-    ],
-    "74b07478ac9e3fae61c8c18ef05be0994ebc83d1804ed52c81a8862e4acbe413": {
-      "checks": [
-        "regression.account-behavior",
-        "regression.account-quota-card"
-      ],
-      "complete": false
-    },
-    "f2dbdbefde3ebce0c0c7626f7e15deff05145bae647dd17de18f26e367dc4960": [
-      "host.quota"
-    ],
-    "2968b1ec25bf37a6bcaad1d01fa85d4f9851af147b05ed8e0ccfe54189feaa87": [
-      "host.quota"
-    ],
-    "92a78152ec06dc681009c5f2661738cf394cc2a35d58b9484f3bfdff8147a272": [
-      "host.account-composer-layout"
-    ],
-    "112d43a2a224eb28b7a73eca088e3e59e47e942175ac9802f679a78d430fc193": [
-      "host.composer",
-      "host.account-execution-route",
-      "regression.account-behavior"
-    ],
-    "e19297eccb8c0c09fa92f68007bb19fe2bac3ac7b927cd870560d040d1d753ab": {
-      "checks": [
-        "isolated.host.account-panel-identity",
-        "isolated.host.account-execution-owner"
-      ],
-      "complete": false
-    },
-    "0cab09a5f91b3525506c2408fca38a457213aa58590775048322ad6583541efe": [
-      "host.composer",
-      "host.account-composer-layout"
-    ],
-    "4ea89e29f4cf05b7b68edd035e301670550f77a35b1a8513ac35a963c9a713f2": [
-      "host.plugin-white-cat-companion"
-    ],
-    "58f79a2cfadff3a2de3d3903d8f599389a71b8aeeccbeba186cbd2366c24b923": [
-      "host.companion-dock"
-    ],
-    "f86cbf7500adf03fd9143a005eb69020b977c360e1e8fd72989c7ab66b1a7a3b": [
-      "isolated.host.plugin-white-cat-companion.complete"
-    ],
-    "18b9796d5332b9c87a29196585a25e2d85dc9c4d2efcc6673d20f34a60bf1200": [
-      "isolated.host.plugin-white-cat-companion.held",
-      "host.companion-dock"
-    ],
-    "fe051bb8f7c3261321899a943eb1b3f68454b9604a07344512e0dad6ec15b4db": [
-      "host.companion-dock"
-    ],
-    "6638fe316b20ecbc28fe6f7b9f14509d82823be39f2dc4ddca7e12c27a3fcd50": [
-      "isolated.host.plugin-white-cat-companion.click"
-    ],
-    "6bac8a77aa619cc18f0089ad0d7db2bcfec2798593b0ec5d01d20a676117174a": [
-      "isolated.host.plugin-white-cat-companion.awake"
-    ],
-    "20adc5056eeaddef661e8cc9fe4efee8e98065aa50914a54944883b9c437243a": [
-      "host.companion-dock",
-      "host.plugin-white-cat-companion"
-    ],
-    "678069052145e8dab6c810fd847996ecb18ecccb740b824930dbeecd6b063bb3": [
-      "regression.account-api-continuation"
-    ],
-    "0c4e7f77df6e94cebfa5f582cf5ff833f719940b612f59f20b10b56ff665a644": [
-      "regression.models",
-      "regression.account-api-continuation"
-    ],
-    "1cb10bd007aa4aa41e6e9bb86b005cbe35bb1f94c53846e2c1b1837b773e234e": [
-      "regression.account-behavior",
-      "regression.account-api-continuation"
-    ],
-    "f380dfe633d623b4b013ad51c3943117589d4acbc869df232176c90d1daf4fbb": [
-      "regression.account-behavior",
-      "regression.account-api-continuation"
-    ],
-    "2ff3dd423b89963c8d8c5a9c0636e6e5b7637c2c4722f6c20d7605a232c082ac": [
-      "regression.account-api-continuation"
-    ],
-    "bcb844cef235479341da86834544f560e2f41d43c6b8de89289daf93c6d69d1c": [
-      "host.live-appearance-setting",
-      "host.settings-paint",
-      "isolated.host.settings-paint"
-    ],
-    "e0d00dc6a6020be3e7066bf0d0fe384d676cd774bf4754cd6890467136cfb4e2": [
-      "background.settings-paint",
-      "background.surface-transitions"
-    ],
-    "08069bc1ff2132f6a2df9045365d446ed6043862bdc430a9b9002d206acc135b": {
-      "checks": [
-        "host.live-appearance-setting"
-      ],
-      "complete": true,
-      "requiredScope": "actual-host-confirmed-action"
-    },
-    "09c41711014acfc1798e73f6b77a3b587a501f6acfe9577b47b147ec0cb3ea31": {
-      "checks": [
-        "host.live-appearance-setting",
-        "host.market-scroll",
-        "host.background-hover-preview"
-      ],
-      "requiredScope": "actual-host-confirmed-action",
-      "complete": true
-    },
     "1fd6519866db24e6d96602589ff47410ec97dd3772c0142dbe92ec2609bc3b4b": {
       "checks": [
         "host.plugin-package-registration"
-      ],
-      "complete": false
-    },
-    "98c171b70b03babc8d2081bf5c4c306ec8a20f9c0a3628ebe43977d415f7a416": [
-      "host.plugin-markdown-preview",
-      "host.plugin-csv-preview",
-      "host.plugin-diagram-preview",
-      "host.plugin-image-preview",
-      "host.plugin-video-preview",
-      "host.plugin-pdf-preview",
-      "host.plugin-audio-preview",
-      "host.plugin-office-preview",
-      "host.plugin-notebook-preview",
-      "host.plugin-model-preview"
-    ],
-    "80daa820f8169875cb80dac521db921d8b8fd7579115e19c872de80493c3cafd": [
-      "isolated.host.plugin-markdown-preview.render",
-      "isolated.host.plugin-csv-preview.render",
-      "isolated.host.plugin-diagram-preview.render",
-      "isolated.host.plugin-image-preview.render",
-      "isolated.host.plugin-video-preview.render",
-      "isolated.host.plugin-pdf-preview.render",
-      "isolated.host.plugin-audio-preview.render",
-      "isolated.host.plugin-office-preview.render",
-      "isolated.host.plugin-notebook-preview.render",
-      "isolated.host.plugin-model-preview.render"
-    ],
-    "858e167d95432bbaf8563d6c225abd1ca014ea4f68a96e70060914bfed0e3be0": {
-      "checks": [
-        "host.preview-titlebar-clearance",
-        "isolated.host.plugin-markdown-preview.render",
-        "isolated.host.plugin-pdf-preview.render"
-      ],
-      "complete": false
-    },
-    "3ccaf26d5dceba5179d4bd0c4f9d913a4abbf9ff892fa2fc24a930d1987347ae": {
-      "checks": [
-        "host.preview-titlebar-clearance"
-      ],
-      "complete": true,
-      "requiredScope": "actual-host-confirmed-action"
-    },
-    "0fb7e8e8683a3dfa5cbb91a18d98b612032a1b483a0f94fca06101e344454ccc": {
-      "checks": [
-        "host.plugin-backgrounds",
-        "host.workspace-backing-paint",
-        "host.background-preview-acceptance",
-        "isolated.host.workspace-backing-paint"
-      ],
-      "complete": false
-    },
-    "9a4b6803c423e9e0425171ce77a230a3c35b9264f4b79643587bfe6bf2b2db1d": [
-      "host.background-preview-acceptance"
-    ],
-    "e45a3f48fd294b2c1f02e44f000d9b3acff4efb27c8a2701f625ae352637b917": [
-      "isolated.background.glow-horizon.render",
-      "isolated.background.black-hole.render",
-      "isolated.background.heavenly-cloud.render",
-      "isolated.background.aurora-ionosphere.render",
-      "isolated.background.milky-way.render",
-      "isolated.background.mountain.render",
-      "isolated.background.cloud-train.render",
-      "isolated.background.blinking-squares.render",
-      "isolated.background.particle-image.render",
-      "isolated.background.pixel-sculpt.render",
-      "isolated.background.custom-background.render",
-      "isolated.background.ascii-tiles.render",
-      "isolated.background.shallow-ocean.render",
-      "isolated.background.spectral-drape.render",
-      "isolated.background.liquid-ascii.render",
-      "isolated.background.lunar-earthrise.render"
-    ],
-    "eb5a274fe0ae76e072155f0952d827471a64709e3a9aa9c95ef489c199adf0a9": {
-      "checks": [
-        "host.live-background-switch",
-        "background.surface-transitions",
-        "host.background-preview-acceptance"
-      ],
-      "complete": false
-    },
-    "2c085ed01b4f1b3f8ac36fb552e934c7d736c6ecb696bb819a845338cbc7c903": [
-      "host.live-background-switch",
-      "host.workspace-backing-paint",
-      "host.conversation-top-paint",
-      "host.plugin-phase-observation"
-    ],
-    "0260e7187c5cb109e5807dfc8ec69364a2719df468e2bba65b418d971694ae1c": {
-      "checks": [
-        "host.live-background-switch"
-      ],
-      "complete": true,
-      "requiredScope": "actual-host-confirmed-action"
-    },
-    "55dff757291c8773097c8c1889a5373585f12c07eadd911e4a57d53d01564021": [
-      "host.plugin-codex-startup-transition",
-      "regression.startup-video-selection"
-    ],
-    "8113cd0d9ddbb1545915357ec19c9f940ceed7b5af78fccb515f67f6489aa81d": {
-      "checks": [
-        "host.plugin-package-registration",
-        "host.plugin-phase-observation",
-        "isolated.background.liquid-ascii.render",
-        "isolated.background.lunar-earthrise.render"
-      ],
-      "complete": false
-    },
-    "8ae821d119913a2ae67782ba5ba5b03a2be51a2360eaed5565c09f263ccaac0f": [
-      "isolated.background.lunar-earthrise.render",
-      "host.startup-first-visible-frame"
-    ],
-    "1b3b4d0e61580b597f8a31d39814df6e4ed88a36644337cd857b0470c96cd038": [
-      "isolated.host.startup-first-visible-frame",
-      "host.startup-first-visible-frame",
-      "host.startup-playback-acceptance"
-    ],
-    "fc991c61a0ba0f1fd98c02defacfd472b1e7b29948b7989e96a8ff2aac596053": [
-      "regression.startup-video-selection"
-    ],
-    "5013af3ea9c38c389c03b76320b9d6dedf06883f8cc20631b9494a3b09637a4d": [
-      "regression.startup-video-timeline"
-    ],
-    "20674b9a1b03c98a17d1d62a3aaed1cfa9102654fcadf1dc869722370d9a8e69": [
-      "regression.startup-video-timeline"
-    ],
-    "8aa74843ff6584fc3b8efc8a3f05344d51efbd74106b75b1823fb82bfac389f3": [
-      "regression.startup-video-timeline"
-    ],
-    "df711b852f73c9f36e1dc60a600324f733e91871a8a1e66edfcaf86491d20e27": {
-      "checks": [
-        "isolated.host.startup-first-visible-frame",
-        "host.startup-first-visible-frame"
-      ],
-      "complete": false
-    },
-    "4f6a03958f02a31fc16503d4b95b3b7c792e85ff8f3d3bda76cc0f0e4b85ec66": [
-      "host.startup-playback-acceptance"
-    ],
-    "cbd06c1599f317494aa411692b90a87f8b4b526af3c392220b2be27633f108ac": [
-      "host.plugin-transparent-background",
-      "host.conversation-top-paint"
-    ],
-    "a9e122a8a7c0cb63251846e23f9856c689da71f17431f90534c79e257754ce8b": {
-      "checks": [
-        "source.window-alpha"
-      ],
-      "complete": false
-    },
-    "184e0bf21f820a2820bb04f2959c3ae771734827a03415561f8a13967fc50dfc": [
-      "host.plugin-git-history"
-    ],
-    "1c2e50861ced1a35bd33fa1389aca29742e07d8b8a39e019a81e034c41c80d3a": {
-      "checks": [
-        "regression.git-history-records"
-      ],
-      "complete": false
-    },
-    "da6862295848a6eaa56eba766669369350e3d5adc17cd995f69c6756441bbf88": {
-      "checks": [
-        "regression.git-history-records"
-      ],
-      "complete": false
-    },
-    "2a82476dc70169cad0aa8a6769262fc95803a8e0c87ecacc340f96f45e97a7dc": [
-      "host.account-composer-layout"
-    ],
-    "03e2cbb58c6cf7dea7400f514a09db130de4c681b3fd89b73259867f9623aaee": [
-      "host.plugin-multi-account",
-      "host.account-panel-actions"
-    ],
-    "024786d4cc4541bd8ed89c3eef9e9fc9ecf0245cb33dcfbb894a1413385bfa05": [
-      "host.interfaces",
-      "host.account-native-channel"
-    ],
-    "4eb47002781eb39dfa8016d61197526177773f6de8e227ce82c2afff5c88c42a": {
-      "checks": [
-        "host.account-panel-identity",
-        "host.account-panel-quota",
-        "regression.account-quota-card",
-        "isolated.host.account-panel-identity"
-      ],
-      "complete": false
-    },
-    "8649866aa2dd2c003ef95e9860b22d50e49d8ef4c47f82612a0b6ced4c64e867": {
-      "checks": [
-        "host.account-panel-identity",
-        "host.account-panel-quota",
-        "regression.account-quota-card"
       ],
       "complete": false
     },
@@ -2796,72 +3114,134 @@
       ],
       "complete": false
     },
-    "d47024092dab9e1a34c47221d2fb147034933a589e87d5ab3722df98747dc3de": {
+    "b701e5ba5fd17aff2cac897b02bb58517c18d09e210b06d06de568119c72a3d8": [
+      "regression.account-management"
+    ],
+    "57dacee9b7ba3e3b00041d3b6b350c1172c0d9e262a8e4d90df46194a443698d": [
+      "regression.account-management"
+    ],
+    "6e6fa6748050a8328008fab40a504a3afb490ebcc845d3407d0c684bf5faf819": [
+      "regression.account-primary",
+      "host.account-primary-receipt"
+    ],
+    "e7e27bd00329be17604780c236c9f4aa48f80f12927e94d4adafcd1968fb6694": [
+      "regression.account-primary"
+    ],
+    "56a8622e66861caa788dd91709aa79cec7b22ba09c95f022e4f9434d05ce85a5": [
+      "regression.account-reset-errors"
+    ],
+    "9eee2d539646b26ea35b00910c55122118cb2e7e7b6d147df5f6b8c31ea1e84b": {
       "checks": [
-        "host.account-panel-quota",
-        "regression.account-quota-card"
+        "regression.account-selector",
+        "regression.account-route"
+      ],
+      "complete": true,
+      "requiredScope": "isolated-production-renderer"
+    },
+    "d7608b2b30df8b130883cc520cf05f5613545fd91c042aca377c60c1b0d24105": {
+      "checks": [
+        "regression.account-management",
+        "regression.account-primary"
+      ],
+      "complete": true,
+      "requiredScope": "isolated-production-renderer"
+    },
+    "7ee389ec9d972cea1cc1f4d68e58ea82e2aa154dbf802898514a57d39316df81": {
+      "checks": [
+        "regression.account-reset-dialog",
+        "regression.account-reset-errors"
+      ],
+      "complete": true,
+      "requiredScope": "isolated-production-renderer"
+    },
+    "b810a74989c56e2745ff78eafe9fb77d313966424e69871a96bd1a559216bdd0": {
+      "checks": [
+        "regression.account-continuation",
+        "regression.account-compact"
+      ],
+      "complete": true,
+      "requiredScope": "isolated-production-renderer"
+    },
+    "1570d1b39b8877e218ea43afd97f87a3fe0ce8b726fc1b958c95e91fcc9ff2e1": {
+      "checks": [
+        "regression.account-composer"
+      ],
+      "complete": true,
+      "requiredScope": "isolated-production-renderer"
+    },
+    "255b1536cdb8d5cbb3570f6ddfe609e29c7af887f09116fd3969f0ab79eb0ff0": {
+      "checks": [
+        "regression.account-relay-stream"
+      ],
+      "complete": true,
+      "requiredScope": "local-loopback"
+    },
+    "4698f0923bffdf7ca829f74ffe427f040834ee2b8c167c786f40bdff60412b74": {
+      "checks": [
+        "regression.credential-selection"
       ],
       "complete": false
     },
-    "b32fa453818b9dd4fae2715cb8c1ac74017f53e8ae36ab6d80ef36ce33896d89": [
-      "host.account-panel-identity"
-    ],
-    "e7a3c29076667fac3f20bc9ba11bc671a1285c7148ded3bcddd06ef9884e777f": [
-      "host.account-manual-reset",
-      "host.account-panel-actions"
-    ],
-    "e3a9da2116abe513e2b789deb718977101a358719f982029e36c2877d9ac9cb4": [
-      "host.account-panel-identity",
-      "host.account-panel-actions"
-    ],
-    "a9fec342e3215be5f87e418f9f51b59aee99a860270077a8347ee30e63307584": {
+    "599b3e14a53a10be6089891bae5e56a4ba2e775660e0c85a2a87210729430070": {
       "checks": [
-        "host.primary-promotion-receipt"
+        "source.lunar-sampling"
       ],
       "complete": false
     },
-    "14441e9f7ec4fa8b35d352bae1c1baa57703c6c3e55e5fc9b34c021ca8a570e2": [
-      "host.primary-promotion-receipt"
-    ],
-    "0524801553923a098d20dfc793538f702cf8d428a9b8895011720887d50b0d71": {
+    "ec2d2dc4dc961337ad5f318cef370455f0c17e0a6eadabf0ace11bacf563c7da": {
       "checks": [
-        "regression.account-saved-selection",
-        "host.account-execution-route",
-        "regression.models"
+        "source.spectral-ndc"
       ],
       "complete": false
     },
-    "0427a97aa2dfb5edb92f5975b70e1f514f33fd5db8b6e5ac02e6b8af6dfbe74e": {
+    "1e25a1c5ef8914d4882e0a35ca48d062f50471c13d0b01cfb3d1414fb63f45cd": {
       "checks": [
-        "regression.account-behavior",
-        "host.account-execution-route"
+        "source.health-events"
       ],
       "complete": false
     },
-    "1575fecc3c407a3c9b591be58345b88fecca7b558023957945b4cc0b384b9270": {
+    "3f0f50c58cc6ce31315e3136b15eec725f9eb14406cafa03052b905a1e364478": {
       "checks": [
-        "regression.account-plan-badge"
+        "source.activation-helper"
       ],
       "complete": false
     },
-    "a61cce9580eb314b37b9cdf25c50d7bc183cae6ff8920469a748b749ef77e124": [
-      "host.account-execution-owner",
-      "host.account-execution-route"
-    ],
-    "125ee277c495805c63e700fa449a0963c6a3b5c17076f2486f8c516e1d8030a7": [
-      "regression.account-saved-selection"
-    ],
-    "518df2586a8b5bf1a37b85b4e7d4c76f28f8aa95307a028742b66b9c1e18f63c": {
+    "94362cee7f69834bd77ec53b6814932f3e7ce6f7241c05f17976732c27ec9a8b": {
       "checks": [
-        "host.account-execution-route",
-        "regression.account-behavior",
-        "isolated.host.account-execution-route"
+        "source.executor-stdio"
       ],
       "complete": false
     },
-    "d91329c4581046ed732a2610a4acffbf566bf9b0038bc87d011be4b537a0f34f": [
-      "host.plugin-lan-remote"
-    ],
+    "f7cec02383a1784b7e3ca0e165dab4747ef1464b29c7c9e3fe993f041c87e769": {
+      "checks": [
+        "source.mcp-cwd"
+      ],
+      "complete": false
+    },
+    "02ddbbccd8e77b15361ea5b94a814ed08c4ed73e5aa2c670e75198cc81586df3": {
+      "checks": [
+        "source.shared-routes"
+      ],
+      "complete": false
+    },
+    "78ab155360a5ab6dcc8a5806500fed5a89360a509144375a2f5e5dec3510aa29": {
+      "checks": [
+        "source.route-close"
+      ],
+      "complete": false
+    },
+    "dcd5e3a3267112f2a527c8301f5738b1d3d24fa270ded1b397ffe62b5ad36acc": {
+      "checks": [
+        "source.descriptor-reuse"
+      ],
+      "complete": false
+    },
+    "a9e122a8a7c0cb63251846e23f9856c689da71f17431f90534c79e257754ce8b": {
+      "checks": [
+        "source.window-alpha"
+      ],
+      "complete": false
+    },
     "05a651922431471be007850dfa21ffbb2566cdaf7d54a537db6ebbb04035ee85": {
       "checks": [
         "regression.lan-address"
@@ -2880,115 +3260,40 @@
       ],
       "complete": false
     },
-    "cfa284d38a8e6e9c92b9c89241f086a6e9c2947258d126250c0095aff44d07e4": [
-      "host.tree-version-control",
-      "regression.tree-version-startup"
+    "4558f00417f7610923a064411fcda3507e6573b9c3edf9fbd1efc10e75e6021e": [
+      "host.dot-tree-visibility",
+      "isolated.host.dot-tree-visibility"
     ],
-    "38d9c072004b916b895c395df8d0725ef5db33820e6894fc78b0f54a2d74c261": [
-      "regression.tree-version-startup"
-    ],
-    "b5c14d9b909e0a6bb6f9152dfff5fe21ee2fb6d28a95e51bf88c92d4a3d9ff56": [
-      "regression.tree-version-install"
-    ],
-    "6be3b1566ed802674cb70336a43a0aba9f9abc792e41085f6bc03bec757a363d": [
-      "menu.release-notes",
-      "host.update-hot-activation"
-    ],
-    "068ef0870adaad18eded2909790be3393d37161c5599b96edb0049477985a119": [
-      "host.nav-home",
-      "host.layout"
-    ],
-    "e726cc638d482cf2b2114f7bc88167c0ddc3968f8fe244caf10e19f54a61ee0f": {
-      "checks": [
-        "host.nav-space",
-        "host.nav-plugins",
-        "host.nav-page-header",
-        "isolated.host.nav-page-header"
-      ],
-      "complete": false
-    },
-    "5acadb2ac124a6377199b7786bd8684fa0e74d83a6a3757d9b86699a003e54ae": {
-      "checks": [
-        "host.nav-scheduled",
-        "host.nav-page-edge",
-        "isolated.host.nav-page-edge"
-      ],
-      "complete": false
-    },
-    "7e41ca29b7521748c75a35f1ca92b1bfa863246944521fb1574a02783ecb47ce": {
-      "checks": [
-        "host.nav-code-review",
-        "host.nav-sites",
-        "host.nav-page-content",
-        "isolated.host.nav-page-content"
-      ],
-      "complete": false
-    },
-    "6cd567f7b8d5f881d2ad22da2b7c7f4e7937601d4a43e16b91826c80b6ab35ca": [
-      "host.nav-explore"
-    ],
-    "2d3cb9afbe42f63fa2ceb81ae2eed0047d58fd800f7fb336114db1794cc3490b": [
-      "background.nav-page-paint",
-      "background.surface-transitions"
-    ],
-    "af01c8ca50b8f5f5032280b4124c26aa3d3d7526e069cb1918fde1174fc25aed": {
-      "checks": [
-        "host.nav-region-paint",
-        "background.nav-page-paint",
-        "isolated.host.nav-region-paint"
-      ],
-      "complete": false
-    },
-    "e2910f14970159c70fd4c67d6704e2315250fdbbc30659bf2b4d018123030d83": {
-      "checks": [
-        "host.toolbar-share",
-        "host.toolbar-share-paint",
-        "isolated.host.toolbar-share-paint"
-      ],
-      "complete": false
-    },
-    "9faa70167f0ae00548ed3812effd6332e1ad7a28b6947258cf7c68cc5a81c66b": {
-      "checks": [
-        "isolated.host.toolbar-summary-paint",
-        "host.toolbar-summary",
-        "host.toolbar-summary-paint",
-        "isolated.host.toolbar-summary"
-      ],
-      "complete": false
-    },
-    "cc244a665503e80d908080cdeff3861172681ed83929a3a8c683dc138aebb3fc": {
-      "checks": [
-        "host.toolbar-tabs",
-        "host.split-layout",
-        "isolated.host.toolbar-tabs-paint",
-        "isolated.host.split-layout"
-      ],
-      "complete": false
-    },
     "512be2b8b22470eff19bc0335df49470cf8bf277db32ed23ca2f5ee3be253d1d": [
       "isolated.host.toolbar-tabs-paint",
       "isolated.host.toolbar-summary-paint",
       "host.toolbar-tabs-paint",
       "host.toolbar-summary-paint"
     ],
-    "129344e59c7dd1ddbf9449e9811adbf445abffc111d5e9d9c18a46452b3b992d": [
-      "background.split-layout",
-      "background.side-panel-paint"
+    "068ef0870adaad18eded2909790be3393d37161c5599b96edb0049477985a119": [
+      "host.nav-home",
+      "host.layout"
     ],
-    "7fb4d0b834a5a28f687287adfa884f4fe179d04026240a17d4b684cb597886d6": [
-      "host.plugin-surface-opacity",
-      "background.nav-page-paint",
-      "background.side-panel-paint"
-    ],
-    "14a13d1e33da19e16680ee5a4b0e71c3bff8e4417c6c0eb38f70515a2cde8950": [
-      "menu.login-startup"
-    ],
-    "21f5ee508d3718d5d90fcd176416b338cd40d5eeb2b88ee7def7935b5c2cbeb0": [
-      "host.account-native-channel"
-    ],
-    "14bda4d9f4a0867b770db94efb713fa9f319317ea12b03b325f7cb061f111716": [
-      "host.update-hot-activation",
-      "regression.tree-version-install"
-    ]
+    "9a632120f935d709eb65818eeabef93c8b4ecfad24955ecfc589eb8bcba1541a": {
+      "checks": [
+        "host.dot-onboarding-paint",
+        "isolated.host.dot-onboarding-paint"
+      ],
+      "complete": false
+    },
+    "c10e9d36053ac902188888559ca36ed317d730682cef6885acbe2cc4d4f5b487": {
+      "checks": [
+        "host.market-scroll-action"
+      ],
+      "complete": true,
+      "requiredScope": "actual-host-confirmed-action"
+    },
+    "72a0869ae8ca838927df01c71ddbed1f357285e8c4936e8e5999c374d8c6dd8c": {
+      "checks": [
+        "host.background-hover-playback"
+      ],
+      "complete": true,
+      "requiredScope": "actual-host-confirmed-action"
+    }
   }
 }

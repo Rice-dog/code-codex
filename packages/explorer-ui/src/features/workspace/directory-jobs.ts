@@ -8,6 +8,7 @@ import { runtimeTaskLabel } from "../../runtime-events";
 import { beginRuntimeOperation,recordCaughtRuntimeError,runtimeErrorDetails } from "../../runtime-operations";
 import { TreeModel,parentPath } from "../../tree-model";
 export interface DirectoryJobsControllerPorts {
+  readonly recoverWorkspace: () => Promise<boolean>;
   readonly session: Readonly<WorkspaceSession<WorkspaceBridge>>;
   readonly element: HTMLElement;
   readonly model: Pick<TreeModel,"beginLoad"|"cancelLoad"|"commitLoad"|"failLoad"|"getNextCursor"|"loadedDirectories"|"markChange"|"nodeCount">;
@@ -55,7 +56,13 @@ export class DirectoryJobsController {
     try {
       const params: Record<string,unknown>={ relativePath: path,limit: PAGE_SIZE };
       if(cursor) params.cursor=cursor;
-      const raw=await bridge.request<unknown>("explorer.list",params);
+      let raw;
+      try { raw=await bridge.request<unknown>("explorer.list",params); }
+      catch(error) {
+        if(errorCode(error)!=="NO_CONTEXT"||generation!==this.host.session.generation||!await this.host.recoverWorkspace()) throw error;
+        if(generation!==this.host.session.generation) return;
+        raw=await bridge.request<unknown>("explorer.list",params);
+      }
       if(generation!==this.host.session.generation) return;
       this.host.model.commitLoad(path,normalizeList(raw),append);
       diagnostic.finish('applied',{ nodeCount: this.host.model.nodeCount(),hasNextPage: !!this.host.model.getNextCursor(path) });

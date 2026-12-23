@@ -1,13 +1,51 @@
 {
-  "version": "0.7.26",
-  "previousVersion": "0.7.23",
-  "newPluginIds": [],
+  "version": "0.7.44",
+  "previousVersion": "0.7.26",
+  "newPluginIds": [
+    "pulse"
+  ],
   "zh-CN": [
-    ["优化 Windows 热更新", "优先在发起更新的窗口加载新版。版本弹窗分别显示安装进度和运行结果，只有新版界面就绪后才确认更新完成。"],
-    ["开机自启统一控制", "开启后，登录 Windows 时由 Code-Codex 启动 Codex，避免重复启动。关闭后，两边都不再随登录启动。"]
+    [
+      "新增 X新闻",
+      "在插件市场的「开发工具」中启用，点击分享按钮左侧的心跳图标，订阅公开 X 账号。支持翻译、查看原文和长按头像排序。"
+    ],
+    [
+      "文件树与预览",
+      "修复切换对话时文件树短暂出现在右侧，以及工作区重连后预览失败的问题。Markdown 只读预览支持本地文档链接和页内跳转。"
+    ],
+    [
+      "启动与窗口切换",
+      "修复旧窗口退出后仍提示进程身份变化的问题，改善启动动画中途露出界面和侧栏闪暗。"
+    ],
+    [
+      "背景适配",
+      "改善新版 Dot、对话和功能页的背景显示，优化「浅海来信」批量检测。"
+    ],
+    [
+      "兼容检测",
+      "手动实测区分等待原因，补充页面、市场交互和背景检查，延长结果提示。"
+    ]
   ],
   "en": [
-    ["Improved Windows live updates", "Updates target the initiating window. The version dialog distinguishes installed files from a confirmed update in the running app."],
-    ["One switch for login startup", "When enabled, Code-Codex starts Codex at Windows sign-in without a second launch. Turn it off to disable login startup for both apps."]
+    [
+      "Introducing X News",
+      "Enable X News under Developer Tools in the plugin market. Use the pulse icon beside Share to follow public X accounts, translate posts, view originals and reorder avatars with a long press."
+    ],
+    [
+      "File tree and previews",
+      "Fixed a brief jump to the right when switching chats and preview failures after workspace reconnection. Read-only Markdown now supports local documents and heading links."
+    ],
+    [
+      "Startup and window handoff",
+      "Fixed a process identity error after the previous window exited. Reduced early workspace exposure and sidebar dimming during startup playback."
+    ],
+    [
+      "Backgrounds",
+      "Improved background rendering in Dot, conversations and secondary pages. Optimized batch checks for Shallow Ocean."
+    ],
+    [
+      "Compatibility checks",
+      "Manual checks explain why they are waiting, cover more surfaces, market interactions and backgrounds, and keep results visible for longer."
+    ]
   ]
 }

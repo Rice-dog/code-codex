@@ -140,6 +140,18 @@ pub(super) async fn managed_observed(worker:&super::worker::Worker,email:&str,pr
     let auth=managed_token(&exported,email,refreshed_now,true)?.ok_or_else(||AccountError::new("ACCOUNT_CREDENTIAL_STALE","The official backend did not provide a usable credential after refresh. Check this connection; no task was sent."))?;
     worker.credential_refreshed(refresh_ticket);Ok(auth)
 }
+pub(super) fn credential_contract_ok()->bool {
+    let sample=|email:&str,exp:u64|{
+        let claims=json!({"email":email,"exp":exp,"https://api.openai.com/auth":{"chatgpt_account_id":"fixture"}});
+        let encoded=base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims.to_string());
+        managed_token(&json!({"authToken":format!("fixture.{encoded}.fixture")}),"a@example.invalid",100,false)
+    };
+    matches!(sample("a@example.invalid",1000),Ok(Some(_)))
+        && matches!(sample("a@example.invalid",101),Ok(None))
+        && sample("b@example.invalid",1000).is_err()
+        && matches!(managed_token(&Value::Null,"a@example.invalid",100,false),Ok(None))
+}
+
 fn managed_token(exported:&Value,email:&str,now:u64,identity_confirmed:bool)->Result<Option<Value>>{
     let token = exported["authToken"]
         .as_str()

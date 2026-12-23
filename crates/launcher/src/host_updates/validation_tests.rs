@@ -262,6 +262,7 @@ fn registry_check_references_resolve_and_manual_steps_are_concrete() {
     let native = include_str!("validation.rs");
     let browser = include_str!("../../../../packages/explorer-ui/src/host-update-probes.ts");
     let background = include_str!("../../../../packages/explorer-ui/src/host-update-background.ts");
+    let accounts = include_str!("../../../../packages/explorer-ui/src/host-account-acceptance.ts");
     let builder = include_str!("../../../../scripts/build-host-update-probes.mjs");
     let data=registry();
     let rules=data["rules"].as_array().unwrap();
@@ -296,6 +297,9 @@ fn registry_check_references_resolve_and_manual_steps_are_concrete() {
                     && browser.contains("add('source.'+name,"))
                 || id.starts_with("regression.lan-") && native.contains(&format!(r#"("{id}","#))
                     && native.contains("check(id,fixture(ok),")
+                || id.strip_prefix("regression.account-").is_some_and(|name| {
+                    native.contains(&format!(r#"("{name}","{id}")"#)) && accounts.contains(&format!("'{name}'"))
+                })
                 || background.contains(&browser_call), "Missing check: {id}");
         }
         assert!(!rule["manualReason"].as_str().unwrap().is_empty());
@@ -365,4 +369,9 @@ fn contract_coverage_keeps_real_failures_and_missing_proof_visible() {
     live["status"]=json!("passed");
     sample["status"]=json!("issue");
     assert_eq!(report(&live,&sample)["compatibilityCounts"]["issues"],1);
+}
+
+#[tokio::test]
+async fn generated_stream_probes_roundtrip_without_an_account() {
+    assert!(crate::accounts::check_relay_stream_contract().await);
 }
