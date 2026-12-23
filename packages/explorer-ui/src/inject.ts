@@ -15,6 +15,7 @@ import { disposeQuickTour, openQuickTour } from './quick-tour';
 import { getBootstrapConfig } from "./bridge";
 import { languagePreference } from "./i18n";
 import { prepareStartupTransitionHandoff, getEarlyStartupTransition } from "./startup-transition-plugin";
+import { showDeveloperScenes } from './components/developer-scenes';
 import { reconcileApplicationMenu, showFeedbackMenuInTour } from "./application-menu";
 import { disposeProblemFeedback, openProblemFeedback } from './problem-feedback';
 import { requestApplicationMenu } from './host/bridge/application-menu';
@@ -559,6 +560,10 @@ function startQuickTour(): void {
 }
 
 const applicationMenuActions = {
+  openDeveloperScenes: (dialog: Parameters<typeof showDeveloperScenes>[0]) => {
+    const explorer = document.querySelector<CodeCodexElement>(EXPLORER_TAG);
+    showDeveloperScenes(dialog, explorer?.developerPreviews(), () => revealExplorer(), startQuickTour);
+  },
   openQuickTour: () => {
     disposeQuickTour();
     openWelcomeFromMenu(getBootstrapConfig().welcomeBanner ?? '', startQuickTour);

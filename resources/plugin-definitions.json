@@ -184,8 +184,8 @@
       "name": "X News",
       "category": "developer-tools",
       "api": 1,
-      "version": "1.0.6",
-      "releaseTag": "plugin-assets-2026-12-22",
+      "version": "1.0.7",
+      "releaseTag": "plugin-assets-2026-12-23",
       "capabilities": ["developer-tools"]
     },
     {

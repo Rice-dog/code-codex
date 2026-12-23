@@ -1,51 +1,11 @@
 {
-  "version": "0.7.44",
-  "previousVersion": "0.7.26",
-  "newPluginIds": [
-    "pulse"
-  ],
+  "version": "0.7.46",
+  "previousVersion": "0.7.44",
+  "newPluginIds": [],
   "zh-CN": [
-    [
-      "新增 X新闻",
-      "在插件市场的「开发工具」中启用，点击分享按钮左侧的心跳图标，订阅公开 X 账号。支持翻译、查看原文和长按头像排序。"
-    ],
-    [
-      "文件树与预览",
-      "修复切换对话时文件树短暂出现在右侧，以及工作区重连后预览失败的问题。Markdown 只读预览支持本地文档链接和页内跳转。"
-    ],
-    [
-      "启动与窗口切换",
-      "修复旧窗口退出后仍提示进程身份变化的问题，改善启动动画中途露出界面和侧栏闪暗。"
-    ],
-    [
-      "背景适配",
-      "改善新版 Dot、对话和功能页的背景显示，优化「浅海来信」批量检测。"
-    ],
-    [
-      "兼容检测",
-      "手动实测区分等待原因，补充页面、市场交互和背景检查，延长结果提示。"
-    ]
+    ["插件首次启用引导", "首次启用 X新闻 后，关闭插件市场即可看到右上角心跳图标的提示。悬停可暂停，点击即可查看动态。"]
   ],
   "en": [
-    [
-      "Introducing X News",
-      "Enable X News under Developer Tools in the plugin market. Use the pulse icon beside Share to follow public X accounts, translate posts, view originals and reorder avatars with a long press."
-    ],
-    [
-      "File tree and previews",
-      "Fixed a brief jump to the right when switching chats and preview failures after workspace reconnection. Read-only Markdown now supports local documents and heading links."
-    ],
-    [
-      "Startup and window handoff",
-      "Fixed a process identity error after the previous window exited. Reduced early workspace exposure and sidebar dimming during startup playback."
-    ],
-    [
-      "Backgrounds",
-      "Improved background rendering in Dot, conversations and secondary pages. Optimized batch checks for Shallow Ocean."
-    ],
-    [
-      "Compatibility checks",
-      "Manual checks explain why they are waiting, cover more surfaces, market interactions and backgrounds, and keep results visible for longer."
-    ]
+    ["First-use tips for plugins", "After enabling X News for the first time, close the plugin market to see a tip pointing to the pulse icon. Hover to pause it or click to view posts."]
   ]
 }

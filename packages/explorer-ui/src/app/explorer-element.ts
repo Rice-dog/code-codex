@@ -6,6 +6,7 @@ import {ShallowOceanSettingsController,shallowOceanCardMarkup,shallowOceanPanelM
 import {getShallowOceanBackgroundController} from '../plugin-host/backgrounds/shallow-ocean';
 import {ID as SHALLOW_OCEAN_ID} from '../effects/shallow-ocean/model';
 import { applyPluginCardIcons } from '../components/plugin-icons';
+import { FirstEnableGuide } from '../components/first-enable-guide';
 import { MarketFirstLook, revealMarketCard } from '../components/market-first-look';
 import {attachPluginPins} from '../components/plugin-pins';
 import {attachPluginShortcuts} from '../components/plugin-shortcuts';
@@ -468,6 +469,7 @@ export class CodeCodexElement extends HTMLElement {
     readonly #previewMarketPopover: HTMLElement;
     readonly #previewMarketList: HTMLElement;
     readonly #marketFirstLook: MarketFirstLook;
+    readonly #enableGuide: FirstEnableGuide;
     readonly #previewMarketCloseButton: HTMLButtonElement;
     readonly #pulse: Pulse;
     readonly #whiteCat: WhiteCatCompanion;
@@ -735,7 +737,8 @@ export class CodeCodexElement extends HTMLElement {
         this.#previewMarketList = this.#required<HTMLElement>(".preview-market-list");
         this.#marketFirstLook = new MarketFirstLook(this.#previewMarketList, PLUGIN_PACKAGES.map(pkg => pkg.id), localStorage);
         this.#previewMarketCloseButton = this.#required<HTMLButtonElement>(".preview-market-close");
-        this.#pulse = new Pulse(this.#shadow,message=>this.#showActionNotice(message,"error"));
+        this.#enableGuide = new FirstEnableGuide(this.#previewMarketPopover);
+        this.#pulse = new Pulse(this.#shadow,this.#enableGuide,message=>this.#showActionNotice(message,"error"));
         this.#whiteCat = new WhiteCatCompanion(this.#shadow, () => this.#settingsPanels.closeOthers(WHITE_CAT_ID));
         this.#gitHistoryOpenButton = this.#required<HTMLButtonElement>(".git-history-open");
         this.#githistorySettings.gitHistoryPanel = this.#required<HTMLElement>(".git-history-panel");
@@ -1208,6 +1211,7 @@ export class CodeCodexElement extends HTMLElement {
     }
     #disposeDisconnected(): void {
         this.#whiteCat.dispose();
+        this.#enableGuide.dismiss();
         this.#pulse.dispose();
         if (this.#customBackgroundClick)
             this.#shadow.removeEventListener('click', this.#customBackgroundClick, true);
@@ -1409,6 +1413,23 @@ export class CodeCodexElement extends HTMLElement {
             : {status:"issue", detail:restored ? "The installed background did not render." : "Restoration of the background or official theme was not confirmed."};
     }
 
+    developerPreviews() {
+        const cards = new Map<string, HTMLElement>();
+        for (const card of this.#previewMarketList.querySelectorAll<HTMLElement>('.preview-extension:not([hidden])')) {
+            const id = card.querySelector<HTMLElement>('[data-plugin-icon]')?.dataset.pluginIcon;
+            if (id && PLUGIN_PACKAGES.some(pkg => pkg.id === id)) cards.set(id, card);
+        }
+        return {
+            pulse: this.#pulse.previews(),
+            plugins: [...cards.keys()],
+            firstLook: (id: string) => {
+                const category = cards.get(id)!.closest<HTMLElement>('[data-preview-market-section]')!.dataset.previewMarketSection as PreviewMarketCategory;
+                if (this.#previewMarketOpen) this.#closePreviewMarket(false);
+                this.#marketFirstLook.open(id);
+                this.#togglePreviewMarket(category, false);
+            }
+        };
+    }
     openPreviewMarket(allowFirstLook = true): void {
         if (!this.#previewMarketOpen)
             this.#togglePreviewMarket("appearance", allowFirstLook);
@@ -3394,6 +3415,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#updatesSettings.closeUpdateDialog(false);
         this.#previewMarketOpen = true;
         this.#previewMarketPopover.hidden = false;
+        this.#enableGuide.sync();
         if (allowFirstLook)
             this.#marketFirstLook.open();
         this.#backgroundPackageMarket?.refresh();
@@ -3501,6 +3523,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#marketFirstLook.close();
         this.#previewMarketOpen = false;
         this.#previewMarketPopover.hidden = true;
+        this.#enableGuide.sync();
         this.#previewMarketButton.setAttribute("aria-expanded", "false");
         if (restoreFocus && this.#previewMarketButton.isConnected)
             this.#previewMarketButton.focus();

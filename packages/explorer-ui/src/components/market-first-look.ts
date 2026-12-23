@@ -68,6 +68,7 @@ export class MarketFirstLook {
   #frame = 0;
   #lastPaint = -Infinity;
   #open = false;
+  #preview: string | undefined;
   #catalog: Set<string>;
 
   constructor(private list: HTMLElement, ids: Iterable<string>, private storage: SeenStorage,
@@ -92,7 +93,8 @@ export class MarketFirstLook {
     if (!known) this.storage.setItem(MARKET_SEEN_PLUGINS_KEY, JSON.stringify([...this.#known]));
   }
 
-  open(): void {
+  open(preview?: string): void {
+    this.#preview = preview;
     const known = this.#readKnown();
     if (known) this.#known = new Set(known);
     this.#open = true;
@@ -106,7 +108,7 @@ export class MarketFirstLook {
       const key = (card.dataset.appearancePlugin ?? card.dataset.previewExtension ?? card.dataset.toolPlugin)?.replace(/^code-codex\./, '');
       const iconId = card.querySelector<HTMLElement>('[data-plugin-icon]')?.dataset.pluginIcon;
       const id = [key, iconId, key?.replace(/-background$/, '')].find(id => id && this.#catalog.has(id));
-      if (id && !this.#known.has(id)) this.#cards.set(card, id);
+      if (id && (this.#preview ? id === this.#preview : !this.#known.has(id))) this.#cards.set(card, id);
     }
     const first = this.#cards.keys().next().value;
     if (!first) return false;
@@ -170,6 +172,11 @@ export class MarketFirstLook {
   close(): void {
     this.#open = false;
     this.#clearLayers();
+    if (this.#preview) {
+      this.#preview = undefined;
+      this.#started.clear();
+      return;
+    }
     if (!this.#started.size) return;
     for (const id of this.#readKnown() ?? []) this.#known.add(id);
     for (const id of this.#started.keys()) this.#known.add(id);
