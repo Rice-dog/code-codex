@@ -135,9 +135,9 @@ export function mount(env:Options){
  }
  pop.onpointerenter=()=>{if(mode==='toast'){clearTimeout(timer);bar?.pause();}};
  pop.onpointerleave=()=>{if(mode==='toast')countdown(950);};
- function toast(p:Post){
+ function toast(p:Post,preview=false){
   selected=p.id;
-  show('toast','<button class="notice" data-id="'+p.id+'">'+author(p)+'<p class="words">'+content(p,true)+'</p>'+cover(p,'banner')+'</button>'+btn('close','x',tr('关闭','Close'))+'<div id="timer"></div>');
+  show('toast','<button class="notice" data-id="'+p.id+'"'+(preview?' data-preview':'')+'>'+author(preview?{...p,ts:Date.now()}:p)+'<p class="words">'+content(p,true)+'</p>'+cover(p,'banner')+'</button>'+btn('close','x',tr('关闭','Close'))+'<div id="timer"></div>');
   if(!pop.matches(':hover'))countdown(5200);
  }
  function arrows(){
@@ -220,7 +220,8 @@ export function mount(env:Options){
   remember();
   if(id){
    const p=store.posts().find(p=>p.id===id);if(!p){list();return;}
-   store.translate();selected=id;unread.delete(id);badge();detail(p);
+   if(!b.hasAttribute('data-preview')){store.translate();unread.delete(id);badge();}
+   selected=id;detail(p);
   }else if(h)profile(h);
   else if(action==='translate'){
    const original=pop.classList.toggle('original');
@@ -282,12 +283,19 @@ export function mount(env:Options){
   }else if(mode){
    const p=store.posts().find(item=>item.id===selected);
    if(!p)close();
-   else if(mode==='toast')toast(p);
+   else if(mode==='toast')toast(p,!!$('.notice[data-preview]'));
    else detail(p);
   }
   if(scroll&&$('.scroll'))$('.scroll').scrollTop=scroll;
  });
  const observer=env.observe(attach);
  attach();
- return ()=>{unsubscribe();ac.abort();observer.disconnect();store.close();cancel();trigger.remove();host.remove();};
+ const dispose=()=>{unsubscribe();ac.abort();observer.disconnect();store.close();cancel();trigger.remove();host.remove();};
+ return Object.assign(dispose,{
+  hasPosts:()=>store.posts().length>0,
+  preview(){
+   const latest=store.posts()[0];
+   if(latest&&trigger.isConnected)toast(latest,true);
+  }
+ });
 }

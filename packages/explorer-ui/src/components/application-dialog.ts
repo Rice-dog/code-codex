@@ -31,9 +31,13 @@ export class ApplicationDialog {
       { kind: 'release-notes', image, version, notes });
   }
 
+  actions(title: string, content: HTMLElement): Promise<boolean> {
+    return this.open(title, '', '', undefined, undefined, content);
+  }
+
   private open(titleKey: string, messageKey: string, acceptKey: string,
     banner?: BannerDialog,
-    choice?: { label: string; checked: boolean }): Promise<boolean> {
+    choice?: { label: string; checked: boolean }, content?: HTMLElement): Promise<boolean> {
     this.dispose();
     const previous = document.activeElement;
     const dialog = document.createElement('dialog');
@@ -113,6 +117,13 @@ export class ApplicationDialog {
     const message = root.querySelector('p')!;
     const accept = root.querySelector<HTMLButtonElement>('[data-accept]')!;
     const cancel = root.querySelector<HTMLButtonElement>('[data-cancel]')!;
+    if (content) {
+      message.replaceWith(content);
+      accept.remove();
+      content.addEventListener('click', event => {
+        if ((event.target as Element).closest('button')) this.finish?.(true);
+      });
+    }
     const checkboxLabel = choice ? document.createElement('span') : undefined;
     if (choice && checkboxLabel) {
       const label = document.createElement('label');
@@ -152,8 +163,8 @@ export class ApplicationDialog {
     }
     const render = () => {
       const locale = getLocale();
-      title.textContent = notes ? t(titleKey, { version: notes.version }) : t(titleKey);
-      message.textContent = notes?.notes ? t('releaseNotes.since', { version: notes.notes.previousVersion }) : t(messageKey);
+      title.textContent = content ? titleKey : notes ? t(titleKey, { version: notes.version }) : t(titleKey);
+      if (!content) message.textContent = notes?.notes ? t('releaseNotes.since', { version: notes.notes.previousVersion }) : t(messageKey);
       if (list && notes?.notes) {
         list.replaceChildren(...notes.notes[locale].map(([label, detail]) => {
           const item = document.createElement('li');
@@ -166,8 +177,8 @@ export class ApplicationDialog {
         }));
       }
       dialog.setAttribute('aria-label', title.textContent);
-      dialog.setAttribute('aria-description', message.textContent);
-      if (!notes) accept.textContent = t(acceptKey);
+      if (!content) dialog.setAttribute('aria-description', message.textContent);
+      if (!notes && !content) accept.textContent = t(acceptKey);
       if (quickTour) quickTour.textContent = t('welcome.quickTour');
       if (banner) cancel.setAttribute('aria-label', t(notes ? 'releaseNotes.close' : 'welcome.close'));
       else cancel.textContent = t('dialog.cancel');

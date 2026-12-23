@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 225,
+  "revision": 227,
   "rules": [
     {
       "id": "plugin-background-hover-preview",
@@ -32,7 +32,7 @@
       ],
       "paths": [],
       "checks": [
-        "On an already visible market observe a unique, scoped hover preview. Do not open the market, move the pointer, or start the decoder in the automatic probe.",
+        "On an already visible market observe a unique, scoped hover preview. Do not open the market, move the pointer, or start the decoder in the automatic probe. Preview first-look clouds only for the selected card across categories and close without saving seen IDs.",
         "Actual playback appears only on the icon of a verified downloaded background with a bundled preview. Custom Background does not request media. The overlay is centered just above the target card, with an adjacent in-viewport fallback for insufficient vertical space. Moving off, scrolling, closing, replacing the document, or receiving late bytes must not leave a playing preview. Hover performs no package install, import or enable.",
         "Record the current mounted market observation when a pending report sees it open; preserve recorded scenes and never open the user interface for verification.",
         "After confirmation hover an installed background icon, verify a visible decoded video frame and release the player on exit."
@@ -581,7 +581,8 @@
         "crates/launcher/src/process_preflight.rs",
         "crates/launcher/src/main.rs",
         "crates/launcher/src/bin/code-codex-uninstall.rs",
-        "crates/launcher/src/gui_support.rs"
+        "crates/launcher/src/gui_support.rs",
+        "packages/explorer-ui/src/components/developer-scenes.ts"
       ],
       "tests": [
         "scripts/test-application-menu.mjs",
@@ -614,7 +615,7 @@
         "installation-folder: reveal the active install directory by its resolved local path.",
         "compatibility: open the submenu with pointer and Arrow keys; Escape returns to the parent.",
         "compatibility-report: open the current report with the actual report and rules fingerprint.",
-        "compatibility-recheck: run the explicit check once and keep the historical report.",
+        "compatibility-recheck: run the explicit check once and keep the historical report. On the same item, three consecutive secondary clicks open the five developer scenes without a scan. Verify disabled recheck, cancellation, theme and no welcome or update consumption.",
         "language: open the shared submenu, keep checked state and restore focus on Escape.",
         "language-zh-CN: apply Chinese to owned current and lazily loaded content, retain the selected locale.",
         "language-en: apply English and verify icons, accessible names and labels in the native menu.",
@@ -1767,15 +1768,28 @@
         "crates/launcher/src/pulse/reader.rs",
         "crates/launcher/src/pulse/webview.rs",
         "crates/launcher/src/pulse/timeline.json",
-        "crates/launcher/src/system_browser.rs"
+        "crates/launcher/src/system_browser.rs",
+        "packages/explorer-ui/src/components/first-enable-guide.ts",
+        "packages/explorer-ui/src/components/styles/plugin-cards.ts"
       ],
-      "tests": ["scripts/test-pulse.mjs", "scripts/test-pulse-order.mjs"],
-      "tokens": ["data-app-shell-header-toolbar", "share-button", "data-control-group"],
+      "tests": [
+        "scripts/test-pulse.mjs",
+        "scripts/test-pulse-order.mjs"
+      ],
+      "tokens": [
+        "data-app-shell-header-toolbar",
+        "share-button",
+        "data-control-group"
+      ],
       "paths": [],
       "checks": [
-        "Verify the localized X News title in the market, toolbar and feed. Check avatar progress during profile and image loading, successful display without new posts and fallback on failure. Restore enabled cached Pulse before market inventory completes. Mount once before Share, including late toolbar insertion. Skip missing or ambiguous anchors. Verify disable, disposal and missing-package recovery. Check hold versus click, horizontal edge scrolling, cancellation, saved order and switching translated details back to the original without a new read. Verify last query time on restore and after a quiet minute without another request, alert or list rebuild."
+        "Verify the localized X News title in the market, toolbar and feed. Check avatar progress during profile and image loading, successful display without new posts and fallback on failure. Restore enabled cached Pulse before market inventory completes. Mount once before Share, including late toolbar insertion. Skip missing or ambiguous anchors. Verify disable, disposal and missing-package recovery. Check hold versus click, horizontal edge scrolling, cancellation, saved order and switching translated details back to the original without a new read. Verify last query time on restore and after a quiet minute without another request, alert or list rebuild. Show the first-enable hint once after market close and visible toolbar attachment. Check hover pause, dismissal, six-second lifetime and silent restore. Preview the latest cached post as new without writing unread state or querying the network. Replay the guide without touching first-use storage. Check empty cache and disabled plugin."
       ],
-      "automatedChecks": ["package.inventory", "host.plugin-pulse", "host.pulse-anchor"],
+      "automatedChecks": [
+        "package.inventory",
+        "host.plugin-pulse",
+        "host.pulse-anchor"
+      ],
       "manualReason": "The host scan cannot create a genuine post on a subscribed public X profile.",
       "manualSteps": [
         "Verify native Translator creation from a click, language pair reuse, unavailable model fallback and disposal. Open a populated feed without an entrance delay. Check Chinese and English post, quote and notification text, cached translations, skipping completed histories and retrying incomplete translations, failure fallback and a language change during translation.",
@@ -2038,7 +2052,10 @@
     }
   ],
   "scenarioEvidence": {
-    "1f318f7536c53fed8f4c788ace70d3a89c59add934ec06ad7a7845b61bb73f47": ["host.thread-return", "regression.layout"],
+    "1f318f7536c53fed8f4c788ace70d3a89c59add934ec06ad7a7845b61bb73f47": [
+      "host.thread-return",
+      "regression.layout"
+    ],
     "1c5d5a3ecc031fbf7eea752b216c4610003f708baeeb2793abf6f93cc4ad5933": [
       "source.restart-handoff",
       "regression.official-update-handoff"
@@ -2046,10 +2063,6 @@
     "86155e8790f19675234a91e9d7ec35222e996478a7c22ba1334dbf9f1c7ab7e8": [
       "host.startup-playback-acceptance"
     ],
-    "788188b759b38075d8cfb628edcc4482bbdd782aef5e49c2025a22f4503adc17": {
-      "checks": ["host.plugin-pulse", "host.pulse-anchor"],
-      "complete": false
-    },
     "d67a7ad050497055e3a52be7492d1041a91852ec84df2b5c9c7cad30774eaea8": [
       "regression.account-saved-selection"
     ],
@@ -2163,9 +2176,6 @@
       ],
       "complete": false
     },
-    "f101f0e0409f6057da44ef35bcfb2ba9849a17bf947cbb269c642b7d366e8078": [
-      "host.background-hover-preview"
-    ],
     "6b007319b7a897afe57792616fbe346b0180284c7ef97deb287270246c90f197": {
       "checks": [
         "isolated.host.split-layout",
@@ -2606,9 +2616,6 @@
     ],
     "7f452dc819393fc8d04923746ee03325fc1ef3c62f9aac263901ab3956d954ff": [
       "menu.compatibility-report"
-    ],
-    "afcc677f372347f91c213cde391c7ab199d83578c7aa13910ef0e0b6c970a361": [
-      "menu.compatibility-recheck"
     ],
     "97ff3ba500267557cd2cfe54c612b5fe8923f0fbe5c98db39b9289f3fe84ae76": [
       "regression.account-behavior",
@@ -3294,6 +3301,19 @@
       ],
       "complete": true,
       "requiredScope": "actual-host-confirmed-action"
-    }
+    },
+    "4a7f6c8eda0b56232fb91fb7a35a4b9b1fa7bc67032796f78678fac048e097e9": [
+      "menu.compatibility-recheck"
+    ],
+    "274b06f97c207ad93cd8386c3ede9ea61ece39687ae4868efd83b79c3d753a21": {
+      "checks": [
+        "host.plugin-pulse",
+        "host.pulse-anchor"
+      ],
+      "complete": false
+    },
+    "c28e7bc008f5700986d5c4d858258911fd580693d279633cb276d238695fe7c2": [
+      "host.background-hover-preview"
+    ]
   }
 }

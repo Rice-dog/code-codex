@@ -2969,12 +2969,12 @@
         "name": "X News",
         "category": "developer-tools",
         "api": 1,
-        "version": "1.0.6",
-        "releaseTag": "plugin-assets-2026-12-22",
-        "asset": "CodeCodex-plugin-pulse-1.0.6.js",
-        "relativePath": "CodeCodex-plugin-pulse-1.0.6.js",
-        "size": 32651,
-        "sha256": "78fa11e2806423574d8278ceeabec12a4bf61de60b924d1ab27e12b966a3a279",
+        "version": "1.0.7",
+        "releaseTag": "plugin-assets-2026-12-23",
+        "asset": "CodeCodex-plugin-pulse-1.0.7.js",
+        "relativePath": "CodeCodex-plugin-pulse-1.0.7.js",
+        "size": 32873,
+        "sha256": "596a02827b6a496d66c2bc0d12a53f22b15a7eb80bee41b57cdf161ab6692c15",
         "resources": [],
         "capabilities": [
           "developer-tools"
@@ -2986,7 +2986,7 @@
         "src/pulse-feed.ts": "a95d17af79b237aa5538b6fe2bc1ddcc7aeee4e4344ee18d8235dbe63bd0b37d",
         "src/pulse-style.ts": "f8003a01267318cf830529ab5c9f58d234c952bce8a8c30d1d9777d348a8ed2f",
         "src/pulse-order.ts": "43a23e847bc6611b7f17f1fb98295466eea1587f1861df5b6a53acf2bf5993dc",
-        "src/pulse-runtime.ts": "3b9b3f255baef59ecf539c4e1fea7c9671709d00c6346e20a760b45d3cf7f4f1",
+        "src/pulse-runtime.ts": "711fce209c7dce6d6e7631fe18a97e8479dc5efe5bfb75dbbe3e9d89b1857db8",
         "scripts/utility-packages.mjs": "5b318ea5f2ccdb7e2747ef9818d6df79aab739652ba9d185a0eaade8c1096a4c",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
@@ -2997,7 +2997,7 @@
       },
       "inputFormat": "lf-v1",
       "buildMetadata": {
-        "definition": "5dfca9b2f565824a80c9d443b1e08206b80255c8addeeee9f5f6c10c57380e31",
+        "definition": "b167da2bb522f6302ec0de7d4c907d02cebee332dbc8b7e1f241bc40f36b6637",
         "compiler": "0.25.12"
       },
       "artifactRoot": "releases/plugins/developer-tools/pulse"
@@ -3005,32 +3005,11 @@
   ],
   "pendingPublicationAssets": [
     {
-      "id": "codex-startup-transition",
-      "tag": "plugin-assets-2026-12-22",
-      "name": "CodeCodex-plugin-codex-startup-transition-1.1.37.js",
-      "size": 43145,
-      "sha256": "1df1a64f1d337dda42ed39cc2af4bcc9bfcf38e9bb35daf310420559c9ad0948"
-    },
-    {
-      "id": "markdown-preview",
-      "tag": "plugin-assets-2026-12-22",
-      "name": "CodeCodex-plugin-markdown-preview-1.0.1.js",
-      "size": 208831,
-      "sha256": "0b157ae8bd9947263425f90d9b08bf6232150042f74e440381b5494d5956fd2d"
-    },
-    {
-      "id": "shallow-ocean",
-      "tag": "plugin-assets-2026-12-22",
-      "name": "CodeCodex-background-shallow-ocean-1.0.18.js",
-      "size": 937346,
-      "sha256": "e5adf2d33d8e18c8245f622a6c38cd698e7e98fca40f9a9ec306cf104da8297f"
-    },
-    {
       "id": "pulse",
-      "tag": "plugin-assets-2026-12-22",
-      "name": "CodeCodex-plugin-pulse-1.0.6.js",
-      "size": 32651,
-      "sha256": "78fa11e2806423574d8278ceeabec12a4bf61de60b924d1ab27e12b966a3a279"
+      "tag": "plugin-assets-2026-12-23",
+      "name": "CodeCodex-plugin-pulse-1.0.7.js",
+      "size": 32873,
+      "sha256": "596a02827b6a496d66c2bc0d12a53f22b15a7eb80bee41b57cdf161ab6692c15"
     }
   ]
 }
