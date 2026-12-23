@@ -9,6 +9,7 @@ export async function buildUtilityPackages(root,options,outputRoot=resolve(root,
     ['multi-account','Multi-account Tasks','developer-tools','multi-account-runtime'],
     ['surface-opacity','UI Surface Opacity','appearance','surface-opacity-runtime'],
     ['transparent-background','Transparent Background','appearance','transparent-background-runtime'],
+    ['pulse','X News','developer-tools','pulse-runtime'],
     ['git-history','Git History','developer-tools','git-history-runtime'],
     ['white-cat-companion','Pixel Companions','appearance','white-cat-runtime.js'],
   ];

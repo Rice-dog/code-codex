@@ -225,7 +225,7 @@ dependencies = [
 
 [[package]]
 name = "cdp-client"
-version = "0.7.26"
+version = "0.7.44"
 dependencies = [
  "async-trait",
  "base64",
@@ -320,16 +320,19 @@ checksum = "c8d4a3bb8b1e0c1050499d1815f5ab16d04f0959b233085fb31653fbfc9d98f9"
 
 [[package]]
 name = "code-codex"
-version = "0.7.26"
+version = "0.7.44"
 dependencies = [
  "async-trait",
  "base64",
+ "bytes",
  "cdp-client",
  "clap",
  "context-resolver",
  "dunce",
  "embed-resource",
+ "flate2",
  "futures-util",
+ "http-body",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -357,6 +360,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+ "webview2-com",
  "win32job",
  "windows",
  "windows-permissions",
@@ -379,7 +383,7 @@ checksum = "3d52eff69cd5e647efe296129160853a42795992097e8af39800e1060caeea9b"
 
 [[package]]
 name = "context-resolver"
-version = "0.7.26"
+version = "0.7.44"
 dependencies = [
  "process-wrap",
  "serde",
@@ -2640,6 +2644,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "webview2-com"
+version = "0.38.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7130243a7a5b33c54a444e54842e6a9e133de08b5ad7b5861cd8ed9a6a5bc96a"
+dependencies = [
+ "webview2-com-macros",
+ "webview2-com-sys",
+ "windows",
+ "windows-core",
+ "windows-implement",
+ "windows-interface",
+]
+
+[[package]]
+name = "webview2-com-macros"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67a921c1b6914c367b2b823cd4cde6f96beec77d30a939c8199bb377cf9b9b54"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "webview2-com-sys"
+version = "0.38.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "381336cfffd772377d291702245447a5251a2ffa5bad679c99e61bc48bacbf9c"
+dependencies = [
+ "thiserror 2.0.19",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "win32job"
 version = "2.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3035,7 +3075,7 @@ checksum = "f17a85883d4e6d00e8a97c586de764dabcc06133f7f1d55dce5cdc070ad7fe59"
 
 [[package]]
 name = "workspace-service"
-version = "0.7.26"
+version = "0.7.44"
 dependencies = [
  "cap-fs-ext",
  "cap-primitives",

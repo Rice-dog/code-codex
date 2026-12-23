@@ -3,8 +3,22 @@ import type { StartupTransitionController } from './startup-transition';
 import { observeNativeLogin, paintedNativeElement, activeNativeElement } from './native-login-observation';
 
 const READINESS_MONITOR = Symbol.for('code-codex:startup-readiness-monitor:v1');
-const STABLE_MS = 1000;
+const STABLE_MS = 500;
+const STABILITY_LIMIT_MS = 2500;
 const MAX_FRAME_GAP_MS = 80;
+
+// The composer can paint before the expanded chat list has finished fading in.
+function sidebarSettled(): boolean {
+  for (const nav of document.querySelectorAll('aside.app-shell-left-panel .sidebar-navigation')) {
+    const panel = nav.closest('aside.app-shell-left-panel');
+    if (!activeNativeElement(panel) || !panel.offsetWidth || !nav.checkVisibility()) continue;
+    for (let node: Element | null = nav; node; node = node.parentElement) {
+      if (Number(getComputedStyle(node).opacity) < 1) return false;
+      if (node === panel) break;
+    }
+  }
+  return true;
+}
 
 function nativeContent() {
   const login = observeNativeLogin();
@@ -23,7 +37,7 @@ function nativeContent() {
 export function startupContentVisible(): boolean { return nativeContent().painted; }
 
 /** Read-only readiness evidence. It does not alter or report readiness to official Codex. */
-export function monitorStartupReadiness(controller: StartupTransitionController): void {
+export function monitorStartupReadiness(controller: StartupTransitionController): (() => void) | undefined {
   const state = window as unknown as Record<symbol, unknown>;
   if (state[READINESS_MONITOR]) return;
   state[READINESS_MONITOR] = true;
@@ -41,6 +55,7 @@ export function monitorStartupReadiness(controller: StartupTransitionController)
   let pendingLongTask = false;
   let candidateSince: number | undefined;
   let content=nativeContent(),nextContentCheck=started+200;
+  let sidebarReady = true;
   let taskCount=0,longestTask=0,nextTaskReport=started+2000;
   const flushTasks=()=>{if(!taskCount)return;runtimeEvent('startup-animation','readiness long task','observed',{count:taskCount,longestMs:Math.round(longestTask)});taskCount=0;longestTask=0;};
   const dispose = () => { cancelAnimationFrame(frame); taskObserver?.disconnect(); flushTasks(); };
@@ -48,7 +63,7 @@ export function monitorStartupReadiness(controller: StartupTransitionController)
     strategy: 'visible native Codex content plus stable painted frames', stableMs: STABLE_MS,
     maxFrameGapMs: MAX_FRAME_GAP_MS, officialPhaseDirectlyReadable: false,
     officialPhaseFallback: 'internal first_content_visible state is not exposed by the current renderer exports',
-    contentFallbackMs: 60000, stabilityFallbackMs: 15000,
+    contentFallbackMs: 60000, stabilityFallbackMs: STABILITY_LIMIT_MS,
   });
   if (typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes.includes('longtask')) {
     taskObserver = new PerformanceObserver(list => {
@@ -62,35 +77,39 @@ export function monitorStartupReadiness(controller: StartupTransitionController)
   const tick = (now: number) => {
     if (controller.phase !== 'loading') { dispose(); return; }
     const gap = now - lastFrame; lastFrame = now; maxGap = Math.max(maxGap, gap);
-    if(now>=nextContentCheck){content=nativeContent();nextContentCheck=now+200;}
+    if (now >= nextContentCheck) {
+      content = nativeContent();
+      sidebarReady = !content.shell || sidebarSettled();
+      nextContentCheck = now + 200;
+    }
     if(now>=nextTaskReport){flushTasks();nextTaskReport=now+2000;}
     const elapsed = now - started;
     const contentFallback = elapsed >= 60000 && content.shell;
     const candidate = document.visibilityState === 'visible' && document.readyState === 'complete'
       && (content.painted || contentFallback);
-    if (candidate) candidateSince ??= now; else candidateSince = undefined;
-    const currentState = `${content.painted}:${candidate}:${content.loginLayout}:${content.loginReason}`;
+    if (candidate && sidebarReady) candidateSince ??= now; else candidateSince = undefined;
+    const currentState = `${content.painted}:${candidate}:${sidebarReady}:${content.loginLayout}:${content.loginReason}`;
     if (currentState !== lastState) {
       runtimeEvent('startup-animation', 'readiness evidence', 'changed', {
-        elapsedMs: Math.round(elapsed), contentVisible: content.painted, contentKind: content.kind,
+        elapsedMs: Math.round(elapsed), contentVisible: content.painted, sidebarReady, contentKind: content.kind,
         documentState: document.readyState, documentVisible: document.visibilityState === 'visible',
         loginLayout: content.loginLayout, loginCandidates: content.loginCandidates,
         loginControls: content.loginControls, loginEnabledControls: content.loginEnabledControls, loginReason: content.loginReason,
       });
       lastState = currentState;
     }
-    if (contentFallback && !fallbackReported) {
+    if (contentFallback && !content.painted && !fallbackReported) {
       runtimeEvent('startup-animation', 'readiness fallback', 'used', {
         reason: 'native content selector unavailable; using visible shell and stable frames',
         elapsedMs: Math.round(elapsed),
       });
       fallbackReported = true;
     }
-    if (!candidate || gap > MAX_FRAME_GAP_MS || pendingLongTask) {
+    if (!candidate || !sidebarReady || gap > MAX_FRAME_GAP_MS || pendingLongTask) {
       if (stableSince !== undefined) {
         resets++;
         runtimeEvent('startup-animation', 'readiness stability', 'reset', {
-          reason: !candidate ? 'readiness evidence changed' : pendingLongTask ? 'main thread long task' : 'frame gap',
+          reason: !sidebarReady ? 'sidebar transition' : !candidate ? 'readiness evidence changed' : pendingLongTask ? 'main thread long task' : 'frame gap',
           frameGapMs: Math.round(gap), resets,
         });
       }
@@ -99,14 +118,14 @@ export function monitorStartupReadiness(controller: StartupTransitionController)
       stableSince ??= now; frames++;
       if (now - stableSince >= STABLE_MS && frames >= 10 && controller.minimumRemainingMs <= 0) {
         runtimeEvent('startup-animation', 'readiness stability', 'passed', {
-          elapsedMs: Math.round(elapsed), stableMs: Math.round(now - stableSince), frames, resets,
+          elapsedMs: Math.round(elapsed), stableMs: Math.round(now - stableSince), waitingMs: Math.round(now - candidateSince!), frames, resets,
           maxFrameGapMs: Math.round(maxGap), fallbackUsed: fallbackReported, contentKind: content.kind,
           loginLayout: content.loginLayout,
         });
         dispose(); controller.signalReady(); return;
       }
     }
-    if (candidateSince !== undefined && now - candidateSince >= 15000 && controller.minimumRemainingMs <= 0) {
+    if (candidateSince !== undefined && now - candidateSince >= STABILITY_LIMIT_MS && controller.minimumRemainingMs <= 0) {
       runtimeEvent('startup-animation', 'readiness fallback', 'used', {
         reason: 'native Codex content is visible but sustained rendering load prevents the stability window',
         elapsedMs: Math.round(elapsed), waitingMs: Math.round(now - candidateSince), maxFrameGapMs: Math.round(maxGap), resets,
@@ -126,4 +145,5 @@ export function monitorStartupReadiness(controller: StartupTransitionController)
     frame = requestAnimationFrame(tick);
   };
   frame = requestAnimationFrame(tick);
+  return dispose;
 }

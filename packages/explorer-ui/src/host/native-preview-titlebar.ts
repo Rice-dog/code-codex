@@ -1,6 +1,8 @@
 import { activePageElements, MAIN_SURFACE_SELECTOR, NATIVE_FIXED_TITLEBAR_SELECTOR } from '../adapters/codex-26.715';
 import type { ProbeResult } from '../host-update-background';
 
+export const compatibilityPreviewFile = (path: string) => /[.](txt|json|toml|md|markdown)$/i.test(path);
+
 export const NATIVE_PREVIEW_TAB_HEIGHT = 42;
 
 export const NATIVE_PREVIEW_RESERVATION_CSS = `

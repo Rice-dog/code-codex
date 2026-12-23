@@ -93,14 +93,27 @@ function renderMarkdownFence(source: string, language: string): string {
   return rendered;
 }
 
-function isSafeMarkdownLink(value: string): boolean {
-  const trimmed = value.trim();
-  if (trimmed.startsWith("#")) return true;
+const localDocument = /^file:\/\/\/[a-z]:\//i;
+
+function documentPath(href: string, source: string): string | undefined {
   try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === "https:" || parsed.protocol === "http:" || parsed.protocol === "mailto:";
+    const absolute = localDocument.test(href);
+    const raw = absolute ? new URL(href).pathname.slice(1) : href.split(/[?#]/, 1)[0];
+    if (!raw) return;
+    if (/%2f/i.test(raw)) return;
+    const path = decodeURIComponent(raw);
+    const tail = absolute ? path.slice(3) : path;
+    if (!tail || /[\\:\u0000-\u001f]/.test(tail) || tail.startsWith("/")) return;
+    if (absolute) return path;
+    const parts = source.split("/").slice(0, -1);
+    for (const part of tail.split("/")) {
+      if (part === "..") {
+        if (!parts.pop()) return;
+      } else if (part && part !== ".") parts.push(part);
+    }
+    return parts.join("/");
   } catch {
-    return false;
+    return;
   }
 }
 
@@ -154,6 +167,8 @@ const markdownEditorRenderer = new MarkdownIt({
 });
 
 function configureMarkdownRenderer(renderer: typeof markdownRenderer, editable: boolean): void {
+  const validate = renderer.validateLink;
+  renderer.validateLink = (href) => localDocument.test(href) || validate(href);
   renderer.renderer.rules.image = (tokens, index) => {
     const token = tokens[index];
     const alt = String(token?.content ?? "").trim() || String(token?.attrGet("alt") ?? "").trim() || "Image";
@@ -327,12 +342,38 @@ export const methods = {
       article.setAttribute("aria-busy", String(this._state.editor?.saving === true));
     }
     this._populateMarkdownArticle(article, source, editable);
-    article.addEventListener("click", (event) => {
-      const target = event.target instanceof Element ? event.target.closest("a") : null;
-      if (!target || !article.contains(target)) return;
-      if (!editable) event.preventDefault();
-      event.stopPropagation();
-    });
+    if (!editable) {
+      for (const anchor of article.querySelectorAll<HTMLAnchorElement>("a[data-markdown-href]")) {
+        const href = anchor.dataset.markdownHref!;
+        if (/^(https?:\/\/|mailto:)/i.test(href)) {
+          anchor.href = href;
+          anchor.target = "_blank";
+          anchor.rel = "noopener noreferrer";
+          continue;
+        }
+        const path = documentPath(href, view.path);
+        let fragment = "";
+        if (!path) {
+          if (!href.startsWith("#")) continue;
+          try { fragment = decodeURIComponent(href.slice(1)); } catch { continue; }
+        }
+        anchor.setAttribute("role", "link");
+        anchor.tabIndex = 0;
+        const follow = (event: Event) => {
+          event.preventDefault();
+          if (!event.isTrusted || !article.isConnected) return;
+          if (path) {
+            this.openMarkdownDocument?.(path);
+          } else {
+            const slug = (text: string) => text.trim().toLowerCase().replace(/[^\p{L}\p{N}_\s-]/gu, "").replace(/\s+/g, "-");
+            const heading = Array.from(article.querySelectorAll("h1,h2,h3,h4,h5,h6")).find(h => slug(h.textContent ?? "") === fragment);
+            heading?.scrollIntoView({ block: "start" });
+          }
+        };
+        anchor.addEventListener("click", follow);
+        anchor.addEventListener("keydown", event => { if (event.key === "Enter") follow(event); });
+      }
+    }
 
     if (view.kind === "text" && view.truncated) {
       const notice = this.ownerDocument.createElement("div");
@@ -362,6 +403,8 @@ export const methods = {
         "data-markdown-comment",
         "data-markdown-comment-block",
       ],
+      // Inert metadata only. Navigation is assigned after sanitization in read mode.
+      ADD_URI_SAFE_ATTR: ["data-markdown-href", "data-markdown-image-src"],
       ALLOW_ARIA_ATTR: false,
       ALLOW_DATA_ATTR: false,
       FORBID_TAGS: ["audio", "button", "embed", "form", "iframe", "img", "input", "math", "object", "select", "source", "style", "svg", "textarea", "video"],
@@ -388,7 +431,7 @@ export const methods = {
 
     for (const anchor of article.querySelectorAll<HTMLAnchorElement>("a")) {
       const href = anchor.getAttribute("data-markdown-href") ?? "";
-      anchor.title = href && isSafeMarkdownLink(href) ? `External link disabled in preview: ${href}` : "Link disabled in preview";
+      anchor.title = anchor.dataset.markdownTitle || href;
       anchor.removeAttribute("href");
       anchor.draggable = false;
     }

@@ -25,6 +25,7 @@ impl BridgeHandler for NativeBridge {
         let log_operation = !method.starts_with("explorer.runtime.")
             && method != "explorer.startup.examples.status"
             && method != "explorer.plugins.status"
+            && method != "explorer.pulse.read"
             && method != "explorer.feedback.status"
             && !method.ends_with(".chunk")
             && !method.ends_with(".resource.chunk");
@@ -45,6 +46,7 @@ impl BridgeHandler for NativeBridge {
         let result = async {
             self.ensure_epoch(epoch)?;
             match request.method.as_str() {
+                "explorer.pulse.read" => crate::pulse::read(request.params).await,
                 "explorer.lan.request" => self.lan_request(request.params, epoch).await,
                 "explorer.accounts.request"=>self.account_request(request.params,epoch).await,
                 "explorer.storage.request" => {
@@ -114,13 +116,13 @@ impl BridgeHandler for NativeBridge {
                         .map_err(|e|BridgeError::new("HOST_UPDATE_PREFERENCE",e.to_string()))
                 }
                 "explorer.host.updates.observe" => {
-                    let scope=request.params["scope"].as_str().filter(|scope|matches!(*scope,"account"|"market"|"live-dot"))
+                    let scope=request.params["scope"].as_str().filter(|scope|matches!(*scope,"account"|"market"|"surfaces"|"live-dot"))
                         .ok_or_else(BridgeError::invalid_request)?;
                     self.ensure_epoch(epoch)?;
                     if !crate::host_updates::preference().is_ok_and(|value|value.enabled) {
                         return Ok(json!({"status":"disabled"}));
                     }
-                    crate::host_updates::validation::observe(scope,request.params["report"].as_str()).await
+                    crate::host_updates::validation::observe(scope,request.params["report"].as_str(),request.params["save"]==true).await
                         .map_err(|e|BridgeError::new("HOST_UPDATE_OBSERVATION",e.to_string()))
                 }
                 "explorer.host.updates.status" => {if !request.params.as_object().is_some_and(serde_json::Map::is_empty){return Err(BridgeError::invalid_request())}crate::host_updates::status().map_err(|_|BridgeError::new("HOST_UPDATE_REPORT","The local update status is unavailable."))},

@@ -6,7 +6,7 @@ import {resolve} from 'node:path';
 import {launchFixture} from './browser-fixture.mjs';
 const ui=resolve('packages/explorer-ui'),{build}=createRequire(resolve(ui,'package.json'))('esbuild');
 const out=resolve('artifacts/host-update-probes-test');mkdirSync(out,{recursive:true});
-await build({stdin:{contents:"export * from './src/host-update-probes'; export {NATIVE_DOT_BACKGROUND_CSS} from './src/native-workspace-background';",resolveDir:ui},bundle:true,format:'iife',globalName:'probe',outfile:resolve(out,'probe.js'),define:{__CODE_CODEX_VERSION__:JSON.stringify('0.0.1'),'location.href':JSON.stringify('app://-/index.html'),'location.protocol':JSON.stringify('app:'),'location.host':JSON.stringify('-')}});
+await build({stdin:{contents:"export * from './src/host-update-probes'; export {NATIVE_DOT_BACKGROUND_CSS,NATIVE_WORKSPACE_BACKGROUND_CSS} from './src/native-workspace-background';",resolveDir:ui},bundle:true,format:'iife',globalName:'probe',outfile:resolve(out,'probe.js'),define:{__CODE_CODEX_VERSION__:JSON.stringify('0.0.1'),'location.href':JSON.stringify('app://-/index.html'),'location.protocol':JSON.stringify('app:'),'location.host':JSON.stringify('-')}});
 const manager=`class Manager{getConversation(){} startTurn(){} getStreamRole(){} onNotification(){} onRequest(){} executeTurnStart(){} sendAppServerResponse(){}}`;
 const server=createServer((req,res)=>{res.setHeader('Content-Type',req.url.endsWith('.js')?'text/javascript; charset=utf-8':'text/html; charset=utf-8');
  if(req.url==='/probe.js')res.end(readFileSync(resolve(out,'probe.js')));
@@ -49,6 +49,21 @@ try{
  assert.equal(state('host.dot-background-paint',await run()),'issue');
  await browser.evaluate(`(() => {const s=document.createElement('style');s.id='dot-fixture-css';s.textContent=probe.NATIVE_DOT_BACKGROUND_CSS;document.head.append(s)})()`);
  assert.equal(state('host.dot-background-paint',await run()),'passed');
+ await browser.evaluate(`(()=>{
+  const main=document.querySelector('main'),row=main.parentElement;
+  row.dataset.appShellWorkspace='true';
+  main.insertAdjacentHTML('beforebegin','<div data-app-shell-active-page="false"><div data-app-shell-surface-backing="true" style="height:2px;background:black"></div></div><div data-app-shell-active-page="true"><div data-app-shell-page-surface="true"><div data-app-shell-surface-backing="true" class="pointer-events-none" style="height:2px"></div></div></div>');
+  main.previousElementSibling.firstChild.append(main);
+  document.querySelector('#dot-fixture-css').textContent+='[data-app-shell-surface-backing]::before{content:"";background:black}';
+ })()`);
+ assert.equal(state('host.dot-background-paint',await run()),'issue');
+ await browser.evaluate(`document.querySelector('#dot-fixture-css').textContent+=probe.NATIVE_WORKSPACE_BACKGROUND_CSS`);
+ assert.equal(state('host.dot-background-paint',await run()),'passed');
+ await browser.evaluate(`(()=>{
+  const row=document.querySelector('[data-app-shell-workspace]'),main=document.querySelector('main');
+  row.append(main);row.querySelectorAll('[data-app-shell-active-page]').forEach(n=>n.remove());
+  delete row.dataset.appShellWorkspace;document.querySelector('#dot-fixture-css').textContent=probe.NATIVE_DOT_BACKGROUND_CSS;
+ })()`);
  assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('.composer-wrap')).borderBottomWidth`),'16px');
  assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('.composer-wrap')).borderBottomColor`),'rgba(0, 0, 0, 0)');
  const setup=await browser.evaluate(`(()=>{
@@ -555,7 +570,18 @@ try{
   const capability=Symbol.for('code-codex:application-menu-capability:v1');
   window[owner]={version:'test'};
   const calls=[];
-  window[capability]={request:async(method,params)=>{calls.push({method,params});return {status:'unchanged'};}};
+  const save=async(method,params)=>{
+   calls.push({method,params});
+   const queue=window[Symbol.for('code-codex:compatibility-live-queue:v1')];
+   const receipt=queue.receipt(params.report);
+   if(queue.receipt('stale')||receipt?.requested.length!==1||receipt?.checks[0]?.id!=='host.market-scroll-action')throw Error('Invalid receipt');
+   return {status:'updated',liveOutcome:'manual',liveChecked:2,liveTotal:3};
+  };
+  window[capability]={request:async(method,params)=>{
+   calls.push({method,params});
+   window[capability].request=save;
+   return {status:'ready',ids:['host.market-scroll-action']};
+  }};
   const button=selector=>document.querySelector('dialog[data-code-codex-application-dialog] div')?.shadowRoot?.querySelector(selector);
   probe.offerLiveDotCheck('cancel-report');
   button('[data-cancel]').click();
@@ -570,6 +596,7 @@ try{
   button('[data-accept]').click();
   await Promise.resolve();
   const showedProgress=Boolean(document.querySelector('[data-compatibility-progress]'));
+  document.querySelector('main').insertAdjacentHTML('beforeend','<div hidden data-codex-composer-root><button data-testid="stop-button">Stop</button></div>');
   const requestedWhileBusy=calls.length;
   document.querySelector('[data-testid="stop-button"]').remove();
   await Promise.resolve();
@@ -580,17 +607,25 @@ try{
   await new Promise(resolve=>setTimeout(resolve,0));
   editor.parentElement.remove();
   const status=document.querySelector('[data-compatibility-progress]')?.shadowRoot?.querySelector('i')?.textContent;
-  return {cancelled,reoffered,calls,showedProgress,requestedWhileBusy,requestedWithDraft,status};
+  const row=document.querySelector('[data-compatibility-progress]').shadowRoot.querySelector('.row');
+  const spacing=getComputedStyle(row).paddingInline;
+  const counted=row.textContent.endsWith('2/3');
+  const duration=row.getRootNode().host.getAnimations().at(-1).effect.getTiming().duration;
+  row.getRootNode().host.remove();
+  document.querySelector('[hidden][data-codex-composer-root]').remove();
+  return {duration,spacing,counted,cancelled,reoffered,calls,showedProgress,requestedWhileBusy,requestedWithDraft,status};
  })()`);
- assert.deepEqual(consent,{cancelled:0,reoffered:false,showedProgress:true,requestedWhileBusy:0,requestedWithDraft:0,status:'–',calls:[{
+ assert.deepEqual(consent,{duration:9000,spacing:'14px',counted:true,cancelled:0,reoffered:false,showedProgress:true,requestedWhileBusy:0,requestedWithDraft:0,status:'–',calls:[{
   method:'explorer.host.updates.observe',params:{scope:'live-dot',report:'confirm-report'}
+ },{
+  method:'explorer.host.updates.observe',params:{scope:'live-dot',report:'confirm-report',save:true}
  }]});
- checks.push('Confirmed live navigation waits for Stop and unsent draft, then accepts two rows for the same conversation once');
+ checks.push('Confirmed live navigation waits for Stop and draft, then saves once through the replacement connection');
  const liveDot=await browser.evaluate(`(async()=>{
   const rail=document.querySelector('aside.app-shell-left-panel');
   const main=document.querySelector('main');
   for(const tree of document.querySelectorAll('[data-code-codex-owned][data-placement]'))tree.remove();
-  rail.innerHTML='<div data-app-action-sidebar-thread-active="true" data-app-action-sidebar-thread-id="example"><button data-interactive-row-button aria-current="page">Original</button></div><button data-sidebar-destination="builtin:orbit:example">Dot</button>';
+  rail.innerHTML='<div role="button" data-app-action-sidebar-thread-active="true" data-app-action-sidebar-thread-id="example" aria-current="page">Original</div><button data-sidebar-destination="builtin:orbit:example">Dot</button>';
   const [original,dot]=rail.children;
   const actions=[];
   document.hasFocus=()=>true;
@@ -613,7 +648,7 @@ try{
       }
     };
   };
-  original.querySelector('button').onclick=()=>{
+  original.onclick=()=>{
     actions.push('restore');
     dot.removeAttribute('aria-current');
     original.dataset.appActionSidebarThreadActive='true';
@@ -635,7 +670,7 @@ try{
   const tree=document.createElement('div');
   tree.dataset.codeCodexOwned='true';
   tree.dataset.placement='inline';
-  tree.attachShadow({mode:'open'}).innerHTML='<div class="preview-market-popover"></div><button class="tree-row" data-node-kind="file" aria-selected="true" data-path="sample.txt">Test file</button>';
+  tree.attachShadow({mode:'open'}).innerHTML='<div class="preview-market-popover"></div><button class="tree-row" data-node-kind="file" aria-selected="true" data-path="AGENTS.md">Test file</button>';
   main.before(tree);
   let open=0,close=0;
   tree.shadowRoot.querySelector('button').onclick=()=>{
@@ -643,8 +678,10 @@ try{
     const host=document.createElement('code-codex-main-preview-vlocal');
     host.style.display='block';
     const pane=host.attachShadow({mode:'open'});
-    pane.innerHTML='<div class="tab-strip"><button data-tab-kind="file" data-path="sample.txt">File</button><button data-close-path="sample.txt">Close</button></div><div class="preview-content"><pre class="literal-text">Fixture</pre></div>';
-    pane.querySelector('[data-close-path]').onclick=()=>{close++;host.remove();};
+    pane.innerHTML='<div class="tab-strip"><button data-tab-kind="file" data-path="AGENTS.md">File</button><button data-close-path="AGENTS.md">Close</button></div><div class="preview-content"><div class="view-state loading" aria-busy="true"></div></div>';
+    const pending=pane.querySelector('.loading');
+    requestAnimationFrame(()=>pending.outerHTML='<pre class="literal-text">Fixture</pre>');
+    pane.querySelector('[data-close-path]').onclick=()=>{if(!pending.isConnected)close++;host.remove();};
     main.append(host);
   };
   const check=await probe.runLiveWindowChecks(['host.preview-titlebar-clearance']);
@@ -661,6 +698,8 @@ try{
     return {status:'passed',detail:'Restored'};
   };
   const original=document.querySelector('[data-app-action-sidebar-thread-id]');
+  original.removeAttribute('aria-current');original.removeAttribute('role');
+  original.innerHTML='<button data-interactive-row-button>Original</button>';
   const bar=document.createElement('div');
   bar.dataset.appShellApplicationMenuBar='true';
   bar.dataset.appShellActivePage='true';

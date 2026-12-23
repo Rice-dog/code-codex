@@ -1,14 +1,8 @@
 // Domain extracted from the original explorer composition; behavior and storage contracts retained.
 import type { OfficeDocumentKind } from "../../file-preview/contracts";
+import { UI_TAG_SUFFIX } from "../configuration/ui-identity";
 
-
-
-
-declare const __CODE_CODEX_VERSION__: string;
-
-
-export const MAIN_PREVIEW_TAG = `code-codex-main-preview-v${__CODE_CODEX_VERSION__.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`;
-
+export const MAIN_PREVIEW_TAG = `code-codex-main-preview-${UI_TAG_SUFFIX}`;
 
 export const MAIN_PREVIEW_ACTIVATE_EVENT = "cle-main-preview-activate";
 

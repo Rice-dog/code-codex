@@ -1,3 +1,4 @@
+import {Pulse,pulseCardMarkup} from '../features/pulse';
 import { WHITE_CAT_ID, WhiteCatCompanion, whiteCatCardMarkup, pixelCompanionPanelMarkup } from '../features/white-cat-companion';
 import { BACKGROUND_HANDOFF_ATTRIBUTE, BACKGROUND_HANDOFF_COLOR } from '../components/styles/background-surfaces';
 import {LanRemotePlugin,lanRemoteCardMarkup,lanRemotePanelMarkup} from '../lan-remote';
@@ -43,6 +44,7 @@ import { ExternalDropController } from "../features/workspace/external-drop";
 import { FileActionsController } from "../features/workspace/file-actions";
 import { PreviewEditingController } from "../features/workspace/preview-editing";
 import { PreviewRequestsController } from "../features/workspace/preview-requests";
+import { compatibilityPreviewFile } from "../host/native-preview-titlebar";
 import { PreviewWorkspaceController } from "../features/workspace/preview-workspace";
 import { TreeInteractionController } from "../features/workspace/tree-interaction";
 import { incomingUpdateVersion, UpdatesController } from "../features/workspace/updates";
@@ -52,7 +54,7 @@ import { NativeWindowBackground } from "../host/native-surfaces/native-window-ba
 import { requireConstructor } from '../plugin-host/api1';
 // Domain extracted from the original explorer composition; behavior and storage contracts retained.
 import { type CustomBackground } from "../../plugins/appearance/custom-background/controller";
-import { ActiveThreadTracker } from "../active-thread";
+import { ActiveThreadTracker, resolveActiveThread } from "../active-thread";
 import { isNativeDotView } from '../host/native-dot-view';
 import { MAIN_SURFACE_SELECTOR,activePageElements } from "../adapters/codex-26.715";
 import { appearancePackageKey, BackgroundPackageMarket } from "../background-package-market";
@@ -85,7 +87,7 @@ import { getPixelSculptBackgroundController } from "../plugin-host/backgrounds/p
 import { ensureBackgroundPackage, ensurePluginPackage } from "../plugin-load-diagnostics";
 import { isPluginPackageLoaded, PLUGIN_PACKAGES } from "../plugin-runtime";
 import { runtimeEvent,runtimeTaskLabel } from "../runtime-events";
-import { observePluginControls } from "../runtime-information";
+import { flushRuntimeEvents, observePluginControls } from "../runtime-information";
 import { beginRuntimeOperation,recordCaughtRuntimeError,runtimeErrorDetails } from "../runtime-operations";
 import { dismissExplorerForSession,isExplorerDismissedForSession } from "../session-state";
 import { AuroraIonosphereNumericControlDefinition,AuroraIonosphereNumericSettingKey,MILKY_WAY_NUMERIC_CONTROL_DEFINITIONS,MilkyWayNumericControlDefinition,MilkyWayNumericSettingKey,normalizeAuroraIonosphereSettings,normalizeBlackHoleSettings,normalizeGlowHorizonSettings,normalizeHeavenlyCloudSettings,normalizeMilkyWaySettings } from "../startup-background-renderers";
@@ -262,7 +264,7 @@ export class CodeCodexElement extends HTMLElement {
     #directoryjobsSettingsValue: DirectoryJobsController | undefined;
     get #directoryjobsSettings(): DirectoryJobsController { if (!this.#directoryjobsSettingsValue) {
         const owner = this;
-        this.#directoryjobsSettingsValue = new DirectoryJobsController({get session(){return owner.#workspaceSession;},element: owner,get model() { return owner.#treeinteractionSettings.model; },renderTree: (...args) => owner.#treeinteractionSettings.renderTree(...args),get pendingMarks() { return owner.#pendingMarks; },setState: (...args) => owner.#setState(...args),announce: (...args) => owner.#announce(...args)});
+        this.#directoryjobsSettingsValue = new DirectoryJobsController({recoverWorkspace:()=>owner.recoverWorkspace(),get session(){return owner.#workspaceSession;},element: owner,get model() { return owner.#treeinteractionSettings.model; },renderTree: (...args) => owner.#treeinteractionSettings.renderTree(...args),get pendingMarks() { return owner.#pendingMarks; },setState: (...args) => owner.#setState(...args),announce: (...args) => owner.#announce(...args)});
     } return this.#directoryjobsSettingsValue; }
     #fileactionsSettingsValue: FileActionsController | undefined;
     get #fileactionsSettings(): FileActionsController { if (!this.#fileactionsSettingsValue) {
@@ -280,7 +282,7 @@ export class CodeCodexElement extends HTMLElement {
     #previewrequestsSettingsValue: PreviewRequestsController | undefined;
     get #previewrequestsSettings(): PreviewRequestsController { if (!this.#previewrequestsSettingsValue) {
         const owner = this;
-        this.#previewrequestsSettingsValue = new PreviewRequestsController({get session(){return owner.#workspaceSession;},get previewTabs() { return owner.#previewWorkspace.tabStore.items; },get enabledPreviewers() { return owner.#enabledPreviewers; },syncMainPreview: (...args) => owner.#previewWorkspace.syncMainPreview(...args),announce: (...args) => owner.#announce(...args),previewView: (...args) => owner.#previewWorkspace.previewView(...args),get connected() { return owner.#connected; },get dismissed() { return owner.#dismissed; },get previewSessionRevision() { return owner.#previewWorkspace.previewSessionRevision; },get mainPreview() { return owner.#mainPreview; },get mainPreviewSurface() { return owner.#mainPreviewSurface; },});
+        this.#previewrequestsSettingsValue = new PreviewRequestsController({recoverWorkspace:()=>owner.recoverWorkspace(),get session(){return owner.#workspaceSession;},get previewTabs() { return owner.#previewWorkspace.tabStore.items; },get enabledPreviewers() { return owner.#enabledPreviewers; },syncMainPreview: (...args) => owner.#previewWorkspace.syncMainPreview(...args),announce: (...args) => owner.#announce(...args),previewView: (...args) => owner.#previewWorkspace.previewView(...args),get connected() { return owner.#connected; },get dismissed() { return owner.#dismissed; },get previewSessionRevision() { return owner.#previewWorkspace.previewSessionRevision; },get mainPreview() { return owner.#mainPreview; },get mainPreviewSurface() { return owner.#mainPreviewSurface; },});
     } return this.#previewrequestsSettingsValue; }
     #updatesSettingsValue: UpdatesController | undefined;
     get #updatesSettings(): UpdatesController { if (!this.#updatesSettingsValue) {
@@ -467,6 +469,7 @@ export class CodeCodexElement extends HTMLElement {
     readonly #previewMarketList: HTMLElement;
     readonly #marketFirstLook: MarketFirstLook;
     readonly #previewMarketCloseButton: HTMLButtonElement;
+    readonly #pulse: Pulse;
     readonly #whiteCat: WhiteCatCompanion;
     readonly #gitHistoryOpenButton: HTMLButtonElement;
     readonly #gitHistoryResizeHandle: HTMLElement;
@@ -657,7 +660,7 @@ export class CodeCodexElement extends HTMLElement {
                 <div class="preview-market-section-list">${PREVIEWER_DEFINITIONS.map(previewerCardMarkup).join("")}</div>
               </section>
               <section class="preview-market-section" id="cle-developer-tools-section" role="tabpanel" data-preview-market-section="developer-tools" hidden>
-                <div class="preview-market-section-list">${gitHistoryCardMarkup()}${multiAccountCardMarkup()}${lanRemoteCardMarkup()}</div>
+                <div class="preview-market-section-list">${gitHistoryCardMarkup()}${multiAccountCardMarkup()}${lanRemoteCardMarkup()}${pulseCardMarkup()}</div>
               </section>
             </div>
           </div>
@@ -732,6 +735,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#previewMarketList = this.#required<HTMLElement>(".preview-market-list");
         this.#marketFirstLook = new MarketFirstLook(this.#previewMarketList, PLUGIN_PACKAGES.map(pkg => pkg.id), localStorage);
         this.#previewMarketCloseButton = this.#required<HTMLButtonElement>(".preview-market-close");
+        this.#pulse = new Pulse(this.#shadow,message=>this.#showActionNotice(message,"error"));
         this.#whiteCat = new WhiteCatCompanion(this.#shadow, () => this.#settingsPanels.closeOthers(WHITE_CAT_ID));
         this.#gitHistoryOpenButton = this.#required<HTMLButtonElement>(".git-history-open");
         this.#githistorySettings.gitHistoryPanel = this.#required<HTMLElement>(".git-history-panel");
@@ -1204,6 +1208,7 @@ export class CodeCodexElement extends HTMLElement {
     }
     #disposeDisconnected(): void {
         this.#whiteCat.dispose();
+        this.#pulse.dispose();
         if (this.#customBackgroundClick)
             this.#shadow.removeEventListener('click', this.#customBackgroundClick, true);
         this.#customBackgroundClick = undefined;
@@ -1341,7 +1346,7 @@ export class CodeCodexElement extends HTMLElement {
     openCompatibilityPreview(index: number, path: string): void {
         const row = this.#treeinteractionSettings.rows[index];
         if (row?.kind === "node" && row.node?.relativePath === path
-            && /[.](txt|json|toml)$/i.test(path) && this.dataset.placement === "inline") {
+            && compatibilityPreviewFile(path) && this.dataset.placement === "inline") {
             this.#previewWorkspace.openPreviewTab(row);
         }
     }
@@ -1722,6 +1727,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#shallowOceanSettings.render();
         this.#surfaceOpacity.render();
         this.#lanRemote.render();
+        this.#pulse.render();
         this.#multiAccount.render();
         const language = this.#backgroundSettingsLanguage;
         const english = language === "en";
@@ -2505,6 +2511,46 @@ export class CodeCodexElement extends HTMLElement {
             this.#reparenting = false;
         }
     }
+    #recovery?: { generation: number; result: Promise<boolean> } | undefined;
+    recoverWorkspace(): Promise<boolean> {
+        const { bridge, context, generation } = this.#workspaceSession;
+        if (!bridge || !context?.rootPath || !this.#canUseBridge(bridge, generation))
+            return Promise.resolve(false);
+        if (this.#recovery?.generation === generation) return this.#recovery.result;
+        const { threadId } = context;
+        const current = () => this.#workspaceSession.matches(bridge, context, generation) &&
+            this.#connected && !this.#dismissed && this.#homeViewActive &&
+            (this.#nativeReconnectMarker?.manualWorkspace || resolveActiveThread() === threadId);
+        const restore = async () => {
+            if (!current()) return false;
+            const raw = await bridge.request("explorer.context", { threadId, reuseWorkspace: true });
+            if (!current()) return false;
+            const next = normalizeContext(raw, threadId);
+            if (!next.compatible || next.rootPath !== context.rootPath) {
+                void this.#switchThread(threadId, true);
+                return false;
+            }
+            Object.assign(context, next);
+            if (next.workspaceRevision !== undefined && this.#ownedTree)
+                this.#ownedTree.revision = next.workspaceRevision;
+            this.#watching = next.watching === true;
+            if (!this.#watching) {
+                void bridge.request("explorer.watch.start", {}).then(() => {
+                    if (current()) this.#watching = true;
+                }, error => recordCaughtRuntimeError("restore watcher", error));
+            }
+            runtimeEvent("file-tree", "workspace recovery", "applied", { generation });
+            return true;
+        };
+        const result = restore().catch(error => {
+            recordCaughtRuntimeError("restore workspace", error);
+            return false;
+        }).finally(() => {
+            if (this.#recovery?.generation === generation) this.#recovery = undefined;
+        });
+        this.#recovery = { generation, result };
+        return result;
+    }
     async #switchThread(threadId: string | null, force = false): Promise<void> {
         const diagnostic = beginRuntimeOperation('file-tree', 'workspace switch', { from: runtimeTaskLabel(this.#workspaceSession.threadId), to: runtimeTaskLabel(threadId), force });
         let diagnosticGeneration = this.#workspaceSession.generation;
@@ -2833,8 +2879,12 @@ export class CodeCodexElement extends HTMLElement {
         }, delay));
     }
     #setState(state: ExplorerViewState, detail = ""): void {
-        if (this.#state !== state)
+        if (this.#state !== state) {
             runtimeEvent("renderer", "file tree state", state, { previous: this.#state, version: window.__codeCodexRuntimeOwner?.version, buildId: this.localName.match(/-b([a-f0-9]{12})$/)?.[1], visible: this.isConnected && !this.hasAttribute('data-home-view-hidden'), bridgeAvailable: this.#workspaceSession.bridge?.available === true });
+            // Background windows can throttle the periodic log flush beyond setup's receipt deadline.
+            if (state === "ready" || state === "empty" || state === "no-project")
+                void flushRuntimeEvents();
+        }
         if (state !== "ready")
             this.#externalDrop.clearDragState();
         if ((state === "error" || state === "incompatible" || state === "no-project") && this.#previewWorkspace.tabStore.items.length) {
@@ -2975,6 +3025,7 @@ export class CodeCodexElement extends HTMLElement {
         const preview = document.createElement(MAIN_PREVIEW_TAG) as CodeCodexMainPreviewElement;
         preview.dataset.codeCodexOwned = "true";
         this.#mirrorThemeToMainPreview(preview);
+        preview.openMarkdownDocument = path => this.#previewWorkspace.openMarkdownDocument(path);
         preview.addEventListener("cle-main-preview-activate", this.#onMainPreviewActivate as EventListener);
         preview.addEventListener("cle-main-preview-close", this.#onMainPreviewClose as EventListener);
         preview.addEventListener("cle-main-preview-draft", this.#onMainPreviewDraft as EventListener);
@@ -2991,6 +3042,7 @@ export class CodeCodexElement extends HTMLElement {
             this.#mainPreviewSurface = undefined;
         if (!preview)
             return;
+        preview.openMarkdownDocument = undefined;
         preview.removeEventListener("cle-main-preview-activate", this.#onMainPreviewActivate as EventListener);
         preview.removeEventListener("cle-main-preview-close", this.#onMainPreviewClose as EventListener);
         preview.removeEventListener("cle-main-preview-draft", this.#onMainPreviewDraft as EventListener);
@@ -3474,7 +3526,7 @@ export class CodeCodexElement extends HTMLElement {
             return;
         if (id.endsWith('-preview'))
             this.#enabledPreviewers.delete(`code-codex.${id}`);
-        else if (id !== 'surface-opacity' && id !== 'codex-startup-transition' && id !== 'git-history' && id !== 'lan-remote' && id !== WHITE_CAT_ID) {
+        else if (id !== 'surface-opacity' && id !== 'codex-startup-transition' && id !== 'git-history' && id !== 'lan-remote' && id !== 'pulse' && id !== WHITE_CAT_ID) {
             this.#enabledAppearancePlugins.delete(id === 'transparent-background' ? 'code-codex.transparent-background' : `code-codex.${id === 'mountain' ? 'layered-mountain' : id}-background`);
         }
     }
@@ -3495,6 +3547,7 @@ export class CodeCodexElement extends HTMLElement {
         if (this.#packagePreferenceEnabled('code-codex.surface-opacity.v1')) ids.add('surface-opacity');
         if (this.#packagePreferenceEnabled('code-codex:custom-background:v1')) ids.add('custom-background');
         if (MULTI_ACCOUNT_AVAILABLE && localStorage.getItem('code-codex:multi-account-enabled:v1') === 'true') ids.add('multi-account');
+        if (this.#pulse.enabled) ids.add('pulse');
         if (this.#whiteCat.enabled) ids.add(WHITE_CAT_ID);
         const startup = readStartupTransitionSettings();
         if (startup.enabled) {
@@ -3510,6 +3563,8 @@ export class CodeCodexElement extends HTMLElement {
         } else if (id === 'codex-startup-transition') {
             await ensurePluginPackage(id);
             if (this.#canUseAppearanceBridge(bridge)) this.#startupSettings.renderStartupTransition();
+        } else if (id === 'pulse') {
+            await this.#pulse.restore();
         } else if (id === WHITE_CAT_ID) {
             await this.#whiteCat.restore();
         } else if (id === 'surface-opacity' || id === 'multi-account') {
@@ -3527,6 +3582,7 @@ export class CodeCodexElement extends HTMLElement {
     #connectPackageMarket(bridge: WorkspaceBridge): void {
         this.#lanRemote.connect(bridge);
         connectBackgroundPackages((method, params, timeout) => bridge.request(method, params, timeout));
+        this.#pulse.connect(bridge);
         this.#backgroundPackageMarket?.dispose();
         this.#backgroundPackageMarket = new BackgroundPackageMarket(this.#shadow, bridge, message => this.#showActionNotice(message, 'error'), async (id, intent) => {
             this.#prepareDownloadedPluginAction(id, intent);
@@ -3536,7 +3592,7 @@ export class CodeCodexElement extends HTMLElement {
             enabled: () => this.#enabledPackageIds(),
             attempted: this.#automaticPackageAttempts,
             ready: id => this.#resumeUpdatedPackage(id, bridge),
-            restoreInstalled: id => id === WHITE_CAT_ID,
+            restoreInstalled: id => id === WHITE_CAT_ID || id === 'pulse',
         });
         this.#installCustomBackground();
     }
@@ -3619,6 +3675,7 @@ export class CodeCodexElement extends HTMLElement {
         this.#shallowOceanSettings.render();
         this.#surfaceOpacity.render();
         this.#lanRemote.render();
+        this.#pulse.render();
         this.#multiAccount.render();
         this.#startupSettings.renderStartupTransition();
         this.#blinkingsquaresSettings.renderBlinkingSquares();

@@ -10,26 +10,28 @@ const tag=builtExplorerTag(root);
 const modernContext=!process.argv.includes('--legacy-context');
 const page=(active,id,title)=>`<div data-app-shell-active-page="${active}" style="display:${active?'contents':'none'}"><div class="_Workspace_new" data-app-shell-page-surface="true"><header data-app-shell-titlebar="true"><span data-app-shell-titlebar-content>${title}</span></header><div class="_MainContentClip_new"><main data-app-shell-main-surface="default"><div class="_WorkspaceContent_new"><div data-app-shell-workspace-layout="split"><div data-app-shell-main-content-top-fade="visible"><div class="_MainContentTopFade_new"></div></div><article data-response-annotation-conversation="${id}">Conversation</article><div data-thread-scroll-footer="true"><div class="pointer-events-none bg-surface"></div><div data-above-composer-conversation-id="${id}"><textarea>Preserved draft</textarea></div></div></div></div></main></div></div></div>`;
 const script=`
-const calls=[];let watchFinished=false, activeRoot=1, switchedWithinRoot=false;
+let lost=false,recoveryRoot='';const calls=[];let watchFinished=false, activeRoot=1, switchedWithinRoot=false;
 const modernContext=${modernContext};
-window.__CODE_CODEX_BOOTSTRAP__={token:'test',codexVersion:'26.928.2636.0',supported:true};
-window.__codeCodex={request:async({method,params})=>{calls.push(method);
+const config=window.__CODE_CODEX_BOOTSTRAP__={binding:'__codeCodex',token:'test',codexVersion:'26.928.2636.0',supported:true};
+window.__codeCodex={request:async({id,method,params})=>{calls.push(method);
+if(lost && (method==='explorer.preview'||method==='explorer.list'))return {id,ok:false,error:{code:'NO_CONTEXT',message:'Lost workspace'}};
 if(method==='explorer.window.transparency.set')return {enabled:params.enabled,background:'transparent'};
 if(method==='explorer.settings.get'||method==='explorer.settings.set')return {collapsed:false,panelWidth:260};
 if(method==='explorer.context'){
+lost=false;
 const root=params.threadId==='thread_other_003'?2:1;
 if(params.threadId==='thread_cached_002')switchedWithinRoot=params.reuseWorkspace===true;
 if(root!==activeRoot){activeRoot=root;watchFinished=false;}
-return {threadId:params.threadId,projectName:root===1?'Fixture':'Other',rootName:root===1?'Fixture':'Other',compatible:true,...(modernContext?{workspaceRevision:root,watching:watchFinished}:{})};
+return {threadId:params.threadId,rootPath:recoveryRoot||'C:/fixture/'+root,projectName:root===1?'Fixture':'Other',rootName:root===1?'Fixture':'Other',compatible:true,...(modernContext?{workspaceRevision:root,watching:watchFinished}:{})};
 }
 if(method==='explorer.context.clear'){watchFinished=false;return {cleared:true};}
 if(method==='explorer.watch.stop'){watchFinished=false;return {watching:false};}
 if(method==='explorer.list'){
 if(params.relativePath==='docs')return {entries:[{name:'guide.md',relativePath:'docs/guide.md',kind:'file'}]};
 if(activeRoot===2)return {entries:[{name:'other.ts',relativePath:'other.ts',kind:'file'}]};
-return {entries:[{name:'docs',relativePath:'docs',kind:'directory'},{name:'README.md',relativePath:'README.md',kind:'file'},{name:'main.ts',relativePath:'main.ts',kind:'file'}]};}
-if(method==='explorer.preview')return {kind:'text',text:params.relativePath==='README.md'?'# Preview':'const value = 1;',sizeBytes:10,truncated:false,editable:true,version:'a'.repeat(64),lineEnding:'lf'};
-if(method==='explorer.watch.start'){await new Promise(r=>setTimeout(r,1500));watchFinished=true;return {watching:true};}
+return {entries:[{name:'docs',relativePath:'docs',kind:'directory'},{name:'README.md',relativePath:'README.md',kind:'file'},{name:'AGENTS.md',relativePath:'AGENTS.md',kind:'file'}]};}
+if(method==='explorer.preview')return {kind:'text',text:params.relativePath.endsWith('.md')?'# Preview':'const value = 1;',sizeBytes:10,truncated:false,editable:true,version:'a'.repeat(64),lineEnding:'lf'};
+if(method==='explorer.watch.start'){if(calls.filter(m=>m===method).length===1)await new Promise(r=>setTimeout(r,1500));watchFinished=true;return {watching:true};}
 return {};}};
 window.testErrors=[];addEventListener('error',e=>testErrors.push(e.error?.stack||e.message));addEventListener('unhandledrejection',e=>testErrors.push(e.reason?.stack||String(e.reason)));
 `;
@@ -55,6 +57,27 @@ const clickable=hit===input&&!input.closest('[inert]');
 const count=method=>calls.filter(x=>x===method).length;
 await wait(()=>watchFinished&&count('explorer.list')>=2);
 const rootResynced=count('explorer.list')>=2;
+if(modernContext){
+ const initial=count('explorer.context');
+ lost=true;watchFinished=false;
+ window.__CODE_CODEX_BOOTSTRAP__={...config};
+ const reconnect=document.createElement('script');
+ reconnect.src='/explorer.js';
+ document.head.append(reconnect);
+ await wait(()=>watchFinished&&!lost);
+ if(count('explorer.context')!==initial+1||!preview.isConnected||input.value!=='Preserved draft')throw Error('Reconnect lost the workspace');
+ const prior=count('explorer.context'),reads=count('explorer.preview');
+ lost=true;watchFinished=false;
+ shadow.querySelector('[data-path="AGENTS.md"]').click();
+ await wait(()=>preview.state.tabs.some(t=>t.path==='AGENTS.md'&&t.kind==='text'));
+ if(count('explorer.context')!==prior+1||count('explorer.preview')!==reads+2)throw Error('Preview did not recover once');
+ await wait(()=>watchFinished);
+ lost=true;watchFinished=false;
+ e.refresh();
+ await wait(()=>watchFinished&&count('explorer.context')===prior+2);
+ if(preview.state.activePath!=='AGENTS.md')throw Error('Recovery lost the preview');
+ ps.querySelector('[data-tab-kind=conversation]').click();
+}
 shadow.querySelector('[data-path="docs"] [data-action="toggle"]').click();
 await wait(()=>!!shadow.querySelector('[data-path="docs/guide.md"]'));
 const docs=shadow.querySelector('[data-path="docs"]');
@@ -78,12 +101,22 @@ sameProject=switchedWithinRoot&&shadow.querySelector('[data-path="docs"]')===doc
     &&count('explorer.watch.stop')===before['explorer.watch.stop'];
 select(2,'thread_other_003');
 await wait(()=>e.dataset.state==='ready'&&!!shadow.querySelector('[data-path="other.ts"]'));
-otherProject=!shadow.querySelector('[data-path="docs/guide.md"]')&&count('explorer.watch.stop')===before['explorer.watch.stop'];
+if(count('explorer.watch.stop')!==before['explorer.watch.stop'])throw Error('Watcher stopped on normal switch');
+const previous=count('explorer.preview');
+lost=true;recoveryRoot='C:/different';
+shadow.querySelector('[data-path="other.ts"]').click();
+await wait(()=>count('explorer.preview')>previous&&e.dataset.state==='ready'&&calls.at(-1)!=='explorer.preview'&&count('explorer.context')>=before['explorer.context']+4);
+if(count('explorer.preview')!==previous+1)throw Error('Read crossed a root change');
+otherProject=!shadow.querySelector('[data-path="docs/guide.md"]');
 }else{
 await wait(()=>watchFinished&&count('explorer.list')>=before['explorer.list']+2);
 sameProject=!switchedWithinRoot&&count('explorer.watch.stop')===before['explorer.watch.stop']+1;
 otherProject=true;
 }
+select(0,'thread_current_001');
+if(!treeStaysInline())throw Error('Tree moved to x='+rect(e).left+' on cached return, expected '+stableLeft);
+await nextFrame();
+if(!treeStaysInline())throw Error('Tree moved during cached return');
 select(-1,'client-new-thread:unbound');
 await nextFrame();
 const firstGapFrame=treeStaysInline();
@@ -94,7 +127,7 @@ newPage.dataset.appShellActivePage='true';
 newPage.style.display='contents';
 newPage.innerHTML='<div class="contents"><main data-app-shell-main-surface="default" data-codex-history-swipe-page="true"><div data-codex-composer-root><textarea></textarea></div></main></div>';
 inlineParent.append(newPage);
-await wait(()=>e.nextElementSibling===newPage);
+await wait(()=>e.compareDocumentPosition(newPage)&Node.DOCUMENT_POSITION_FOLLOWING);
 await nextFrame();
 const newChatInline=transitionInline&&treeStaysInline()&&rect(newPage.querySelector('main')).left>=rect(e).right-1;
 const result={moduleBootstrapRetained:window.fixtureBootstrapIntact,readyBeforeWatch,rootResynced,positions,label,maskClear,fileTransparent,clickable,transitionInline,newChatInline,switchInline:e.dataset.placement==='inline',sameProject,otherProject,calls,errors:testErrors};

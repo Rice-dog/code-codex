@@ -1,5 +1,5 @@
 import '../core/localization/runtime';
-import { installInjector } from '../inject';
+import { EXPLORER_TAG, installInjector } from '../inject';
 import { ExplorerBridge,getBootstrapConfig } from '../bridge';
 import { initializeRendererStorage } from '../renderer-storage';
 import {connectAccounts,requestAccounts,suspendAccounts} from '../host/bridge/accounts';
@@ -32,7 +32,12 @@ export function startApplication(): void {
   if(documentBindingRetired(binding)||newerActivationCommitted(activationEpoch))return;
   const key=Symbol.for('code-codex:application-startup:v1'),globals=window as unknown as Record<symbol,{version:string;binding?:string|undefined;cancel():void}>;
   const prior=globals[key],version=__CODE_CODEX_VERSION__;
-  if(prior?.version===version&&prior.binding===getBootstrapConfig().binding)return;
+  if(prior?.version===version&&prior.binding===binding){
+    // The same document can survive a native session loss. Keep its account
+    // and application owners, but restore the workspace revoked on disconnect.
+    if(binding) document.querySelector<import('./explorer-element').CodeCodexElement>(EXPLORER_TAG)?.recoverWorkspace();
+    return;
+  }
   if(prior){const a=prior.version.split('.').map(Number),b=version.split('.').map(Number);let comparison=0;for(let i=0;i<3;i++){if(a[i]!==b[i]){comparison=a[i]!>b[i]!?1:-1;break;}}if(comparison>0)return;prior.cancel();}
   let cancelled=false,timer:ReturnType<typeof setTimeout>|undefined,finishAccounts:(()=>Promise<void>)|undefined;
   const previousAccount = Reflect.get(window,Symbol.for('code-codex:accounts-capability:v1'))?.request?.runtimeVersion;

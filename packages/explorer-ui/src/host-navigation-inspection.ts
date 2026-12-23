@@ -1,7 +1,7 @@
 import {activePageElements,MAIN_SURFACE_SELECTOR,NATIVE_FIXED_TITLEBAR_SELECTOR} from './adapters/codex-26.715';
-import {NATIVE_SECONDARY_CONTENT_BACKING,NATIVE_SECONDARY_PAINT_SCOPE,NATIVE_SECONDARY_STICKY_HEADER,NATIVE_SECONDARY_TOP_FADE} from './native-workspace-background';
+import {NATIVE_WORKSPACE_SELECTOR,NATIVE_SECONDARY_CONTENT_BACKING,NATIVE_SECONDARY_PAINT_SCOPE,NATIVE_SECONDARY_STICKY_HEADER,NATIVE_SECONDARY_TOP_FADE} from './native-workspace-background';
 import {inspectSidePanelOpacity} from './native-side-panel-opacity';
-import {unexpectedPaint} from './host-paint-inspection';
+import {unexpectedPaint,workspaceBackings} from './host-paint-inspection';
 import type {ProbeResult} from './host-update-background';
 
 import {SIDEBAR_NAV, isWorkspaceDestination} from './host/sidebar-navigation';
@@ -56,6 +56,13 @@ export function inspectSecondaryPaintCoverage(doc: Document): ProbeResult {
     !page.querySelector('[data-codex-composer-root], [data-app-shell-main-content-layout="thread-edge-scroll"]'));
   if (pages.length !== 1) return manual('A unique visible native secondary page is required for region paint inspection.');
   const page = pages[0]!;
+  const workspace=page.closest(NATIVE_WORKSPACE_SELECTOR);
+  if (workspace) {
+    const layers=workspaceBackings(workspace);
+    if (layers.length!==1) return manual('A unique secondary page backing is required.');
+    const paint=unexpectedPaint(layers);
+    if (paint.length) return {status:'issue',detail:'Unexpected secondary backing paint: '+paint.join(' | ')};
+  }
   const viewport = page.getBoundingClientRect();
   const view = doc.defaultView!;
   const candidates = [page, ...page.querySelectorAll('main, section, header, footer, div')];
@@ -76,8 +83,9 @@ export function inspectSecondaryPaintCoverage(doc: Document): ProbeResult {
   return {status:'passed',detail:'Broad top, content and bottom paint was checked independently of the repair selectors.'};
 }
 
+import { SHARE_SELECTOR } from './host/pulse-anchor';
 const toolbarButtons={
-  share:'button:is([aria-label="Share"],[aria-label="分享"],[data-testid="share-button"])',
+  share: SHARE_SELECTOR,
   summary:'button[aria-pressed]:is([aria-label="Summary"],[aria-label="摘要"],[aria-label="Toggle pinned summary"],[aria-label="切换固定摘要"])',
   tabs:'button[data-app-shell-workspace-layout-toggle="main"]',
 } as const;

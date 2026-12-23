@@ -1,3 +1,4 @@
+import {runAccountAcceptance} from './host-account-acceptance';
 import { runFilePreviews } from './host-file-preview-acceptance';
 import { runStartupAcceptance } from './host-startup-acceptance';
 
@@ -49,6 +50,8 @@ async function seedMedia(): Promise<void> {
   localStorage.setItem('code-codex:particle-image-background:v1', JSON.stringify({
     particleCount: 10000, selectedImageIds: [id], activeImageId: id, showSourceImage: true, autoSwitch: false,
   }));
+  // Keep the full scene and intro on the software renderer, at the supported low graphics budget.
+  localStorage.setItem('code-codex:shallow-ocean-background:v1', JSON.stringify({ performanceMode: 1 }));
   // Exercise the full opening and first frame with the supported minimum
   // resolution and opening duration in the disposable software renderer.
   localStorage.setItem('code-codex:lunar-earthrise-background:v2', JSON.stringify({ dpr: 0.5, introDuration: 1.2 }));
@@ -78,11 +81,14 @@ async function run(packages: Package[]): Promise<Result[]> {
     }
     const sample = document.createElement('div');
     sample.style.cssText = 'position:absolute;inset:0;overflow:hidden';
+    if (id==='shallow-ocean') sample.style.cssText += 'width:240px;height:135px';
     stage.replaceChildren(sample);
     document.body.append(stage);
     let renderer: Preview | undefined;
     let result: Result;
     let releaseFailure: string | undefined;
+    const started = performance.now();
+    let phase = 'first frame';
     const limit = AbortSignal.timeout(45_000);
     try {
       let fail!: (reason: Error) => void;
@@ -93,6 +99,7 @@ async function run(packages: Package[]): Promise<Result[]> {
       const ready = renderer.ready;
       if (ready) {
         await untilAborted(Promise.race([ready, failed]), limit);
+        phase = 'opening';
         if (renderer.openingComplete) await untilAborted(Promise.race([renderer.openingComplete, failed]), limit);
       } else {
         await untilAborted(Promise.race([new Promise<void>(resolve => requestAnimationFrame(() => resolve())), failed]), limit);
@@ -106,11 +113,11 @@ async function run(packages: Package[]): Promise<Result[]> {
       });
       result = {
         id, version, status: usable && ready ? 'passed' : 'manual',
-        detail: usable && ready ? 'Production background preview reported its first frame and a mounted rendering surface.'
+        detail: usable && ready ? 'Production background preview reported its first frame and a mounted rendering surface in '+Math.round(performance.now()-started)+' ms.'+(id==='shallow-ocean'?' Low graphics budget, 240x135.':'')
           : 'The preview did not expose both a ready receipt and a measurable rendering surface.',
       };
     } catch (error) {
-      const detail = String(error);
+      const detail = phase+' after '+Math.round(performance.now()-started)+' ms: '+String(error);
       result = { id, version, status: 'issue', detail };
     } finally {
       try { renderer?.dispose(); }
@@ -178,8 +185,9 @@ void (async () => {
     const startup = await runStartupAcceptance(catalog.startupVersion);
     const results = await run(catalog.backgrounds);
     const previews = await runFilePreviews();
+    const accounts = await runAccountAcceptance();
     const companions = await companionActions();
-    await fetch('result', { method: 'POST', body: JSON.stringify({results, previews, startup, companions}) });
+    await fetch('result', { method: 'POST', body: JSON.stringify({results, previews, startup, accounts, companions}) });
   } catch (error) {
     await fetch('result', { method: 'POST', body: JSON.stringify({error: String(error)}) });
   }

@@ -1,0 +1,17 @@
+{
+  "id": "pulse",
+  "name": "X News",
+  "category": "developer-tools",
+  "api": 1,
+  "version": "1.0.6",
+  "releaseTag": "plugin-assets-2026-12-22",
+  "asset": "CodeCodex-plugin-pulse-1.0.6.js",
+  "relativePath": "CodeCodex-plugin-pulse-1.0.6.js",
+  "size": 32651,
+  "sha256": "78fa11e2806423574d8278ceeabec12a4bf61de60b924d1ab27e12b966a3a279",
+  "resources": [],
+  "capabilities": [
+    "developer-tools"
+  ],
+  "source": "https://github.com/Rice-dog/code-codex"
+}

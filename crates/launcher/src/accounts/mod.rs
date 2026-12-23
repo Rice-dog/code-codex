@@ -5,7 +5,6 @@ mod model_catalog;
 pub(crate) mod host;
 pub(crate) use primary::apply_primary_restart;
 pub(crate) use primary::promotion_receipt;
-pub(crate) use primary::official_threads_idle;
 mod api;
 mod routing;
 mod environment;
@@ -33,7 +32,9 @@ mod outcome;
 mod relay;
 mod relay_diagnostics;
 
+pub(crate) async fn check_relay_stream_contract() -> bool { relay::check_stream_contract().await }
 pub(crate) fn check_relay_header_contract() -> bool { relay::check_relay_header_contract() }
+pub(crate) fn check_credential_contract() -> bool { credentials::credential_contract_ok() }
 pub(crate) fn check_relay_payload_contract() -> bool { relay::check_relay_payload_contract() }
 pub(crate) fn check_context_checkpoint() -> bool { official_context::checkpoint_contract_ok() }
 pub(crate) fn check_context_recovery() -> bool { context_recovery::recovery_contract_ok() }
@@ -80,7 +81,7 @@ impl From<AccountError> for BridgeError {
     }
 }
 type Result<T> = std::result::Result<T, AccountError>;
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Connection {
     #[serde(default,skip_serializing_if="Option::is_none")]
@@ -367,6 +368,7 @@ impl AccountService {
             .ok_or_else(|| AccountError::protocol("Owner state unavailable."))?;
         if root.join("ended-session.json").exists() {
             session::complete_pending(state, &root).await?;
+            retention::attach(&root,&mut state.registry,&owner.label)?;
         }
         preparing::admit(self, &owner.id, &params)?;
         if action=="shared.prepare" {
@@ -412,7 +414,7 @@ impl AccountService {
             if !current(){return Err(AccountError::new("ACCOUNT_STALE_SESSION","The API edit belongs to an inactive document. No connection was saved."));}
             let old_key=if updating&&!key.is_empty(){api::read(&home).ok()}else{None};
             if !key.is_empty(){api::store(&home,key)?;}
-            if let Err(error)=save(&root,&registry){
+            if let Err(error)=retention::save_connection(&root,&state.registry,&registry,&id){
                 let restored=if let Some(old_key)=old_key{api::store(&home,&old_key)}else if !updating||!key.is_empty(){credentials::delete(&home)}else{Ok(())};
                 if restored.is_err(){return Err(AccountError::new("ACCOUNT_API_STORAGE_PENDING","The API metadata write and credential restoration failed. Re-enter this connection before use. No inference was sent."));}return Err(error);
             }
@@ -430,6 +432,7 @@ impl AccountService {
                 let state=all.get_mut(&owner.id).ok_or_else(||AccountError::protocol("Account state changed before logout cleanup."))?;
                 self.relays.close_owner(&owner.id);
                 session::end_with_policy(state, &root).await?;
+                all.remove(&owner.id);
                 Ok(json!({"ended":true}))
             }
             action if action.starts_with("shared.") => {
@@ -852,8 +855,8 @@ pub(crate) fn check_saved_selection_contract() -> bool {
         const CHILD: &str = "11111111111111111111111111111111";
         const API: &str = "22222222222222222222222222222222";
         let folder = tempfile::tempdir().map_err(|_| AccountError::protocol("Account fixture directory is unavailable."))?;
-        let primary = folder.path().join("primary");
-        let other = folder.path().join("other");
+        let primary = folder.path().join("a".repeat(64));
+        let other = folder.path().join("b".repeat(64));
         directory(&primary)?;
         directory(&other)?;
         let mut registry = Registry {
@@ -874,15 +877,31 @@ pub(crate) fn check_saved_selection_contract() -> bool {
             api: None, id: CHILD.into(), label: "Fixture child".into(),
             email: Some("child@example.invalid".into()), plan: None,
         });
-        save(&primary, &registry)?;
-        let restored = load(&primary)?;
-        let isolated = load(&other)?;
+        retention::save_connection(&primary,&Registry::default(),&registry,API)?;
+        let former = Connection { api: None, id: "3".repeat(32), label: "Former".into(),
+            email: Some("former@example.invalid".into()), plan: None };
+        retention::remember(&primary,&[registry.connections[1].clone(),former])?;
+        let mut isolated = load(&other)?;
+        retention::attach(&other,&mut isolated,"CHILD@example.invalid")?;
+        if !isolated.selected.is_empty() || isolated.connections.len()!=2
+            || isolated.connections.iter().any(|c|c.id==CHILD) || retention::home(&other,API)?!=primary.join(API){return Ok(false)}
+        let mut updated=isolated.clone();
+        let added=Connection {api:None,id:"4".repeat(32),label:"New".into(),email:Some("new@example.invalid".into()),plan:None};
+        updated.connections.push(added.clone());
+        retention::save_connection(&other,&isolated,&updated,&added.id)?;
+        let mut restored=load(&primary)?;
+        retention::attach(&primary,&mut restored,"former@example.invalid")?;
+        if restored.connections.len()!=3 || !restored.connections.contains(&added)
+            || retention::home(&primary,&added.id)?!=other.join(&added.id){return Ok(false)}
+        retention::forget(&primary,&added.id)?;
+        let mut again=load(&other)?;
+        retention::attach(&other,&mut again,"child@example.invalid")?;
         Ok(restored.selected == registry.selected
             && restored.connections.iter().any(|connection| connection.id == API
                 && connection.api.as_ref().is_some_and(|settings| settings.model == "fixture-model"
                     && settings.models.as_ref().is_some_and(|models| models == &["fixture-model", "fixture-alternative"])))
             && restored.active.is_empty() && restored.shared.is_empty()
-            && isolated.selected.is_empty() && isolated.connections.is_empty())
+            && again.connections==isolated.connections && again.selected.is_empty())
     }
     exercise().unwrap_or(false)
 }

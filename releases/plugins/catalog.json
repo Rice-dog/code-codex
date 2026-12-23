@@ -529,12 +529,12 @@
     "name": "Codex Startup Transition",
     "category": "appearance",
     "api": 1,
-    "version": "1.1.36",
-    "releaseTag": "plugin-assets-2026-11-22",
-    "asset": "CodeCodex-plugin-codex-startup-transition-1.1.36.js",
-    "relativePath": "CodeCodex-plugin-codex-startup-transition-1.1.36.js",
-    "size": 42714,
-    "sha256": "4b59b624c881da377d3ec8a286e8e6b68547d06adb223c6a8ef463a6cb5d8dac",
+    "version": "1.1.37",
+    "releaseTag": "plugin-assets-2026-12-22",
+    "asset": "CodeCodex-plugin-codex-startup-transition-1.1.37.js",
+    "relativePath": "CodeCodex-plugin-codex-startup-transition-1.1.37.js",
+    "size": 43145,
+    "sha256": "1df1a64f1d337dda42ed39cc2af4bcc9bfcf38e9bb35daf310420559c9ad0948",
     "resources": [],
     "capabilities": [
       "startup",
@@ -551,12 +551,12 @@
     "hostId": "code-codex.markdown-preview",
     "category": "file-preview",
     "api": 1,
-    "version": "1.0.0",
-    "releaseTag": "v0.3.96",
-    "size": 207915,
-    "sha256": "69e849e596dd0295f8dcc1b4d4a1298e7d9f7c48dc8b476df07903d307c2ac0d",
-    "asset": "CodeCodex-plugin-markdown-preview-1.0.0.js",
-    "relativePath": "CodeCodex-plugin-markdown-preview-1.0.0.js",
+    "version": "1.0.1",
+    "releaseTag": "plugin-assets-2026-12-22",
+    "size": 208831,
+    "sha256": "0b157ae8bd9947263425f90d9b08bf6232150042f74e440381b5494d5956fd2d",
+    "asset": "CodeCodex-plugin-markdown-preview-1.0.1.js",
+    "relativePath": "CodeCodex-plugin-markdown-preview-1.0.1.js",
     "resources": [],
     "defaultImageCount": 0,
     "capabilities": [
@@ -785,16 +785,16 @@
     "name": "Shallow Ocean Letters Background",
     "category": "appearance",
     "api": 1,
-    "version": "1.0.17",
-    "releaseTag": "plugin-assets-2026-11-01",
+    "version": "1.0.18",
+    "releaseTag": "plugin-assets-2026-12-22",
     "capabilities": [
       "background",
       "preview"
     ],
-    "asset": "CodeCodex-background-shallow-ocean-1.0.17.js",
-    "relativePath": "CodeCodex-background-shallow-ocean-1.0.17.js",
-    "size": 937136,
-    "sha256": "1da590e0c8640ca9c60e1223303eab051c0822c12b631084ad41b0bcb97b7278",
+    "asset": "CodeCodex-background-shallow-ocean-1.0.18.js",
+    "relativePath": "CodeCodex-background-shallow-ocean-1.0.18.js",
+    "size": 937346,
+    "sha256": "e5adf2d33d8e18c8245f622a6c38cd698e7e98fca40f9a9ec306cf104da8297f",
     "resources": [],
     "source": "https://github.com/Rice-dog/code-codex"
   },
@@ -924,6 +924,23 @@
     "resources": [],
     "capabilities": [
       "appearance"
+    ],
+    "source": "https://github.com/Rice-dog/code-codex"
+  },
+  {
+    "id": "pulse",
+    "name": "X News",
+    "category": "developer-tools",
+    "api": 1,
+    "version": "1.0.6",
+    "releaseTag": "plugin-assets-2026-12-22",
+    "asset": "CodeCodex-plugin-pulse-1.0.6.js",
+    "relativePath": "CodeCodex-plugin-pulse-1.0.6.js",
+    "size": 32651,
+    "sha256": "78fa11e2806423574d8278ceeabec12a4bf61de60b924d1ab27e12b966a3a279",
+    "resources": [],
+    "capabilities": [
+      "developer-tools"
     ],
     "source": "https://github.com/Rice-dog/code-codex"
   }
