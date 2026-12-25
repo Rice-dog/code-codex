@@ -1347,6 +1347,9 @@ export class CodeCodexElement extends HTMLElement {
             requestAnimationFrame(() => this.#treeShell.focus());
         }
     }
+    get compatibilityPreviewReady(): boolean {
+        return this.#state === "ready" && !!this.#workspaceSession.context && !!this.#mainPreviewSurface?.isConnected;
+    }
     openCompatibilityPreview(index: number, path: string): void {
         const row = this.#treeinteractionSettings.rows[index];
         if (row?.kind === "node" && row.node?.relativePath === path

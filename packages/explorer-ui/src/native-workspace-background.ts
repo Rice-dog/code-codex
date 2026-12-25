@@ -47,7 +47,7 @@ export const NATIVE_DOT_PAINT_SCOPE = `html${NATIVE_SECONDARY_PAINT_SCOPE}:is(:h
 const dotBackground = `${NATIVE_DOT_PAINT_SCOPE} body`;
 const dotEditor = `${NATIVE_DOT_PAINT_SCOPE}${editingDot} body`;
 // Dot Activity uses the shared Summary surface in docked and popover layouts.
-export const NATIVE_DOT_CUSTOMIZE = ':is([data-orbit-profile] [data-summary-panel-variant="dynamic-isle"], [data-summary-panel-variant="summary"]:is([role="region"][id], [role="dialog"][id] *))[data-summary-panel-density]';
+export const NATIVE_DOT_CUSTOMIZE = ':is([data-orbit-profile] [data-summary-panel-variant="dynamic-isle"], [data-summary-panel-variant="summary"]:is([data-dot-sidebar],[role="region"][id], [role="dialog"][id] *))[data-summary-panel-density]';
 export const DOT_SETUP_MARKERS = '[data-dot-copy],[data-dot-computer-preview],[data-dot-greeting],#dot-connector-title,#dot-notifications-title,#orbit-introduction-title';
 export const DOT_SETUP_LAYERS = `:is(div.isolate.h-full.w-full.overflow-hidden,section.h-full[aria-labelledby]):has(${DOT_SETUP_MARKERS})`;
 const setupPaint = `:is(${DOT_SETUP_LAYERS},${DOT_SETUP_LAYERS} footer.bg-surface):not([role="dialog"] *,[popover] *)`;

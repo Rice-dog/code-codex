@@ -32,14 +32,15 @@ try{
   const mount=window[Symbol.for('code-codex:plugin-modules:v1')].get('pulse').exports.mount;
   const a={name:'<b>Safe</b>',handle:'sample',avatar:null};
   const post=(id,ts=now)=>({...a,id,text:'test <input> '+id,images:[],ts});
+  const events=[];let stale=false;
   let zh=true,change,requests=0,offline=false,models=0,disposed=0,gesture=false;
   Object.defineProperty(window,'Translator',{configurable:true,value:{async create({targetLanguage:to}){
    if(!gesture)throw Error('User activation required');
    models++;
-   return {async translate(text){requests++;if(offline)throw Error('offline');return text.replaceAll('test',to==='zh'?'ZH':'EN');},destroy(){disposed++;}};
+   return {async translate(text){requests++;if(stale){stale=false;throw new DOMException('expired','UnknownError');}if(offline)throw Error('offline');return text.replaceAll('test',to==='zh'?'ZH':'EN');},destroy(){disposed++;}};
   }}});
   const profiles=new Map();
-  const options={anchor,zh:()=>zh,subscribeLanguage:cb=>{change=cb;return()=>{change=undefined;};},
+  const options={anchor,translation:(outcome,details)=>events.push({outcome,...details}),zh:()=>zh,subscribeLanguage:cb=>{change=cb;return()=>{change=undefined;};},
    observe:()=>({disconnect(){}}),error:msg=>{throw Error(msg);},
    read:async(h,ids)=>{calls++;seen=ids;return profiles.get(h)??(failed?{unavailable:true}:{account:a,posts:batch});}};
   batch=[post('1'),post('1'),post('2'),post('3',now-72*3600000)];
@@ -93,7 +94,12 @@ try{
   check(!trigger.querySelector('i').hidden&&calls===readsBeforePreview&&batch[0].ts===savedTime,'preview preserves unread, timestamp and requests');
   click('.back');check(q('.entry time').textContent!=='刚刚','real time after preview');click('.close');
   now-=3600000;
-  failed=true;await tick();trigger.click();check(n('.entry')===3&&q('[data-id="4"] .words').textContent.startsWith('ZH'),'retry retains cache');
+  const initial=models,attempts=requests;
+  stale=true;gesture=true;failed=true;await tick();gesture=false;
+  check(models===initial+1&&requests===attempts+2&&events.filter(e=>e.outcome==='recovering'&&e.error==='UnknownError').length===1,'replace stale translator and retry missing post once');
+  check(events.at(-1).outcome==='saved'&&events.at(-1).count===1,'translation write receipt');
+  trigger.click();check(n('.entry')===3&&q('[data-id="4"] .words').textContent.startsWith('ZH'),'retry retains cache');
+  check(trigger.querySelector('i').hidden&&!q('.rail .new,.entry .dot'),'opening feed clears existing unread indicators');
   click('.edit');q('input').value='@SAMPLE';q('form').requestSubmit();check(n('[data-remove]')===1,'case-insensitive');
   const avatar='https://pbs.twimg.com/profile_images/fixture/avatar.jpg';
   for(const handle of ['OpenAI','new_user']){
@@ -154,7 +160,19 @@ try{
   };
   delay=0;const stop3=mount({...options,read:overlap});await wait(90);
   check(delay===60000,'staggered cache uses one batch without an early reread');
-  const at=calls;await tick();check(order[0]==='sample','established profile before new profiles');check(calls===at+5&&peak===4,'five reads in one cycle, four at a time');stop3();db.close();
+  const at=calls;await tick();check(order[0]==='sample','established profile before new profiles');check(calls===at+5&&peak===4,'five reads in one cycle, four at a time');
+  const button=document.querySelector('[data-code-codex-pulse]'),badge=button.querySelector('i');
+  const panel=document.querySelector('[data-code-codex-owned=pulse]').shadowRoot;
+  for(const handle of ['sample','other'])profiles.set(handle,{account:{...a,handle},posts:[{...post(handle),handle}]});
+  await tick();check(!badge.hidden&&panel.querySelector('.toast'),'new posts across accounts raise alert');
+  const reads=calls;
+  button.click();
+  check(badge.hidden&&panel.querySelectorAll('.entry').length===2&&!panel.querySelector('.rail .new,.entry .dot')&&calls===reads,'opening during alert clears both accounts without fetching');
+  profiles.get('other').posts.push({...post('next'),handle:'other'});
+  await tick();check(!badge.hidden,'next post restores badge while feed is open');
+  button.click();check(!badge.hidden,'closing preserves new unread');
+  button.click();check(badge.hidden&&panel.querySelectorAll('.entry').length===3,'reopen marks new post read without losing history');
+  stop3();db.close();
   const base=['elonmusk','OpenAI','sama','AnthropicAI','SpaceX','NASA'];
   for(const saved of [null,[...base,'GoogleDeepMind'],[...base,'thsottiaux'],['GoogleDeepMind','sample'],[]]){
    if(saved===null)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(saved));
@@ -167,7 +185,7 @@ try{
    check(localStorage.getItem(key)===(saved===null?null:JSON.stringify(expected)),'saved subscriptions');
    dispose();
   }
-  return 'PASS defaults, migration, custom and empty subscriptions, quiet writes, healthy bootstrap, manual instant, translation, quotes, language cache, offline, scheduler jitter, anchor, startup, cutoff, dedup, navigation, hover, retry, management, cleanup, remount';
+  return 'PASS unread on open, multiple accounts, subsequent alerts, defaults, migration, custom and empty subscriptions, quiet writes, healthy bootstrap, manual instant, translation, quotes, language cache, offline, scheduler jitter, anchor, startup, cutoff, dedup, navigation, hover, retry, management, cleanup, remount';
  };
  console.log(await b.evaluate(anchors.outputFiles[0].text+'\n'+code+'\n('+test.toString()+')()'));
  // Hold inventory open while the real explorer restores a cached package.

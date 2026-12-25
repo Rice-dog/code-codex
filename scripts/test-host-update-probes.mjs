@@ -49,6 +49,16 @@ try{
  assert.equal(state('host.dot-background-paint',await run()),'issue');
  await browser.evaluate(`(() => {const s=document.createElement('style');s.id='dot-fixture-css';s.textContent=probe.NATIVE_DOT_BACKGROUND_CSS;document.head.append(s)})()`);
  assert.equal(state('host.dot-background-paint',await run()),'passed');
+ // A painted aria-hidden badge is already mounted. The probe should not wait for another DOM change.
+ assert.equal(await browser.evaluate(`(async()=>{
+  const owner=Symbol.for('code-codex:document-connection-owner:v2');
+  window[owner]={};
+  document.hasFocus=()=>true;
+  try {
+   const batch=await Promise.race([probe.runLiveDotCheck(['host.dot-background-paint']),new Promise(resolve=>requestAnimationFrame(()=>resolve(null)))]);
+   return batch?.checks[0].status;
+  } finally { delete window[owner];delete document.hasFocus; }
+ })()`),'passed');
  await browser.evaluate(`(()=>{
   const main=document.querySelector('main'),row=main.parentElement;
   row.dataset.appShellWorkspace='true';
@@ -134,6 +144,13 @@ try{
  })()`);
  assert.equal(state('host.dot-panels-paint',await run()),'passed');
  assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('#dot-video')).backgroundColor`),'rgb(0, 0, 0)');
+ await browser.evaluate(`document.querySelector('#dot-tools-fixture').innerHTML='<div data-summary-panel-variant="summary" data-summary-panel-density="default" style="background:black">Other</div>'`);
+ assert.equal(state('host.dot-panels-paint',await run()),'manual');
+ await browser.evaluate(`document.querySelector('#dot-tools-fixture > div').setAttribute('data-dot-sidebar','')`);
+ assert.equal(state('host.dot-panels-paint',await run()),'passed');
+ await browser.evaluate(`document.querySelector('#dot-tools-fixture > div').style.setProperty('background-color','black','important')`);
+ assert.equal(state('host.dot-panels-paint',await run()),'issue');
+ checks.push('Floating Dot sidebar requires an owned panel and the correct opacity, even without a dialog role or ID');
  await browser.evaluate(`document.querySelector('#dot-tools-fixture').remove()`);
  await browser.evaluate(`document.querySelector('.composer-wrap').style.setProperty('border-bottom-color','#171717','important')`);
  const insetOnly=await run();
@@ -589,22 +606,16 @@ try{
   const cancelled=calls.length;
   probe.offerLiveDotCheck('cancel-report');
   const reoffered=!!document.querySelector('dialog:modal');
-  probe.offerLiveDotCheck('confirm-report',true);
+  probe.offerLiveDotCheck('confirm-report');
   const rail=document.querySelector('aside.app-shell-left-panel');
   rail.innerHTML='<div data-app-action-sidebar-thread-active="true" data-app-action-sidebar-thread-id="same"><button data-interactive-row-button>Original</button></div><div data-app-action-sidebar-thread-active="true" data-app-action-sidebar-thread-id="same"><button data-interactive-row-button>Pinned copy</button></div>';
-  document.querySelector('main').insertAdjacentHTML('beforeend','<div data-codex-composer-root><textarea>Unsent draft</textarea><button data-testid="stop-button">Stop</button></div>');
+  document.querySelector('main').insertAdjacentHTML('beforeend','<div data-codex-composer-root><textarea>Unsent draft</textarea><span data-attachment-id="file"></span><button data-testid="stop-button">Stop</button></div>');
   button('[data-accept]').click();
   await Promise.resolve();
   const showedProgress=Boolean(document.querySelector('[data-compatibility-progress]'));
-  document.querySelector('main').insertAdjacentHTML('beforeend','<div hidden data-codex-composer-root><button data-testid="stop-button">Stop</button></div>');
-  const requestedWhileBusy=calls.length;
-  document.querySelector('[data-testid="stop-button"]').remove();
-  await Promise.resolve();
-  const requestedWithDraft=calls.length;
-  const editor=document.querySelector('[data-codex-composer-root] textarea');
-  editor.value='';
-  editor.dispatchEvent(new InputEvent('input',{bubbles:true}));
   await new Promise(resolve=>setTimeout(resolve,0));
+  const editor=document.querySelector('[data-codex-composer-root] textarea');
+  const preserved=editor.value==='Unsent draft' && !!editor.parentElement.querySelector('[data-attachment-id="file"]') && !!editor.parentElement.querySelector('[data-testid="stop-button"]');
   editor.parentElement.remove();
   const status=document.querySelector('[data-compatibility-progress]')?.shadowRoot?.querySelector('i')?.textContent;
   const row=document.querySelector('[data-compatibility-progress]').shadowRoot.querySelector('.row');
@@ -612,15 +623,14 @@ try{
   const counted=row.textContent.endsWith('2/3');
   const duration=row.getRootNode().host.getAnimations().at(-1).effect.getTiming().duration;
   row.getRootNode().host.remove();
-  document.querySelector('[hidden][data-codex-composer-root]').remove();
-  return {duration,spacing,counted,cancelled,reoffered,calls,showedProgress,requestedWhileBusy,requestedWithDraft,status};
+  return {duration,spacing,counted,cancelled,reoffered,calls,showedProgress,preserved,status};
  })()`);
- assert.deepEqual(consent,{duration:9000,spacing:'14px',counted:true,cancelled:0,reoffered:false,showedProgress:true,requestedWhileBusy:0,requestedWithDraft:0,status:'–',calls:[{
+ assert.deepEqual(consent,{duration:9000,spacing:'14px',counted:true,cancelled:0,reoffered:false,showedProgress:true,preserved:true,status:'–',calls:[{
   method:'explorer.host.updates.observe',params:{scope:'live-dot',report:'confirm-report'}
  },{
   method:'explorer.host.updates.observe',params:{scope:'live-dot',report:'confirm-report',save:true}
  }]});
- checks.push('Confirmed live navigation waits for Stop and draft, then saves once through the replacement connection');
+ checks.push('Confirmed checks request and save once through the replacement connection while a task, draft and attachment remain');
  const liveDot=await browser.evaluate(`(async()=>{
   const rail=document.querySelector('aside.app-shell-left-panel');
   const main=document.querySelector('main');
@@ -629,14 +639,18 @@ try{
   const [original,dot]=rail.children;
   const actions=[];
   document.hasFocus=()=>true;
+  let sidebar=false;
+  const conversation=document.createDocumentFragment();
   dot.onclick=()=>{
+    conversation.append(...main.childNodes);
     actions.push('dot');
     original.dataset.appActionSidebarThreadActive='false';
     dot.setAttribute('aria-current','page');
     main.innerHTML='<div class="messaging-root messaging-embedded"></div><button data-orbit-profile-trigger aria-expanded="false">Dot profile</button>';
-    const profile=main.querySelector('[data-orbit-profile-trigger]');
+    if(sidebar)main.insertAdjacentHTML('beforeend','<button data-dot-sidebar aria-expanded="false">Activity</button>');
+    const profile=main.querySelector(sidebar?'button[data-dot-sidebar]':'[data-orbit-profile-trigger]');
     profile.onclick=()=>{
-      const panel=main.querySelector('[data-orbit-profile]');
+      const panel=main.querySelector('[data-orbit-profile],[data-dot-sidebar][data-summary-panel-variant]');
       if(panel){
         actions.push('profile close');
         panel.remove();
@@ -644,7 +658,9 @@ try{
       }else{
         actions.push('profile open');
         profile.setAttribute('aria-expanded','true');
-        main.insertAdjacentHTML('beforeend','<div data-orbit-profile><div data-summary-panel-variant="dynamic-isle" data-summary-panel-density="compact" style="background-color:rgba(0,0,0,0.66)">Profile</div></div>');
+        main.insertAdjacentHTML('beforeend',sidebar
+         ? '<div data-dot-sidebar data-summary-panel-variant="summary" data-summary-panel-density="default" style="background-color:rgba(0,0,0,0.66)">Floating Activity</div>'
+         : '<div data-orbit-profile><div data-summary-panel-variant="dynamic-isle" data-summary-panel-density="compact" style="background-color:rgba(0,0,0,0.66)">Profile</div></div>');
       }
     };
   };
@@ -652,18 +668,27 @@ try{
     actions.push('restore');
     dot.removeAttribute('aria-current');
     original.dataset.appActionSidebarThreadActive='true';
-    main.replaceChildren();
+    main.replaceChildren(conversation);
   };
   main.innerHTML='<div data-codex-composer-root><textarea>Unsent draft</textarea></div>';
   const draft=await probe.runLiveDotCheck();
-  main.replaceChildren();
+  main.innerHTML='<div data-codex-composer-root><button data-testid="stop-button">Stop</button></div>';
   document.documentElement.setAttribute('data-code-codex-glow-horizon-background','true');
-  const result=await probe.runLiveDotCheck(['host.dot-tree-visibility','host.dot-panels-paint']);
+  const result=await probe.runLiveWindowChecks(['host.dot-tree-visibility','host.dot-panels-paint']);
+  sidebar=true;
+  original.dataset.appActionSidebarThreadId='local:example-thread';
+  main.insertAdjacentHTML('beforeend','<div data-above-composer-conversation-id="other-thread"></div><div data-codex-composer-root data-composer-placement="thread"><div data-codex-composer contenteditable="true">Draft<img></div></div>');
+  const mismatch=await probe.runLiveDotCheck();
+  main.querySelector('[data-above-composer-conversation-id]').dataset.aboveComposerConversationId='example-thread';
+  const editor=main.querySelector('[data-codex-composer]');
+  const current=await probe.runLiveWindowChecks(['host.dot-tree-visibility','host.dot-panels-paint']);
+  if(!editor.isConnected||editor.textContent!=='Draft'||!editor.querySelector('img'))throw Error('Thread composer lost');
+  main.replaceChildren();
   document.documentElement.removeAttribute('data-code-codex-glow-horizon-background');
-  return {draft:draft.checks[0].status,check:result.checks[0].status,panel:result.checks[1].status,actions,restored:original.dataset.appActionSidebarThreadActive==='true'};
+  return {mismatch:mismatch.checks[0].status,current:current.checks.map(c=>c.status),draft:draft.checks[0].status,check:result.checks[0].status,panel:result.checks[1].status,actions,restored:original.dataset.appActionSidebarThreadActive==='true'};
  })()`);
- assert.deepEqual(liveDot,{draft:'manual',check:'passed',panel:'passed',actions:['dot','profile open','profile close','restore'],restored:true});
- checks.push('Confirmed Dot uses the native destination contract, restores the prior row, and skips an unsent draft');
+ assert.deepEqual(liveDot,{mismatch:'manual',current:['passed','passed'],draft:'manual',check:'passed',panel:'passed',actions:['dot','profile open','profile close','restore','dot','profile open','profile close','restore'],restored:true});
+ checks.push('Dot uses the current sidebar or legacy profile, restores thread-bound drafts and skips unbound input');
  const livePreview=await browser.evaluate(`(async()=>{
   const main=document.querySelector('main');
   main.innerHTML='<header data-app-shell-titlebar="true" data-pip-obstacle="app-shell-header" style="height:26px"></header>';
@@ -684,10 +709,29 @@ try{
     pane.querySelector('[data-close-path]').onclick=()=>{if(!pending.isConnected)close++;host.remove();};
     main.append(host);
   };
-  const check=await probe.runLiveWindowChecks(['host.preview-titlebar-clearance']);
+  const first=await probe.runLiveWindowChecks(['host.preview-titlebar-clearance']);
+  if(first.checks[0].status!=='passed')throw Error('Legacy preview check failed');
+  tree.compatibilityPreviewReady=false;
+  tree.dataset.state='loading';
+  tree.openCompatibilityPreview=(index,path)=>{
+    if(!tree.compatibilityPreviewReady||index!==3||path!=='AGENTS.md')throw Error('Stale or unavailable file');
+    tree.shadowRoot.querySelector('[data-index="3"]').click();
+  };
+  requestAnimationFrame(()=>{
+    const file=tree.shadowRoot.querySelector('button');
+    file.dataset.index='3';
+    file.ariaSelected='false';
+    file.insertAdjacentHTML('beforebegin','<button class="tree-row" data-node-kind="file" data-inaccessible="true" data-path="locked.md"></button><button class="tree-row" data-node-kind="file" data-change="deleted" data-path="gone.md"></button>');
+    tree.compatibilityPreviewReady=true;
+    tree.dataset.state='ready';
+  });
+  main.insertAdjacentHTML('beforeend','<form><div data-codex-composer-root><textarea></textarea><button data-testid="stop-button">Stop</button></div><span data-attachment-id="file"></span></form>');
+  const check=await probe.runLiveWindowChecks(['host.preview-titlebar-clearance','host.dot-tree-visibility','host.live-appearance-setting','host.settings-paint']);
+  if(!main.querySelector('form [data-attachment-id]'))throw Error('Attachment lost');
+  main.querySelector('form').remove();
   return {open,close,checks:check.checks.map(({id,status})=>({id,status}))};
  })()`);
- assert.deepEqual(livePreview,{open:1,close:1,checks:[{id:'host.preview-titlebar-clearance',status:'passed'}]});
+ assert.deepEqual(livePreview,{open:2,close:2,checks:[{id:'host.preview-titlebar-clearance',status:'passed'},{id:'host.dot-tree-visibility',status:'manual'},{id:'host.settings-paint',status:'manual'},{id:'host.live-appearance-setting',status:'manual'}]});
  checks.push('Confirmed native preview opens the selected file through the file-tree row and closes just the test tab');
  const liveAppearance=await browser.evaluate(`(async()=>{
   const tree=[...document.querySelectorAll('[data-code-codex-owned="true"]')].find(e=>e.shadowRoot?.querySelector('.preview-market-popover'));
@@ -740,9 +784,9 @@ try{
   const valid=await probe.runLiveWindowChecks(['host.live-appearance-setting','host.live-background-switch']);
   const idleCalls=calls.splice(0);
   document.querySelector('main').insertAdjacentHTML('beforeend','<div data-codex-composer-root><button data-testid="stop-button">Stop</button></div>');
+  document.querySelector('main').insertAdjacentHTML('beforeend','<div data-above-composer-conversation-id="example-thread"></div><div data-codex-composer-root data-composer-placement="thread"><div data-codex-composer contenteditable="true">Draft<img></div></div>');
   const active=await probe.runLiveWindowChecks(['host.live-appearance-setting','host.live-background-switch']);
   const activeCalls=calls.splice(0);
-  document.querySelector('[data-codex-composer-root]').remove();
   tree.checkCompatibilityAppearance=async kind=>{
     calls.push(kind);
     if(kind==='background')throw Error('Fixture failure before dependent views');
@@ -777,9 +821,9 @@ try{
    afterFailureCalls,partial:partial.checks.map(({id,status})=>[id,status]),restored,
    failedReturn:failedReturn.checks.map(({id,status})=>[id,status]),homeCalls,homeReturn:homeReturn.checks.map(c=>c.status)};
  })()`);
- assert.deepEqual(liveAppearance,{idleCalls:['background','native-back','settings'],checks:['host.live-background-switch','host.live-appearance-setting'],activeCalls:[],activeChecks:0,
-  afterFailureCalls:['background','native-back','settings'],partial:[['host.live-background-switch','issue'],['host.live-appearance-setting','passed'],['host.market-scroll-action','manual']],restored:true,
-  failedReturn:[['host.live-appearance-setting','issue'],['host.market-scroll-action','manual']],
+ assert.deepEqual(liveAppearance,{idleCalls:['background','native-back','settings'],checks:['host.live-background-switch','host.live-appearance-setting'],activeCalls:['background','native-back','settings'],activeChecks:2,
+  afterFailureCalls:['background','native-back','settings'],partial:[['host.market-scroll-action','manual'],['host.live-background-switch','issue'],['host.live-appearance-setting','passed']],restored:true,
+  failedReturn:[['host.market-scroll-action','manual'],['host.live-appearance-setting','issue']],
   homeCalls:['native-home','native-original-row','settings'],homeReturn:['passed']});
  checks.push('The active shell Back wins over in-page buttons. When it is unavailable, native Home exposes the original conversation row and restores the exact conversation. Failed steps preserve later results.');
  const result={scope:'isolated browser fixtures; not real-host acceptance',passed:checks.length,checks};writeFileSync(resolve(out,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));

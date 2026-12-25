@@ -774,7 +774,7 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
             _=cancel.cancelled()=>return Ok(json!({"status":"cancelled"})),
             result=crate::accounts::check_relay_stream_contract()=>result,
         };
-        let result = super::background_acceptance::run(cancel).await;
+        let result = super::background_acceptance::run(cancel, force).await;
         if cancel.is_cancelled() {
             return Ok(json!({"status":"cancelled"}));
         }
@@ -869,11 +869,8 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
         drop(lock);
         if offer_dot && !cancel.is_cancelled() {
             if let (Some(endpoint),Some(path))=(endpoint,published["reportPath"].as_str()) {
-                let needs_navigation=checks.iter().any(|check| live_pending(check) &&
-                    matches!(check["id"].as_str(),Some("host.dot-tree-visibility"|"host.dot-background-paint"|
-                        "host.dot-panels-paint"|"host.live-appearance-setting"|"host.settings-paint")));
-                let expression=format!("(()=>{{{PROBE_SOURCE};codeCodexHostUpdateProbe.offerLiveDotCheck({},{});return true;}})()",
-                    json!(live_consent(path,&published["identity"],&observed_document)),needs_navigation);
+                let expression=format!("(()=>{{{PROBE_SOURCE};codeCodexHostUpdateProbe.offerLiveDotCheck({});return true;}})()",
+                    json!(live_consent(path,&published["identity"],&observed_document)));
                 let _=crate::accounts::host::evaluate(endpoint,&expression).await;
             }
         }
@@ -967,7 +964,8 @@ pub(crate) async fn observe(scope:&str, consent_report:Option<&str>, save:bool)-
     let mut checks = previous["automatedChecks"].as_array().cloned().unwrap_or_default();
     let refreshable=|c:&Value| c["id"].as_str().is_some_and(|id| requested.contains(&id) || (scope=="live-dot" && LIVE_WINDOW_OBSERVATIONS.contains(&id)))
         && (scope=="account" || scope=="surfaces" || c["status"]=="manual" || (scope=="live-dot" && live_pending(c)));
-    if !checks.iter().any(refreshable){
+    // A passive page sample can complete the last pending check while the confirmed action runs.
+    if !(scope=="live-dot" && save) && !checks.iter().any(refreshable){
         return Ok(json!({"status":"unchanged"}));
     }
     let latest_view=if scope=="live-dot" {

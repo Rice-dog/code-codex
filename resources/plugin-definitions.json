@@ -184,8 +184,8 @@
       "name": "X News",
       "category": "developer-tools",
       "api": 1,
-      "version": "1.0.7",
-      "releaseTag": "plugin-assets-2026-12-23",
+      "version": "1.0.9",
+      "releaseTag": "plugin-assets-2026-12-24",
       "capabilities": ["developer-tools"]
     },
     {
@@ -204,8 +204,8 @@
       "name": "Codex Startup Transition",
       "category": "appearance",
       "api": 1,
-      "version": "1.1.37",
-      "releaseTag": "plugin-assets-2026-12-22",
+      "version": "1.1.38",
+      "releaseTag": "plugin-assets-2026-12-24",
       "capabilities": [
         "startup",
         "preview",
