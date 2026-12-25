@@ -17,6 +17,7 @@ export function accountActionMessage(error: unknown, action:'account'|'switch'='
   case 'ACCOUNT_REQUEST_BUSY': return t('accounts.error.wait');
   case 'ACCOUNT_AUTH_REQUIRED':
   case 'ACCOUNT_SIGN_IN': return t('accounts.error.signIn');
+  case 'ACCOUNT_HOST_TIMEOUT': return 'Official account read timed out. Reopen account settings to retry.';
   case 'ACCOUNT_USAGE_TIMEOUT': return t('accounts.error.quotaTimeout');
   case 'ACCOUNT_NATIVE_QUOTA_UNAVAILABLE': return t('accounts.error.draftKept');
   case 'ACCOUNT_PRIMARY_OUTCOME_UNKNOWN':

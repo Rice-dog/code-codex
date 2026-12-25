@@ -38,6 +38,10 @@ const RPC=new Set(['thread/settings/update','turn/settings/update','turn/start',
 const terminal=(v:string)=>v==='completed'||v==='interrupted'||v==='failed';
 
 
+interface ContinuationEntry {
+ cycle:AccountContinuationCycle;settings:Native;prepared?:boolean;settingsRead?:Promise<void>|undefined;operation?:'compact'|'turn'|undefined;
+ proof?:{target:string;operationStart:number;turn?:string;accepted:boolean};
+}
 export class NativeAccountAdapter {
  #info:AccountsInfo;
  #managed=new Set<Managed>();
@@ -80,7 +84,7 @@ export class NativeAccountAdapter {
  #rpcStateAt=0;
  #rpcStateThread:string|null=null;
  #rpcQuotaSignature='';
- #rpcCycles=new Map<string,{cycle:AccountContinuationCycle;settings:Native;prepared?:boolean;settingsRead?:Promise<void>|undefined}>();
+ #rpcCycles=new Map<string,ContinuationEntry>();
  #nextSelections=new Map<string,NextSelection>();
  #apiChoices=new Map<string,{connectionId:string;model:string;effort:string}>();
  #rpcAutomatic=new Set<string>();
@@ -89,6 +93,8 @@ export class NativeAccountAdapter {
  #rpcRouteRevision=new Map<string,number>();
  #rpcRouteDiagnostics=new Map<string,Native>();
  #rpcPendingTerminal=new Set<string>();
+ #rpcCompactTurns=new Map<string,{id:string;operationStart:number;completed:boolean}>();
+ #rpcUserTurns=new Map<string,string>();
  #rpcSendPreparing=false;
  #sendDone:Promise<void>=Promise.resolve();
  #draftDone:Promise<void>=Promise.resolve();
@@ -703,7 +709,7 @@ export class NativeAccountAdapter {
  #rpcActivity(id:string,active:boolean):void{
   const prior=this.#rpcActive.has(id);
   const selected=this.#info.nativeRoutes?.[id]??'host';
-  if(active&&!prior){this.#rpcActive.add(id);this.usage.markUsed(selected);if(!this.#rpcAutomatic.has(id)&&this.#autoEnabled){const prepared=this.#rpcCycles.get(id),entry=prepared?.prepared&&!prepared.cycle.cancelled?prepared:{cycle:new AccountContinuationCycle(this.#accountOrder(),selected),settings:{}};entry.prepared=false;this.#rpcCycles.set(id,entry);entry.settingsRead=this.#rpcObserver?.settings(id).then(settings=>{if(this.#rpcCycles.get(id)===entry)entry.settings={model:settings.latestModel,effort:settings.latestReasoningEffort};});void entry.settingsRead?.catch(()=>{});}}
+  if(active&&!prior){this.#rpcActive.add(id);this.usage.markUsed(selected);if(!this.#rpcAutomatic.has(id)&&this.#autoEnabled){const prepared=this.#rpcCycles.get(id),entry=prepared?.prepared&&!prepared.cycle.cancelled?prepared:{cycle:new AccountContinuationCycle(this.#accountOrder(),selected),settings:{},...(prepared?.proof?.turn?{proof:prepared.proof,operation:prepared.operation}:{})};entry.prepared=false;this.#rpcCycles.set(id,entry);entry.settingsRead=this.#rpcObserver?.settings(id).then(settings=>{if(this.#rpcCycles.get(id)===entry)entry.settings={model:settings.latestModel,effort:settings.latestReasoningEffort};});void entry.settingsRead?.catch(()=>{});}}
   else if(!active&&prior){this.#rpcActive.delete(id);this.usage.invalidate(selected);this.usage.refresh([selected]);}
   if(prior!==active)this.changed();
  }
@@ -791,7 +797,7 @@ export class NativeAccountAdapter {
   }catch(error){this.#progress=0;if(!preparation.controller.signal.aborted){const message=String(error);this.#rpcRouteFaults.set(id,message);this.#showNotice(message);}throw error;}
   finally{this.#finishPreparation(preparation.id);ended=true;clearInterval(timer);this.#selecting=false;this.#selectionTarget=undefined;this.#rpcRouteRevision.set(id,(this.#rpcRouteRevision.get(id)??0)+1);finish();this.changed();}
  }
- async #rpcRouteStatus(id:string):Promise<void>{
+ async #rpcRouteStatus(id:string){
   if(this.#selecting||this.#disabling||!this.#enabled)return;const generation=this.#rpcRouteRevision.get(id)??0;
   const value=await this.#call<Native>({action:'native.status',conversationId:id});
   if(this.#disposed||!this.#enabled||this.#selecting||this.#disabling||generation!==(this.#rpcRouteRevision.get(id)??0))return;
@@ -800,7 +806,7 @@ export class NativeAccountAdapter {
   const selected=value.connectionId;if(typeof selected!=='string'||value.ready!==true)throw Error('ACCOUNT_NATIVE_ROUTE_UNAVAILABLE: The prepared account connection is unavailable. Re-select the account before sending.');
   if(selected!=='host'&&!this.#info.connections.some(c=>c.id===selected))throw Error('ACCOUNT_NATIVE_ROUTE_IDENTITY: The prepared account is not in this owner session. No fallback is permitted.');
   this.#info.nativeRoutes??={};if(selected==='host'&&value.routed!==true)delete this.#info.nativeRoutes[id];else this.#info.nativeRoutes[id]=selected;
-  if(value.quota)this.usage.observeCached(selected,value.quota);this.changed();
+  if(value.quota)this.usage.observeCached(selected,value.quota);this.changed();return value;
  }
  async #prepareContinuation(id:string,connectionId:string,settings:Native,current:()=>boolean):Promise<Native>{
   const api=this.#info.connections.find(c=>c.id===connectionId)?.api;
@@ -809,27 +815,34 @@ export class NativeAccountAdapter {
   await this.#rpcSelect(id,connectionId,{settings:next,current});
   return next;
  }
- async #rpcContinue(id:string):Promise<void>{
+ async #rpcContinue(id:string,operation:"compact"|"turn"="turn"):Promise<void>{
   if(this.#rpcAutomatic.has(id)){this.#rpcPendingTerminal.add(id);return;}
   const selected=this.#info.nativeRoutes?.[id]??'host';
-  const entry=this.#rpcCycles.get(id)??{cycle:new AccountContinuationCycle(this.#accountOrder(),selected),settings:{}};this.#rpcCycles.set(id,entry);this.#rpcAutomatic.add(id);this.changed();
+  const entry:ContinuationEntry=this.#rpcCycles.get(id)??{cycle:new AccountContinuationCycle(this.#accountOrder(),selected),settings:{}};entry.operation??=operation;this.#rpcCycles.set(id,entry);this.#rpcAutomatic.add(id);this.changed();
+  const operationStart=performance.now();
   const current=()=>!this.#disposed&&this.#autoEnabled&&!this.#profileError&&this.#rpcCycles.get(id)===entry&&!entry.cycle.cancelled;
   try{
    await entry.settingsRead;
    if(!current())return;
    if(!entry.settings.model){const settings=await this.#rpcObserver!.settings(id);entry.settings={model:settings.latestModel,effort:settings.latestReasoningEffort};}
    const result=await continueAfterQuota(entry.cycle,{
-    current,available:c=>c==='host'||this.#info.connections.some(v=>v.id===c&&(v.email||v.api)),
+    current,available:c=>c==='host'||this.#info.connections.some(v=>v.id===c&&(v.email||entry.operation==="turn"&&v.api)),
     isApi:c=>this.#info.connections.some(v=>v.id===c&&!!v.api),
     model:entry.settings.model,
     quota:async c=>{this.#selectionTarget={id:c,conversationId:id};this.#preparation={phase:'check-quota',elapsedMs:0};this.changed();const raw=await this.usage.observeRead(c,()=>this.#readUsage(c));if(current())await this.#assertCreditPermission(c,undefined,true);return raw;},
     prepare:async c=>{if(current())entry.settings=await this.#prepareContinuation(id,c,entry.settings,current);},
-    resume:async()=>{if(current()){const state=await this.#rpcObserver?.state(id);if(state?.inProgress!==false)throw Error('ACCOUNT_AUTO_TURN_ACTIVE: Another native turn is active. No continuation was sent.');if(current())await this.#rpcObserver!.start(id,continuationOperation(id,entry.settings,crypto.randomUUID()));}},
+    resume:async target=>{if(current()){const state=await this.#rpcObserver?.state(id);if(state?.inProgress!==false)throw Error('ACCOUNT_AUTO_TURN_ACTIVE: Another native turn is active. No continuation was sent.');if(current()){
+      const proof:NonNullable<ContinuationEntry['proof']>={target,operationStart,accepted:false};
+      entry.proof=proof;
+      if(entry.operation==="compact")await this.#rpcObserver!.compact(id);
+      else await this.#rpcObserver!.start(id,continuationOperation(id,entry.settings,crypto.randomUUID()));
+      proof.accepted=true;
+    }}},
     phase:phase=>{this.#preparation={phase:phase==='checking'?'check-quota':phase==='preparing'?'native-transport':'continue-task',elapsedMs:0};this.changed();},
-    event:(stage,details)=>runtimeEvent('accounts','account.auto',stage,{...details,executionMode:'native-relay'}),
+    event:(stage,details)=>runtimeEvent('accounts','account.auto',stage,{...details,operation:entry.operation,conversationId:id,executionMode:'native-relay'}),
    });
    if(result==='unavailable'&&current()){entry.cycle.cancel();this.#showNotice('ACCOUNT_AUTO_NO_QUOTA: Every account in this traversal is exhausted, unavailable, or has unverified quota. No continuation was sent.');}
-  }catch(error){entry.cycle.cancel();this.#showNotice(String(error));runtimeEvent('accounts','account.auto','failed',{errorCode:accountErrorCode(error),executionMode:'native-relay',taskRetry:false});}
+  }catch(error){delete entry.proof;entry.cycle.cancel();this.#showNotice(String(error));runtimeEvent('accounts','account.auto','failed',{stage:'continuation-terminal',operationStart,errorCode:accountErrorCode(error),executionMode:'native-relay',taskRetry:false});}
   finally{this.#rpcAutomatic.delete(id);if(!this.#selecting)this.#selectionTarget=undefined;this.changed();if(this.#rpcPendingTerminal.delete(id)&&current())void this.#rpcContinue(id);}
  }
  #identityChanged():void{
@@ -842,7 +855,13 @@ export class NativeAccountAdapter {
   if(method==='account/updated'){this.#identityChanged();return;}
   if(method==='account/rateLimits/updated'){this.usage.observe('host',p);const remaining=this.usage.remaining('host'),signature=JSON.stringify(remaining);if(signature!==this.#rpcQuotaSignature){this.#rpcQuotaSignature=signature;runtimeEvent('accounts','account.quota','observed',{stage:'native-rpc-notification',accountOrdinal:1,...remaining,taskSent:false});}return;}
   if(typeof p?.threadId!=='string')return;
+  if((method==='item/started'||method==='item/completed')&&p.item?.type==='userMessage'&&typeof p.turnId==='string')this.#rpcUserTurns.set(p.threadId,p.turnId);
   if(method==='thread/compacted'||(method==='item/started'||method==='item/completed')&&p.item?.type==='contextCompaction'){
+   if(typeof p.turnId==='string'){
+    const compact=this.#rpcCompactTurns.get(p.threadId);
+    if(method==='item/started')this.#rpcCompactTurns.set(p.threadId,{id:p.turnId,operationStart:performance.now(),completed:false});
+    else if(compact&&compact.id===p.turnId)compact.completed=true;
+   }
    runtimeEvent('accounts','account.native-compaction',method==='item/started'?'started':'completed',{conversationId:p.threadId,turnId:p.turnId,sourceMethod:method,requestReplayed:false});return;
   }
   if(method==='error'||method==='turn/completed'&&p.turn?.status==='failed'){
@@ -853,13 +872,42 @@ export class NativeAccountAdapter {
    const status=info&&typeof info==='object'?Object.values(info).find(v=>v&&typeof v==='object'&&'httpStatusCode'in v) as Native|undefined:undefined;
    runtimeEvent('accounts','account.native-error','observed',{conversationId:p.threadId,turnId:p.turnId??p.turn?.id,sourceMethod:method,errorKind:kind&&known.includes(kind)?kind:'unclassified',httpStatus:typeof status?.httpStatusCode==='number'?status.httpStatusCode:undefined,officialWillRetry:typeof p.willRetry==='boolean'?p.willRetry:undefined,executionConnection:this.#info.nativeRoutes?.[p.threadId]??'host',taskReplayed:false,rawMessageLogged:false});
   }
+  if(method==='thread/closed'){this.#rpcCompactTurns.delete(p.threadId);this.#rpcUserTurns.delete(p.threadId);}
   if(method==='thread/closed')runtimeEvent('accounts','account.native-lifecycle','closed',{conversationId:p.threadId,executionConnection:this.#info.nativeRoutes?.[p.threadId]??'host',taskReplayed:false});
-  if(method==='turn/started')this.#rpcActivity(p.threadId,true);
+  if(method!=='turn/started'&&method!=='turn/completed')return;
+  const pending=this.#rpcCycles.get(p.threadId);
+  if(method==='turn/started'){
+   if(pending?.proof&&!pending.cycle.cancelled&&typeof p.turn?.id==='string')pending.proof.turn??=p.turn.id;
+   this.#rpcActivity(p.threadId,true);
+  }
   if(method==='turn/completed'&&terminal(p.turn?.status)){
+   const key=p.threadId+':'+p.turn.id;
+   if(this.#rpcTerminals.has(key))return;
+   const compact=this.#rpcCompactTurns.get(p.threadId);
+   const isCompact=compact&&compact.id===p.turn.id;
+   const userTurn=this.#rpcUserTurns.get(p.threadId)===p.turn.id||(Array.isArray(p.turn.items)&&p.turn.items.some((item:Native)=>item.type==='userMessage'));
+   const operation=isCompact&&!userTurn?'compact':'turn';
+   if(isCompact&&!userTurn){
+    const result=p.turn.status==='failed'?'failed':p.turn.status==='completed'&&compact.completed?'confirmed':'unconfirmed';
+    runtimeEvent('accounts','account.native-compaction',result,{stage:'compact-terminal',operationStart:compact.operationStart});
+   }
+   this.#rpcCompactTurns.delete(p.threadId);this.#rpcUserTurns.delete(p.threadId);
    this.#rpcActivity(p.threadId,false);
    if(this.#info.nativeRouting){
-    void this.#rpcRouteStatus(p.threadId).catch(()=>{});
-    if(this.#autoEnabled&&!this.#disabling&&isQuotaExhausted(p.turn)){const key=p.threadId+':'+p.turn.id;if(this.#rpcTerminals.has(key))return;this.#rpcTerminals.add(key);if(this.#rpcTerminals.size>128)this.#rpcTerminals.delete(this.#rpcTerminals.values().next().value!);void this.#rpcContinue(p.threadId);}
+    const route=this.#rpcRouteStatus(p.threadId).catch(()=>undefined);
+    const proof=pending?.proof;
+    if(proof&&proof.turn&&proof.turn===p.turn.id){
+     delete pending.proof;
+     void route.then(value=>{
+      if(this.#disposed)return;
+      const result=!proof.accepted||!value||p.turn.status!=='completed'?'unconfirmed':
+       value.connectionId!==proof.target||operation!==pending.operation?'failed':
+       proof.target!=='host'&&value.routed!==true?'contract-mismatch':
+       value.routed===true&&!(typeof value.diagnostics?.requests==='number'&&value.diagnostics.requests>0)?'unconfirmed':'confirmed';
+      runtimeEvent('accounts','account.auto',result,{stage:'continuation-terminal',operationStart:proof.operationStart});
+     });
+    }
+    if(this.#autoEnabled&&!this.#disabling&&isQuotaExhausted(p.turn)){this.#rpcTerminals.add(key);if(this.#rpcTerminals.size>128)this.#rpcTerminals.delete(this.#rpcTerminals.values().next().value!);void this.#rpcContinue(p.threadId,operation);}
     else {this.#rpcCycles.get(p.threadId)?.cycle.cancel();this.#rpcCycles.delete(p.threadId);}
    }else if(this.#autoEnabled&&isQuotaExhausted(p.turn))this.#showNotice('ACCOUNT_AUTO_EXECUTION_UNSUPPORTED: The native RPC execution service cannot switch to an independent account. No automatic continuation was sent.');
   }

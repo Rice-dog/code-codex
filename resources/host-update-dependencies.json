@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 233,
+  "revision": 234,
   "rules": [
     {
       "id": "plugin-background-hover-preview",
@@ -319,7 +319,7 @@
         "Failed/interrupted primary setup must release ordinary route switching and disable; explicit cancel distinguishes canceled, notFound and missing loginId. Pre-dispatch failures do not claim OAuth started. A real pending login retains existing admission. No OAuth write replay or new polling.",
         "Quota presentation distinguishes explicit connection failure, response deadline, incomplete data and generic unavailable. ACCOUNT_BACKEND/ACCOUNT_STREAM_UNCLASSIFIED alone must not imply offline or expired login. Preserve cached percentages and original diagnostic code. Current-thread terminal connection errors use existing notice, never automatic replay or extra RPC; isolated browser fixture does not certify real provider delivery.",
         "Local native.status/shared.status snapshots reuse an already-held owner lease and current document without official account/read; unknown/ended/retired sessions cannot leak another owner, and snapshot results never replace native.ensure/send/mutation admission. Reselecting a committed connection uses native.ensure, with stale-route repair and original busy/cancellation behavior.",
-        "After an owner or document changes in the same official process, an orphaned per-thread relay is restored using host-generation route evidence even when the current registry and renderer pins are empty. Draft adoption records its already configured endpoint before commit. A prior official process or unrelated thread cannot supply current route evidence; route state contains no credentials.",
+        "After an owner or document changes in the same official process, an orphaned per-thread relay is restored using host-generation route evidence even when the current registry and renderer pins are empty. Draft adoption records its already configured endpoint before commit. A prior official process or unrelated thread cannot supply current route evidence; route state contains no credentials. Treat an explicit saved-selection restore in progress as unconfirmed. A blocked route with an actual preparation failure remains an issue.",
         "Native packaged startup keeps the official package runtime and applies the verified thread_unload_delay_secs=0 setting only when multi-account routing is qualified and no user override exists. A saved child-account selection still requires a confirmed per-thread route. Disabled or uninstalled Code-Codex removes only its exact managed setting; malformed config, a different user value, active turns and unknown host capability must not be overwritten or described as a successful fast switch. Measure real first-switch unload timing separately from static capability evidence.",
         "Internal primary handoff: qualified launch-owned control, native-only chatgptAuthTokens login, exact native getAuthStatus credential match without a duplicate network account/read, request-driven refresh, complete managed persistence, definite rejection restores only credential stores, unknown receipt never replays. Cached idle avoids thread/read; missing frontend state uses one native status read; active/unknown/malformed status blocks. Old connection without primarySwitch capability changes no credential and opens no browser. Fixtures and isolated synthetic official backend do not prove real service/desktop acceptance. New UI uses primary.promote so a retained pre-upgrade account core cannot silently open browser OAuth; legacy primary.start on the new core aliases the internal path."
       ],
@@ -1164,7 +1164,8 @@
       "sources": [
         "packages/explorer-ui/src/features/accounts/native-adapter.ts",
         "packages/explorer-ui/src/features/accounts/rpc-observation.ts",
-        "packages/explorer-ui/src/features/accounts/composer-selector.ts"
+        "packages/explorer-ui/src/features/accounts/composer-selector.ts",
+        "packages/explorer-ui/src/features/accounts/appearance.ts"
       ],
       "tests": [
         "scripts/test-account-composer-continuity.mjs",
@@ -1188,6 +1189,8 @@
         "Verify theme-colored switch progress in the existing arrow slot when collapsed and in the target row when expanded. Keep the old checkmark until a confirmed switch and restore normal controls after success or failure. Verify stable geometry and readable contrast in both themes, static feedback with reduced motion, thread isolation, and no collapsed switch indicator for same-account send preparation.",
         "While Thinking, pick another account, verify Stop, tool approval and automatic continuation still target the active route, then confirm the last choice takes effect for a manual send in the same conversation. Verify account and official-model popup responsiveness with backgrounds and opacity active.",
         "Stable account identity across ordering/navigation, late RPC/closed panel cleanup and activity admission.",
+        "Hide the composer email while retaining account avatar and both quota windows, preserve full identities in the selector menu, and verify per-account initial, ink, fill and 1 px ring sync between composer and account panel.",
+        "Check aligned avatar controls, default white fill and pale blue 1 px primary ring in the panel and composer, matching swatches, neutral brightness and saved custom colors. Close and reopen to confirm preferences persisted immediately. Both effects reuse stationary 1 px geometry and reduced motion leaves a static ring.",
         "Track narrowly scoped permissions-label CSS including compact composer-footer container queries. Desktop layout and browser-window variants must be reported independently."
       ],
       "automatedChecks": [
@@ -1705,7 +1708,7 @@
         "In the isolated production composer, select a child, return to host, preserve the draft, block a failed preparation, retry and admit a deferred selection after completion.",
         "Exercise the isolated account menus: verify, reauthorize, cancel and remove the target only; refuse a busy promotion, cancel pending and reconcile a successful identity change.",
         "With simulated account services only, validate expiration, empty state, confirmation and cancellation, duplicate clicks, quota refresh, identity mismatch, uncertain outcome and terminal receipts.",
-        "Simulate terminal quota exhaustion on a routed turn; a duplicate terminal notification must not submit a second continuation. Observe compact start and completion without replaying the request.",
+        "Simulate terminal quota exhaustion on a routed turn; a duplicate terminal notification must not submit a second continuation. A compact-only failure must retry compaction without a new user turn.",
         "In an isolated voice composer remount, retain a single selector and restore the exhaustion card on disable.",
         "Stream generated HTTP send and compact bodies through the production uploader to a loopback receiver, observe upstream 413 and subsequent success, and roundtrip a WebSocket tool pair."
       ],
@@ -2231,7 +2234,7 @@
       "host.account-native-channel",
       "regression.account-route"
     ],
-    "56a8622e66861caa788dd91709aa79cec7b22ba09c95f022e4f9434d05ce85a5": [
+    "ad84be78410d79dc753165a166ffc134beb961a5287b35666d7fef5cee43d021": [
       "regression.account-reset-errors"
     ],
     "395b84cbd6a82ace453e61a298af08b67c3366df673d98be675fb0d1be1c69f9": [
@@ -2785,6 +2788,12 @@
       ],
       "complete": false
     },
+    "1e3a45948755b9e2d116fbd5dcc0ed50696b8c74916f48fa48391dd8c5544afd": [
+      "regression.account-selector"
+    ],
+    "b5d1b96a5f1c28753b334008af4cf6f924c9d2b9b7f713c3dfa274b55e96fd64": [
+      "regression.account-selector"
+    ],
     "0cab09a5f91b3525506c2408fca38a457213aa58590775048322ad6583541efe": [
       "host.composer",
       "host.account-composer-layout"
@@ -3162,7 +3171,7 @@
       "complete": true,
       "requiredScope": "isolated-production-renderer"
     },
-    "b810a74989c56e2745ff78eafe9fb77d313966424e69871a96bd1a559216bdd0": {
+    "21510161e624bca646ab4d25d3900601d941e225e97a774579fbfa1333784838": {
       "checks": [
         "regression.account-continuation",
         "regression.account-compact"

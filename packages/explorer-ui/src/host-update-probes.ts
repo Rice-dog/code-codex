@@ -7,7 +7,7 @@ import {AccountContinuationCycle,apiContinuationSettings,continueAfterQuota,isQu
 import {qualifyHostModules,managerRole,dispatcherRole,rpcManagerService,loadHostResetClient} from '../../../resources/account-host-capabilities.js';
 import {ACTIVE_LOCAL_THREAD_SELECTOR,COMPOSER_THREAD_SELECTOR,codex26715Adapter,activePageElements,MAIN_SURFACE_SELECTOR} from './adapters/codex-26.715';
 import {nativeFiberChain,pickerOf} from './features/accounts/native-model-menu';
-import {capabilities as nativeQuotaCapabilities,composerQuotaSubscriptions} from './features/accounts/native-composer-quota';
+import {capabilities as nativeQuotaCapabilities,composerQuotaSubscriptions,nativeSendState,SEND} from './features/accounts/native-composer-quota';
 import {inspectComposerBackdrop} from './native-composer-backdrop';
 import {inspectSidePanelOpacity} from './native-side-panel-opacity';
 import {welcomeSurfaceState} from './welcome-surface';
@@ -1270,9 +1270,15 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
    const capability=await nativeQuotaCapabilities(profile.initial);
    if(anchors.length!==1)add('host.quota','manual','Quota modules qualified. A unique visible composer is required to verify mounted subscriptions.');
    else {
-    const {found,conversation}=composerQuotaSubscriptions(anchors[0]!,capability);
+    const {found,conversation,root}=composerQuotaSubscriptions(anchors[0]!,capability);
+    const send=root.querySelector<HTMLButtonElement>(SEND);
+    const state=send?.disabled?nativeSendState(send):undefined;
+    const usage=found.find(item=>item.gate==='usageStatus');
+    const mismatch=usage?.signal?.committed===''&&state?.reasons.some(code=>code==='usage-limit'||code==='reserve-limit');
     const scene=conversation===null?'new-chat':'existing-chat';
-    add('host.quota','passed',`The ${scene} composer has ${found.length} qualified quota subscriptions (${found.map(item=>item.gate).join(', ')}). No subscriptions were changed.`);
+    if(mismatch)add('host.quota','issue',`The ${scene} Send control still has a quota block after the quota snapshot cleared. No subscriptions were changed.`);
+    else if(found.some(target=>target.signal?.stale))add('host.quota','issue',`The ${scene} composer committed a stale quota snapshot. No subscriptions were changed.`);
+    else add('host.quota','passed',`The ${scene} composer has ${found.length} qualified quota subscriptions (${found.map(item=>item.gate).join(', ')}). No subscriptions were changed.`);
    }
   }catch(error){
    const stage=String(error).match(/stage=([a-z-]+)/)?.[1]??'module-import';

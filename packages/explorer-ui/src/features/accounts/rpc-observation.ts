@@ -8,6 +8,7 @@ export interface RpcObservation {
  dispose():void;
  state(id:string,signal?:AbortSignal):Promise<{inProgress:boolean;activeTurnId?:string|null}|null>;
  start(id:string,operation:Native):Promise<unknown>;
+ compact(id:string):Promise<void>;
  settings(id:string):Promise<Native>;
  setSettings(id:string,settings:{model:string;effort:string}):Promise<void>;
 }
@@ -42,6 +43,10 @@ export async function observeRpcManager(service:Native,ports:{admit(id:string):P
  const thread=(id:string)=>reads.read<Native|null>('thread:'+id,async()=>{if(!client||stopped)throw Error('ACCOUNT_RPC_UNAVAILABLE: Native task observation is disconnected.');return await client.getThreadExecutionState(id)??null;},8000,'ACCOUNT_RPC_STATE_TIMEOUT');
  return {get ready(){return !stopped&&connected;},state:async(id,signal)=>{const value=await waitForAccount(thread(id),8000,'ACCOUNT_RPC_STATE_TIMEOUT',signal);if(value!==null&&typeof value.inProgress!=='boolean')throw Error('ACCOUNT_RPC_STATE_PROTOCOL: Native turn observation did not include a boolean inProgress field. Idle was not inferred.');return value as {inProgress:boolean;activeTurnId?:string|null}|null;},
  start:async(id,operation)=>{if(!client||stopped)throw Error('ACCOUNT_RPC_UNAVAILABLE: The native execution service is disconnected. No turn was sent.');const outcome=await client.startTurnWithOutcome(id,operation);if(outcome!=='accepted')throw Error(outcome==='rejected'?'ACCOUNT_AUTO_NOT_SENT: The native continuation was rejected before dispatch.':'ACCOUNT_AUTO_OUTCOME_UNKNOWN: Native continuation acceptance could not be verified. It was not replayed.');return outcome;},
+ compact:async id=>{
+  if(!client||stopped||typeof client.sendRequest!=='function')throw Error('ACCOUNT_AUTO_COMPACT_UNAVAILABLE: The native compaction command is unavailable.');
+  await client.sendRequest('thread/compact/start',{threadId:id},{timeoutMs:15000});
+ },
  settings:async id=>{if(!client||stopped)throw Error('ACCOUNT_RPC_UNAVAILABLE: The native execution service is disconnected.');return await thread(id)??{};},
  setSettings:async(id,settings)=>{
   const target=client,generation=epoch;

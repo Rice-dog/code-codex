@@ -48,11 +48,35 @@ export class AccountUsageStore {
  assets(id:string):AccountAssets{return this.#assetValues.get(id)??emptyAssets();}
  creditAllowed(id:string):boolean{return this.assetActions?.allowed(id)??false;}
  assetChanged():void{this.revision++;this.changed();}
- async loadCards(id:string):Promise<void>{const epoch=this.#observations.get(id)??0;const value=await this.assetActions?.details(id);if(!this.#disposed&&value!==undefined&&(this.#observations.get(id)??0)===epoch)this.observe(id,value);}
+ async loadCards(id:string){const epoch=this.#observations.get(id)??0;const value=await this.assetActions?.details(id);if(!this.#disposed&&value!==undefined&&(this.#observations.get(id)??0)===epoch){this.observe(id,value);return value;}}
  consumeCard(id:string,cardId:string,key:string):Promise<string>{
   if(this.#disposed||!this.assetActions)return Promise.reject(Error('ACCOUNT_ASSET_UNAVAILABLE: Card controls are unavailable.'));
   const identity=id+':'+cardId,prior=this.#redemptions.get(identity);if(prior)return prior;
-  const job=(async()=>{const outcome=await this.assetActions!.consume(id,cardId,key);if(!this.#disposed){if(outcome==='reset'||outcome==='alreadyRedeemed'){this.#assetValues.set(id,{...this.assets(id),availableCount:null,cards:null});this.assetChanged();}try{await this.loadCards(id);}catch(error){this.diagnostic(id,'refresh-failed',{stage:'reset-post-read',outcome,errorCode:'ACCOUNT_ASSET_REFRESH_FAILED'});}}if(outcome==='nothingToReset'||outcome==='noCredit')this.#redemptions.delete(identity);return outcome;})().catch(error=>{if(resetDefinitelyNotSent(error))this.#redemptions.delete(identity);throw error;});
+  const operationStart=performance.now();
+  const report=(result:string)=>this.diagnostic(id,result,{stage:'reset-post-read',operationStart});
+  const job=(async()=>{
+   const outcome=await this.assetActions!.consume(id,cardId,key);
+   if(this.#disposed)return outcome;
+   const before=this.remaining(id);
+   if(outcome==='reset'||outcome==='alreadyRedeemed'){
+    this.#assetValues.set(id,{...this.assets(id),availableCount:null,cards:null});this.assetChanged();
+   }
+   try{
+    const accepted=await this.loadCards(id);
+    if(!this.#disposed){
+     if(outcome!=='reset')report(outcome);
+     else if(accepted===undefined)report('unconfirmed');
+     else {
+      const {fiveHour,weekly}=quotaRemaining(accepted,this.now()),{cards}=this.assets(id);
+      const restored=fiveHour===100&&before.fiveHour!==null&&before.fiveHour<100||weekly===100&&before.weekly!==null&&before.weekly<100;
+      report(!cards||fiveHour===null||weekly===null?'contract-mismatch':
+       cards.some(c=>c.id===cardId&&c.status==='available')||!restored?'unconfirmed':'confirmed');
+     }
+    }
+   }catch{if(!this.#disposed)this.diagnostic(id,'refresh-failed',{stage:'reset-post-read',operationStart,outcome,errorCode:'ACCOUNT_ASSET_REFRESH_FAILED'});}
+   if(outcome==='nothingToReset'||outcome==='noCredit')this.#redemptions.delete(identity);
+   return outcome;
+  })().catch(error=>{if(!this.#disposed)report('failed');if(resetDefinitelyNotSent(error))this.#redemptions.delete(identity);throw error;});
   // Retain failed/uncertain attempts too. A new click must never mint a new redemption.
   this.#redemptions.set(identity,job);return job;
  }

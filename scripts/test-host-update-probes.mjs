@@ -177,11 +177,12 @@ try{
  checks.push('Dot visibility stays manual off Dot and differentiates a hidden tree from a visible tree on Dot');
  checks.push('Native Dot transcript, composer fade, bottom inset and profile badge are transparent with an active background; residual border and gradient are detected independently');
  const observe=async(binding,retained,actual,sendBlocked,adapterBinding,nativeRouting)=>{
-  await browser.evaluate(`(()=>{const owner={nativeBinding:'new',retainedAccounts:${JSON.stringify(retained?{nativeBinding:'old'}:null)}};const request=()=>{window.rpc++;throw Error('never call');};request.runtimeIdentity=${JSON.stringify(binding)};window[Symbol.for('code-codex:document-connection-owner:v2')]=owner;window[Symbol.for('code-codex:accounts-capability:v1')]={request};window[Symbol.for('code-codex:multi-account-runtime:v1')]={enabled:true,adapter:{request:{runtimeIdentity:${JSON.stringify(adapterBinding??binding)}},status:()=>({active:true,supported:true,conversationId:'fixture',sendBlocked:${sendBlocked}}),info:{nativeRouting:${nativeRouting??true},selected:{fixture:'api'},nativeRoutes:{fixture:${JSON.stringify(actual)}}}}};})()`);
+  await browser.evaluate(`(()=>{const owner={nativeBinding:'new',retainedAccounts:${JSON.stringify(retained?{nativeBinding:'old'}:null)}};const request=()=>{window.rpc++;throw Error('never call');};request.runtimeIdentity=${JSON.stringify(binding)};window[Symbol.for('code-codex:document-connection-owner:v2')]=owner;window[Symbol.for('code-codex:accounts-capability:v1')]={request};window[Symbol.for('code-codex:multi-account-runtime:v1')]={enabled:true,adapter:{request:{runtimeIdentity:${JSON.stringify(adapterBinding??binding)}},status:()=>({active:true,supported:true,conversationId:'fixture',sendBlocked:${sendBlocked===true||typeof sendBlocked==='string'},error:${JSON.stringify(typeof sendBlocked==='string'?sendBlocked:null)}}),info:{nativeRouting:${nativeRouting??true},selected:{fixture:'api'},nativeRoutes:{fixture:${JSON.stringify(actual)}}}}};})()`);
   return await run();
  };
  for(const [binding,retained,actual,blocked,ownerStatus,routeStatus,adapterBinding,nativeRouting] of [
-  ['new',false,'api',false,'passed','passed'],['new',false,[],false,'passed','issue'],['new',false,'host',true,'passed','issue'],['new',false,'host',false,'passed','issue'],
+  ['new',false,'api',false,'passed','passed'],['new',false,[],false,'passed','issue'],['new',false,'host','ACCOUNT_SELECTION_RESTORING: pending','passed','manual'],
+  ['new',false,'host','ACCOUNT_NATIVE_ROUTE_UNAVAILABLE: failed','passed','issue'],['new',false,'host',true,'passed','issue'],['new',false,'host',false,'passed','issue'],
   ['old',true,'api',false,'manual','manual'],['old',false,'api',false,'issue','manual'],
   ['new',false,'api',false,'issue','manual','old'],['new',false,'host',false,'passed','manual','new',false]]){
   const observed=await observe(binding,retained,actual,blocked,adapterBinding,nativeRouting);

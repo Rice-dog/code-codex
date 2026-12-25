@@ -1,5 +1,5 @@
 import {ConnectionModelSelector} from './model-selector';
-import {NativeComposerQuota} from './native-composer-quota';
+import {NativeComposerQuota,SEND} from './native-composer-quota';
 import {planBadge,updatePlanBadge,planBadgeCss} from './plan-badge';
 import {t,getLocale,subscribeLanguage} from '../../i18n';
 import {ACCOUNT_UI_CHANGED} from './contracts';
@@ -10,9 +10,19 @@ import {activePageElements} from '../../adapters/codex-26.715';
 import {runtimeEvent} from '../../runtime-events';
 import {accountErrorCode} from './stream-recovery';
 import {accountActionMessage} from './error-presentation';
+import {accountAvatarDefaultFill,accountAvatarDefaultRim,accountAvatarEffectsCss,accountAvatarKey,HIDE_COMPOSER_EMAIL_KEY,paintAccountAvatar,readAccountAvatars} from './appearance';
 
-const avatar=(email:string)=>{const node=document.createElement('span');node.className='account-avatar';node.setAttribute('aria-hidden','true');node.textContent=[...email.trim()][0]?.toUpperCase()??'•';return node;};
-const SEND='button[data-testid=send-button],button[aria-label="Send message"],button[aria-label="Send"],button[aria-label="发送消息"],button[aria-label="发送"]';
+const avatar=()=>{const node=document.createElement('span');node.className='account-avatar';node.setAttribute('aria-hidden','true');return node;};
+const APPEARANCE_CSS=`
+.account-avatar{color:var(--account-avatar-ink,inherit);background:var(--account-avatar-fill,${accountAvatarDefaultFill});box-shadow:0 0 0 1px var(--account-avatar-rim,var(--account-avatar-default-rim,transparent))}
+.account-avatar[data-primary-avatar]{--account-avatar-default-rim:${accountAvatarDefaultRim}}
+[data-code-codex-account-selector] [data-account-trigger]{column-gap:0}
+[data-account-trigger] :is(.account-chevron,.account-quota:not([hidden])){margin-inline-start:6px}
+[data-account-trigger] .account-email-slot{display:inline-flex;min-width:0;max-inline-size:200px;overflow:hidden;opacity:1;transition:max-inline-size 150ms ease,opacity 120ms ease}
+[data-account-trigger] .account-email-slot>.account-email{padding-inline-start:6px}
+[data-account-trigger][data-hide-account-email] .account-email-slot{max-inline-size:0;opacity:0}
+@media(prefers-reduced-motion:reduce){[data-account-trigger] .account-email-slot{transition:none}}
+`;
 const COMPOSER='[data-codex-composer-root]';
 const EDITOR='[contenteditable=true],textarea';
 const REASONING='button[data-composer-navigation-target="reasoning"]';
@@ -99,6 +109,7 @@ export class ComposerAccountSelector {
  #mountConversation:string|null|undefined;
  #discover=true;
  #sendDirty=true;
+ #draftCheck:'idle'|'pending'|'observed'='idle';
  #sendPreparing=false;
  #approvedSend=false;
  #sendEpoch=0;
@@ -134,6 +145,22 @@ export class ComposerAccountSelector {
   this.#quota=new NativeComposerQuota(adapter,this.requestUpdate);
   this.#unsubscribe=subscribeLanguage(this.requestUpdate);
   const options={capture:true,signal:this.#abort.signal};
+  // Disabled controls have no click. Reconcile once on first edit and on
+  // explicit attempts, including a reused button whose disabled bit never changed.
+  document.addEventListener('input',event=>{
+   if(this.#draftCheck!=='idle'||!(event.target instanceof Element)||!this.#composerRoot?.contains(event.target)||!event.target.closest(EDITOR))return;
+   const button=this.#composerRoot.querySelector<HTMLButtonElement>(SEND);
+   if(button?.disabled&&this.#belongs(button)){
+    this.#draftCheck='pending';this.requestUpdate();
+   }
+  },options);
+  document.addEventListener('pointerdown',event=>{
+   const button=(event.target as Element)?.closest?.<HTMLButtonElement>(SEND);
+   if(button?.disabled&&this.#belongs(button)){
+    this.#quota.traceSend('disabled-pointer',button);
+    this.update();
+   }
+  },options);
   document.addEventListener('click',event=>{const button=(event.target as Element)?.closest?.<HTMLButtonElement>(SEND);if(button&&this.#belongs(button))this.#sendGate(event,button);},options);
   document.addEventListener('keydown',event=>{const field=(event.target as Element)?.closest?.(EDITOR);if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&field&&this.#belongs(field))this.#sendGate(event);},options);
   document.addEventListener('submit',event=>{const field=(event.target as Element)?.querySelector?.(EDITOR);if(field&&this.#belongs(field))this.#sendGate(event);},options);
@@ -149,7 +176,6 @@ export class ComposerAccountSelector {
     }else for(const node of [...record.addedNodes,...record.removedNodes]){
      if(node===this.#host&&!node.isConnected){discovery=true;continue;}
      if(!(node instanceof Element)||node.matches(OWN))continue;
-     if(this.#quota.observes(node))send=true;
      if(target===this.#container||node===this.#scope||node.contains(this.#scope??null))discovery=true;
      if(node===this.#anchor||node.contains(this.#anchor??null)||node.matches(REASONING+','+COMPOSER+', [data-app-shell-active-page]')||node.querySelector(REASONING+','+COMPOSER))discovery=true;
      if(node.matches(SEND)||node.querySelector(SEND))send=true;
@@ -157,9 +183,10 @@ export class ComposerAccountSelector {
    }
    if(discovery)this.#discover=true;
    if(send)this.#sendDirty=true;
+   if(send||discovery&&this.#draftCheck==='observed')this.#draftCheck='idle';
    if(discovery||send)this.requestUpdate();
   });
-  this.#observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-app-shell-active-page','hidden','inert','aria-hidden','class','data-codex-intelligence-trigger','data-composer-navigation-target','data-codex-composer-root']});
+  this.#observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','data-app-shell-active-page','hidden','inert','aria-hidden','class','data-codex-intelligence-trigger','data-composer-navigation-target','data-codex-composer-root']});
   window.addEventListener(ACCOUNT_UI_CHANGED,this.requestUpdate);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){this.#discover=true;this.requestUpdate();}},{signal:this.#abort.signal});
   document.addEventListener('pointerdown',event=>{if(this.#popup?.matches(':popover-open')&&!event.composedPath().includes(this.#popup)&&!event.composedPath().includes(this.#host!)&&!event.composedPath().some(n=>n instanceof HTMLElement&&n.hasAttribute('data-account-assets-dialog')))this.close();},{capture:true,signal:this.#abort.signal});
@@ -169,13 +196,14 @@ export class ComposerAccountSelector {
   if(this.#approvedSend)return;
   const reject=()=>{event.preventDefault();event.stopImmediatePropagation();};
   const status=this.adapter.status();
-  if(this.#sendPreparing||this.#blockSend(status)){reject();return;}
+  if(this.#sendPreparing||this.#blockSend(status)){reject();this.#quota.traceSend('route-preparation',target,status);return;}
   // The host owns enqueue/steer while its current turn is active.
   if(status.busy||!this.adapter.requiresSendPreparation?.())return;
   reject();const buttons=target?[target]:activePageElements<HTMLButtonElement>(document,SEND).filter(b=>this.#belongs(b)&&b.checkVisibility());
   const fields=this.#editors();
   const button=buttons.length===1?buttons[0]:undefined;
   if(!button||fields.length!==1){runtimeEvent('accounts','account.send','blocked',{stage:'composer-qualification',editors:fields.length,buttons:buttons.length,taskSent:false});this.#report('ACCOUNT_SEND_CONTROL_UNAVAILABLE: The native composer could not be verified. No message was sent.');return;}
+  if(button.disabled)this.#quota.traceSend('disabled-'+event.type,button,status);
   const field=fields[0]!,id=status.conversationId,epoch=++this.#sendEpoch;
   const fingerprint=(editor:HTMLElement)=>JSON.stringify([editor instanceof HTMLTextAreaElement?editor.value:editor.innerHTML,[...(editor.closest('form')??editor.parentElement)?.querySelectorAll('img,[data-attachment-id]')??[]].map(n=>[n.getAttribute('src'),n.getAttribute('data-attachment-id')])]);
   const before=fingerprint(field),started=performance.now();this.#sendPreparing=true;
@@ -191,13 +219,16 @@ export class ComposerAccountSelector {
    const next=currentButtons.length===1?currentButtons[0]:undefined;
    if(currentFields.length!==1||!next||this.adapter.status().conversationId!==id||before!==fingerprint(currentFields[0]!))throw Error('ACCOUNT_DRAFT_CHANGED: The draft or conversation changed during account preparation. Review it and send again; no message was sent.');
    if(this.#blockSend())return;
-   if(next.disabled||next.inert){runtimeEvent('accounts','account.send','blocked',{stage:'native-composer-disabled',disabled:next.disabled,inert:next.inert,taskSent:false});throw Error('ACCOUNT_NATIVE_SEND_DISABLED: Account preparation completed, but the native composer is still disabled. No message was sent.');}
+   if(next.disabled||next.inert){this.#quota.traceSend('native-composer-disabled',next);throw Error('ACCOUNT_NATIVE_SEND_DISABLED: Account preparation completed, but the native composer is still disabled. No message was sent.');}
    this.#feedback?.remove();this.#approvedSend=true;
    try{next.click();runtimeEvent('accounts','account.send','handed-off',{stage:'native-composer',durationMs:Math.round(performance.now()-started)});}finally{this.#approvedSend=false;}
   }).catch(error=>{if(!this.#disposed){const errorCode=accountErrorCode(error);runtimeEvent('accounts','account.send','blocked',{stage:'send-preparation',errorCode,durationMs:Math.round(performance.now()-started),taskSent:false});this.#report(String(error));}}).finally(()=>{this.#sendPreparing=false;if(!this.#disposed)this.requestUpdate();});
  }
  requestUpdate=():void=>{if(this.#disposed||this.#frame!==undefined||document.hidden)return;this.#frame=requestAnimationFrame(()=>{this.#frame=undefined;this.update();});};
- #choices():Array<{id:string;email:string;plan?:string|null;api?:{baseUrl:string;model:string}}>{const info=this.adapter.info;return[{id:'host',email:info.owner.label,plan:info.owner.plan??null},...info.connections.filter(c=>c.email||c.api).map(c=>({id:c.id,email:c.api?c.label:c.email!,plan:c.api?'API':c.plan,...(c.api?{api:c.api}:{})}))];}
+ #choices(){
+  const info=this.adapter.info,avatars=readAccountAvatars();
+  return [{id:'host',email:info.owner.label,plan:info.owner.plan??null,avatar:avatars[accountAvatarKey('host',info.owner.label)],api:undefined},...info.connections.filter(c=>c.email||c.api).map(c=>({id:c.id,email:c.api?c.label:c.email!,plan:c.api?'API':c.plan,avatar:avatars[accountAvatarKey(c.id,c.email)],api:c.api}))];
+ }
  #menuTick=():void=>{if(this.#disposed||!this.#popup?.matches(':popover-open'))return;this.update();this.#timer=setTimeout(this.#menuTick,60000-Date.now()%60000+10);};
  update=():void=>{
   if(this.#disposed)return;
@@ -231,12 +262,17 @@ export class ComposerAccountSelector {
   if(anchor)this.#models.update(anchor);
   this.#quota.update(anchor??(this.#container?.querySelector(REASONING) as HTMLButtonElement|null)??undefined);
   this.#syncSendLocks(!!status.preparing);
+  if(this.#draftCheck==='pending'){
+   this.#draftCheck='observed';
+   const button=this.#composerRoot?.querySelector<HTMLButtonElement>(SEND);
+   if(button?.disabled)this.#quota.traceSend('disabled-draft',button,status);
+  }
   if(!this.#host){
    const host=this.#host=document.createElement('span');host.dataset.codeCodexAccountSelector='';
    const button=this.#button=document.createElement('button');button.type='button';button.dataset.accountTrigger='';button.setAttribute('aria-haspopup','menu');button.setAttribute('aria-expanded','false');
    button.addEventListener('click',event=>this.#popup?.matches(':popover-open')?this.close():this.open(event.detail===0));
    button.addEventListener('keydown',event=>{if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();event.stopPropagation();this.open(true);}else if(event.key==='Escape'&&this.#popup?.matches(':popover-open')){event.preventDefault();event.stopPropagation();this.close();}});
-   host.append(button);const style=this.#style=document.createElement('style');style.dataset.accountSelectorStyle='';style.textContent=CSS+ANCHORED_POPUP_CSS+ROW_CSS+SWITCH_PROGRESS_CSS+TOOLBAR_CSS;document.head.append(style);
+   host.append(button);const style=this.#style=document.createElement('style');style.dataset.accountSelectorStyle='';style.textContent=CSS+ANCHORED_POPUP_CSS+ROW_CSS+SWITCH_PROGRESS_CSS+TOOLBAR_CSS+APPEARANCE_CSS+accountAvatarEffectsCss;document.head.append(style);
    const popup=this.#popup=document.createElement('div');popup.dataset.codeCodexAccountPopup='';popup.setAttribute('popover','manual');popup.setAttribute('role','menu');popup.setAttribute('aria-label',t('accounts.selector'));
    popup.toggleAttribute('data-account-anchored',globalThis.CSS.supports('position-area','top span-right')&&globalThis.CSS.supports('position-try-fallbacks','flip-block'));
    popup.addEventListener('toggle',()=>{if(popup.matches(':popover-open'))this.requestUpdate();});
@@ -260,7 +296,12 @@ export class ComposerAccountSelector {
    const description=phaseLabel(status.preparation?.phase);
    if(button.getAttribute('aria-description')!==description)button.setAttribute('aria-description',description);
   }else button.removeAttribute('aria-description');
-  if(button.dataset.email!==email){button.dataset.email=email;const text=document.createElement('span');text.className='account-email';text.textContent=email;const chevron=document.createElement('span');chevron.className='account-chevron';chevron.dataset.accountChevron='';chevron.setAttribute('aria-hidden','true');chevron.innerHTML=arrow+'<span class="account-switch-spinner"></span>';button.replaceChildren(avatar(email),text,quotaElement(status.selected),chevron);}
+  if(button.dataset.email!==email){button.dataset.email=email;const slot=document.createElement('span'),text=document.createElement('span');slot.className='account-email-slot';text.className='account-email';text.textContent=email;slot.append(text);const chevron=document.createElement('span');chevron.className='account-chevron';chevron.dataset.accountChevron='';chevron.setAttribute('aria-hidden','true');chevron.innerHTML=arrow+'<span class="account-switch-spinner"></span>';button.replaceChildren(avatar(),slot,quotaElement(status.selected),chevron);}
+  const hideEmail=!!selected&&!selected.api&&localStorage.getItem(HIDE_COMPOSER_EMAIL_KEY)==='true';
+  button.toggleAttribute('data-hide-account-email',hideEmail);
+  const emailSlot=button.querySelector('.account-email-slot')!;
+  if(emailSlot.getAttribute('aria-hidden')!==String(hideEmail))emailSlot.setAttribute('aria-hidden',String(hideEmail));
+  paintAccountAvatar(button.querySelector<HTMLElement>('.account-avatar')!,email,selected?.id==='host',selected?.avatar);
   const quota=button.querySelector<HTMLElement>('.account-quota');if(quota){if(quota.dataset.accountQuota!==status.selected)quota.dataset.accountQuota=status.selected;if(selected?.api){delete quota.dataset.quotaSignature;if(quota.hasChildNodes())quota.replaceChildren();quota.hidden=true;}else{quota.hidden=false;updateQuota(quota,this.adapter.usage);}}
   if(status.supported&&selected&&!selected.api)this.adapter.usage?.refresh([status.selected]);
   if(this.#popup?.matches(':popover-open')){this.adapter.usage?.refresh(choices.map(c=>c.id));this.#renderMenu(choices,status);}
@@ -289,7 +330,7 @@ export class ComposerAccountSelector {
    const check=document.createElement('span');check.dataset.accountCheck='';check.setAttribute('aria-hidden','true');
    const quota=quotaElement(choice.id,true);updateQuota(quota,this.adapter.usage);
    const feedback=document.createElement('span');feedback.className='account-feedback';feedback.setAttribute('role','status');feedback.setAttribute('aria-live','polite');
-   const identityLine=document.createElement('span');identityLine.className='account-identity-line';identityLine.append(email,planBadge(choice.plan));details.append(identityLine,quota,feedback);item.append(avatar(choice.email),details,check);
+   const identityLine=document.createElement('span');identityLine.className='account-identity-line';identityLine.append(email,planBadge(choice.plan));details.append(identityLine,quota,feedback);item.append(avatar(),details,check);
    item.addEventListener('keydown',event=>{if(event.target===item&&(event.key==='Enter'||event.key===' ')){event.preventDefault();item!.click();}});
    item.addEventListener('click',()=>{
      const current=this.adapter.status();if(current.preparing&&!current.deferredSelection)return;const conversationId=current.conversationId;this.#rowFailure=undefined;
@@ -302,6 +343,7 @@ export class ComposerAccountSelector {
    item.toggleAttribute('data-account-switching',preparing&&choice.id!==executing);
    if(item.hasAttribute('data-account-error')!==!!failed)item.toggleAttribute('data-account-error',!!failed);
    const email=item.querySelector<HTMLElement>('.account-email')!;if(email.textContent!==choice.email)email.textContent=choice.email;
+   paintAccountAvatar(item.querySelector<HTMLElement>('.account-avatar')!,choice.email,choice.id==='host',choice.avatar);
    updatePlanBadge(item.querySelector<HTMLElement>('.account-plan-badge')!,choice.plan);
    const quota=item.querySelector<HTMLElement>('.account-quota')!;if(choice.api){delete quota.dataset.quotaSignature;if(quota.hasChildNodes())quota.replaceChildren();quota.hidden=true;}else{quota.hidden=false;updateQuota(quota,this.adapter.usage);}
    const check=item.querySelector<HTMLElement>('[data-account-check]')!,mode=preparing?'preparing':choice.id===status.selected?'selected':'idle';

@@ -63,5 +63,13 @@ try{
  await check('Closing invalidates delayed feedback so reopening shows original actions',`!s.querySelector('.accounts-actions-menu [data-checking=true]')&&s.querySelector('.accounts-actions-menu [data-account-action=verify]').textContent===window[Symbol.for('code-codex:language-service:v1')].t('accounts.refresh')`);
  await b.evaluate(click('verify'));await b.evaluate(`plugin.stop();finish(true);${settle}`);
  await check('Disposal removes the menu without a late result or timer reopening it',`!s.querySelector('.accounts-actions-menu')`);
+ await b.evaluate(`window.sessionState=window[Symbol.for('code-codex:multi-account-runtime:v1')];sessionState.enabled=false;delete sessionState.selector;
+ window.port=window[Symbol.for('code-codex:accounts-capability:v1')];window.oldRequest=port.request;window.readCount=0;
+ port.request=async p=>{if(p.action==='info'){readCount++;throw Error('ACCOUNT_HOST_TIMEOUT');}return oldRequest(p);};
+ plugin.start();s.querySelector('.accounts-enable').click();${settle}`);
+ await check('Owner timeout keeps enable intent without claiming activation or routing',`readCount===1&&sessionState.enabled&&!sessionState.selector&&localStorage.getItem('code-codex:multi-account-enabled:v1')==='true'&&s.querySelector('.accounts-status').textContent==='Unavailable'&&s.querySelector('.accounts-message').textContent.includes('Reopen')`);
+ await b.evaluate(`port.request=async p=>{if(p.action==='info')readCount++;return oldRequest(p)};plugin.open();${settle}`);
+ await check('Reopening settings retries once and restores the verified selector',`readCount===2&&!!sessionState.selector&&!sessionState.error&&sessionState.enabled`);
+ await b.evaluate('sessionState.selector.dispose();plugin.stop()');
  await writeFile(resolve(out,'result.json'),JSON.stringify({passed:true,scope:'Production AccountList plus MultiAccountPlugin binding in Chromium; native verify/reconcile are delayed deterministic ports, no model requests',checks},null,2));console.log(JSON.stringify({passed:true,checks}));
 }finally{await b.close();await new Promise(r=>server.close(r));}
