@@ -73,10 +73,9 @@ export class DirectoryJobsController {
         }
       }
     } catch(error) {
-      recordCaughtRuntimeError("#performDirectoryLoad",error);
-
-      diagnostic.finish('failed',runtimeErrorDetails(error));
       if(generation!==this.host.session.generation) return;
+      recordCaughtRuntimeError("#performDirectoryLoad",error);
+      diagnostic.finish('failed',runtimeErrorDetails(error));
       this.host.model.failLoad(path,friendlyError(error));
       if(path==="") this.host.setState("error",errorCode(error));
     } finally {

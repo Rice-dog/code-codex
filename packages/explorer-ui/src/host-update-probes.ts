@@ -1,11 +1,11 @@
 import {PULSE_ENABLED,shareAnchor} from './host/pulse-anchor';
-import {dotSetupRoot,inspectDotSetup,inspectCollapsedTreePaint,inspectConversationTopPaint,inspectDotBackgroundPaint,inspectDotPanelsPaint,inspectDotTree,inspectNativeSurfaceLayers,inspectSettingsPaint,inspectSplitLayout,inspectTreeTopAlignment,inspectWorkspaceBackingPaint,mountedExplorer,runBackgroundChecks,waitForUpdateMount} from './host-update-background';
+import {dotSetupRoot,inspectDotSetup,inspectCollapsedTreePaint,inspectConversationTopPaint,inspectDotBackgroundPaint,inspectDotPanelsPaint,visibleDotPanels,visibleDotPaint,inspectDotTree,inspectNativeSurfaceLayers,inspectSettingsPaint,inspectSplitLayout,inspectTreeTopAlignment,inspectWorkspaceBackingPaint,mountedExplorer,runBackgroundChecks,waitForUpdateMount} from './host-update-background';
 import {AccountUsageStore,quotaRemaining} from './features/accounts/quota';
 import {quotaElement,updateQuota} from './features/accounts/quota-view';
 import {AccountContinuationCycle,apiContinuationSettings,continueAfterQuota,isQuotaExhausted} from './features/accounts/auto-continue';
 // Separate, on-demand read-only entry. Never imported by the switch/send path.
 import {qualifyHostModules,managerRole,dispatcherRole,rpcManagerService,loadHostResetClient} from '../../../resources/account-host-capabilities.js';
-import {ACTIVE_LOCAL_THREAD_SELECTOR,codex26715Adapter,activePageElements,MAIN_SURFACE_SELECTOR} from './adapters/codex-26.715';
+import {ACTIVE_LOCAL_THREAD_SELECTOR,COMPOSER_THREAD_SELECTOR,codex26715Adapter,activePageElements,MAIN_SURFACE_SELECTOR} from './adapters/codex-26.715';
 import {nativeFiberChain,pickerOf} from './features/accounts/native-model-menu';
 import {capabilities as nativeQuotaCapabilities,composerQuotaSubscriptions} from './features/accounts/native-composer-quota';
 import {inspectComposerBackdrop} from './native-composer-backdrop';
@@ -29,7 +29,7 @@ import {ApplicationDialog} from './components/application-dialog';
 import {showCompatibilityProgress,updateCompatibilityProgress} from './components/compatibility-progress';
 import {observeNativeStructure} from './native-structure-changes';
 import {DOT_DESTINATION,isNativeDotView} from './host/native-dot-view';
-import {NATIVE_DOT_CUSTOMIZE,NATIVE_DOT_EDITOR,NATIVE_DOT_EDIT_ACTION,NATIVE_DOT_PROFILE_PAINT,NATIVE_DOT_PAINT_SCOPE} from './native-workspace-background';
+import {NATIVE_DOT_EDITOR,NATIVE_DOT_EDIT_ACTION,NATIVE_DOT_PROFILE_PAINT,NATIVE_DOT_PAINT_SCOPE} from './native-workspace-background';
 
 const documentOwnerKey=Symbol.for('code-codex:document-connection-owner:v2');
 const livePromptKey=Symbol.for('code-codex:compatibility-live-prompt:v1');
@@ -49,58 +49,27 @@ function nativeThreadAction(row: HTMLElement): HTMLElement | undefined {
  if (controls.length > 0) return controls.length === 1 ? controls[0] : undefined;
  return row.matches('button:enabled,a[href],[data-app-action-sidebar-thread-id][role="button"]:not([aria-disabled="true"]):not([data-sidebar-thread-actions-disabled="true"])') ? row : undefined;
 }
-function hasNativeDraft(): boolean {
+function hasUnboundDraft(thread: string): boolean {
  return activePageElements<HTMLElement>(document, '[data-codex-composer-root] :is(textarea,[contenteditable="true"])')
-  .some(node => visibleNative(node) && Boolean(
-   (node instanceof HTMLTextAreaElement ? node.value : node.textContent)?.trim() ||
-   node.querySelector('img') || node.closest('form')?.querySelector('[data-attachment-id]')));
+  .some(node => {
+   if (!visibleNative(node)) return false;
+   // Thread composers persist drafts under the native conversation key across navigation.
+   if (node.matches('[data-codex-composer-root][data-composer-placement="thread"] [data-codex-composer]')) {
+    const main = node.closest('main');
+    const markers = main && activePageElements<HTMLElement>(main, COMPOSER_THREAD_SELECTOR);
+    if (markers?.length === 1 && 'local:' + markers[0]!.dataset.aboveComposerConversationId === thread) return false;
+   }
+   return Boolean((node instanceof HTMLTextAreaElement ? node.value : node.textContent)?.trim() ||
+    node.querySelector('img') || node.closest('form')?.querySelector('[data-attachment-id]'));
+  });
 }
-function nativeNavigationBlocker(): string | undefined {
- if (hasNativeDraft()) return 'The active composer still has an unsent draft or attachment.';
- if (!activeNativeThread()) return 'The original conversation does not have a unique compatible return target.';
+function nativeNavigationBlocker(thread: string | null | undefined): string | undefined {
+ if (!thread) return 'The original conversation does not have a unique compatible return target.';
+ if (hasUnboundDraft(thread)) return 'An unsent draft or attachment is not bound to the original conversation.';
 }
 const liveQueueKey=Symbol.for('code-codex:compatibility-live-queue:v1');
 
-function hasVisibleActiveTurn():boolean {
- return activePageElements<HTMLElement>(document,'[data-codex-composer-root] button:is([data-testid="stop-button"],[aria-label="Stop"],[aria-label="停止"])').some(visibleNative);
-}
-
-function waitForLiveWindow(signal:AbortSignal, ownsDocument:()=>boolean, needsNavigation:boolean):Promise<boolean>{
- // Missing return targets only block the navigation steps, not the whole run.
- const waiting=()=>document.hidden||!document.hasFocus()?'compatibility.progressQueued':
-  hasVisibleActiveTurn()?'compatibility.progressTurn':needsNavigation&&hasNativeDraft()?'compatibility.progressDraft':undefined;
- if(!ownsDocument()||signal.aborted)return Promise.resolve(false);
- let reason=waiting();
- if(!reason)return Promise.resolve(true);
- updateCompatibilityProgress(reason);
- return new Promise(resolve=>{
-  const listener=new AbortController();
-  let frame=0;
-  const observer=new MutationObserver(()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;recheck();});});
-  function finish(value:boolean){
-   observer.disconnect();
-   cancelAnimationFrame(frame);
-   listener.abort();
-   resolve(value);
-  }
-  function recheck(){
-   if(!ownsDocument()||signal.aborted)return finish(false);
-   const next=waiting();
-   if(!next)return finish(true);
-   if(next!==reason)updateCompatibilityProgress(reason=next);
-  }
-  const options={signal:listener.signal};
-  window.addEventListener('focus',recheck,options);
-  window.addEventListener('blur',recheck,options);
-  document.addEventListener('visibilitychange',recheck,options);
-  signal.addEventListener('abort',recheck,options);
-  if (needsNavigation) document.addEventListener('input',recheck,options);
-  observer.observe(document.body,{subtree:true,childList:true,attributes:true,
-   attributeFilter:['aria-label','hidden','data-testid','aria-hidden','inert','data-app-shell-active-page','data-attachment-id','contenteditable']});
- });
-}
-
-export function offerLiveDotCheck(report:string, needsNavigation=false):void {
+export function offerLiveDotCheck(report:string):void {
  const owner=Reflect.get(window,documentOwnerKey);
  const slot=Reflect.get(window,Symbol.for('code-codex:application-menu-capability:v1'));
  if(!owner||owner.pending||typeof slot?.request!=='function'
@@ -120,7 +89,6 @@ export function offerLiveDotCheck(report:string, needsNavigation=false):void {
    Reflect.set(window,liveQueueKey,lifetime);
    const finish=showCompatibilityProgress(origin);
    try{
-    if(!await waitForLiveWindow(lifetime.signal,ownsDocument,needsNavigation)){finish('skipped');return;}
     updateCompatibilityProgress('compatibility.progressWaiting');
     const method='explorer.host.updates.observe';
     const params={scope:'live-dot',report};
@@ -183,13 +151,12 @@ function dismissNativePopup(): void {
 }
 
 async function inspectLiveDotPanel(): Promise<Pick<Check,'status'|'detail'>> {
- const panel = () => activePageElements<HTMLElement>(document,
-  `:is(${NATIVE_DOT_EDITOR},${NATIVE_DOT_CUSTOMIZE})`).find(visibleNative);
+ const panel = () => visibleDotPanels(document)[0];
  if (panel()) return inspectDotPanelsPaint(document);
  const controls = activePageElements<HTMLButtonElement>(document,
   'main button[data-orbit-profile-trigger]').filter(button=>!button.disabled&&visibleNative(button));
  const avatars = controls.length > 1 ? controls.filter(button=>button.matches('[class~="group/orbit-profile"] > [aria-expanded]')) : controls;
- const headers = activePageElements<HTMLButtonElement>(document,'button[data-dot-activity-header-control][aria-expanded]')
+ const headers = activePageElements<HTMLButtonElement>(document,'button:is([data-dot-sidebar],[data-dot-activity-header-control])[aria-expanded]')
   .filter(button=>!button.disabled&&visibleNative(button));
  const control = headers.length===1 ? headers[0] : avatars.length===1 ? avatars[0] : undefined;
  if (!control) return {status:'manual',detail:'A unique native Dot profile control was not available.'};
@@ -203,9 +170,12 @@ async function inspectLiveDotPanel(): Promise<Pick<Check,'status'|'detail'>> {
  try {
   control.click();
   const opened = await afterNativeMount(()=>Boolean(panel() || edit()));
-  if (opened && !panel()) edit()?.click();
-  paint = opened && await afterNativeMount(()=>Boolean(panel())) ? inspectDotPanelsPaint(document)
-   : {status:'manual',detail:'The native Dot profile panel did not mount.'};
+  if (opened && !panel()) {
+   edit()?.click();
+   await afterNativeMount(()=>Boolean(panel()));
+  }
+  paint = panel() ? inspectDotPanelsPaint(document)
+   : {status:'manual',detail:`The native Dot ${control===headers[0]?'sidebar':'profile'} panel did not mount (expanded=${control.ariaExpanded}, connected=${control.isConnected}).`};
  } finally {
   const surface=panel();
   if (surface?.matches(NATIVE_DOT_EDITOR)) dismissNativePopup();
@@ -238,7 +208,7 @@ export async function runLiveDotCheck(ids: readonly string[] = ['host.dot-tree-v
  if (!owner || owner.pending || !document.hasFocus() || document.querySelector('dialog:modal')) return result();
  const alreadyOnDot = mounted() || !!dotSetupRoot(document);
  if (!alreadyOnDot) {
-  const blocked = nativeNavigationBlocker() ??
+  const blocked = nativeNavigationBlocker(thread) ??
    (dot.length!==1 ? 'No unique native Dot destination was visible.' : undefined);
   if (blocked) {
    add(id,{status:'manual',detail:blocked});
@@ -257,10 +227,10 @@ export async function runLiveDotCheck(ids: readonly string[] = ['host.dot-tree-v
   tree.detail='Dot setup is awaiting the user. No authorization or configuration was changed.';
  } else if (opened) {
   // The tree and the profile label can mount on different frames of the same route.
-  const needsBadge = (ids.includes('host.dot-background-paint') || ids.includes('host.dot-panels-paint')) &&
+  const needsBadge = ids.includes('host.dot-background-paint') &&
    document.documentElement.matches(NATIVE_DOT_PAINT_SCOPE);
   await afterNativeMount(() => inspectDotTree(document).status === 'passed' &&
-   (!needsBadge || activePageElements<HTMLElement>(document,NATIVE_DOT_PROFILE_PAINT).some(visibleNative)));
+   (!needsBadge || activePageElements<HTMLElement>(document,NATIVE_DOT_PROFILE_PAINT).some(visibleDotPaint)));
   tree = inspectDotTree(document);
   if (ids.includes('host.dot-background-paint')) add('host.dot-background-paint', inspectDotBackgroundPaint(document));
   if (ids.includes('host.dot-panels-paint')) add('host.dot-panels-paint', await inspectLiveDotPanel());
@@ -291,7 +261,7 @@ async function runLiveSettingsPage(inspectPaint: () => void): Promise<Pick<Check
   inspectPaint();
   return {status:'passed',detail:'The original official Settings page was mounted and remained open.'};
  }
- const blocked = nativeNavigationBlocker();
+ const blocked = nativeNavigationBlocker(thread);
  if (blocked || !thread)
   return {status:'manual',detail:blocked??'The official conversation identity was not available.'};
  const menuLabel = /^(open settings|open profile menu|打开设置|打开个人资料菜单|打开个人信息菜单)$/i;
@@ -345,7 +315,7 @@ async function runLiveSettingsPage(inspectPaint: () => void): Promise<Pick<Check
   };
   // The settings content can mount before its active shell has replaced the retained toolbar.
   const canRestore = () => Reflect.get(window,documentOwnerKey) === owner &&
-   !owner.pending && document.hasFocus() && !document.querySelector('dialog:modal') && !hasNativeDraft();
+   !owner.pending && document.hasFocus() && !document.querySelector('dialog:modal') && !hasUnboundDraft(thread);
   const hasOriginalRow = () => nativeThreadRows().some(row=>
    row.getAttribute('data-app-action-sidebar-thread-id')===thread && !!nativeThreadAction(row));
   await afterNativeMount(() => !canRestore() || !settingsPage() || !!findOfficialBack() || hasOriginalRow());
@@ -383,7 +353,7 @@ export async function runLiveWindowChecks(ids:readonly string[],expected?:Return
  if(expected && !sameDocument(expected))return {document:documentObservation(),checks:[]};
  const owner=Reflect.get(window,documentOwnerKey);
  const allowed=()=>owner&&!owner.pending&&Reflect.get(window,documentOwnerKey)===owner&&document.hasFocus()
-  &&!document.querySelector('dialog:modal')&&!hasVisibleActiveTurn();
+  &&!document.querySelector('dialog:modal');
  const checks:Check[]=[];
  const record = (id: string, result: Pick<Check,'status'|'detail'>) => {
   if (ids.includes(id)) checks.push({id,...result,scope:'actual-host-confirmed-action'});
@@ -415,9 +385,16 @@ export async function runLiveWindowChecks(ids:readonly string[],expected?:Return
    updateCompatibilityProgress('compatibility.progressPreview');
    const id='host.preview-titlebar-clearance';
    const add=(status:Check['status'],detail:string)=>checks.push({id,status,detail,scope:'actual-host-confirmed-action'});
-   const tree=mountedExplorer() as (HTMLElement & {openCompatibilityPreview?(index:number,path:string):void})|undefined;
+   const getTree=()=>mountedExplorer() as (HTMLElement & {compatibilityPreviewReady?:boolean;openCompatibilityPreview?(index:number,path:string):void})|undefined;
+   const readyTree=()=>getTree()?.compatibilityPreviewReady!==false;
+   if(!readyTree())await afterNativeMount(readyTree);
+   const tree=getTree();
+   if(!allowed()||tree?.compatibilityPreviewReady===false){
+    add('manual','The active workspace or its preview surface is not ready.');
+    return;
+   }
    const rows=[...tree?.shadowRoot?.querySelectorAll<HTMLElement>('.tree-row[data-node-kind="file"]')??[]]
-    .filter(row=>row.checkVisibility()&&compatibilityPreviewFile(row.dataset.path??''));
+    .filter(row=>row.dataset.inaccessible!=='true'&&row.dataset.change!=='deleted'&&row.checkVisibility()&&compatibilityPreviewFile(row.dataset.path??''));
    const selected=rows.find(row=>row.getAttribute('aria-selected')==='true');
    const candidate=selected??(tree?.openCompatibilityPreview?rows[0]:undefined);
    const preview=()=>activePageElements(document,'main > *').find(node=>node.localName.startsWith('code-codex-main-preview-v'))?.shadowRoot;
@@ -430,9 +407,9 @@ export async function runLiveWindowChecks(ids:readonly string[],expected?:Return
     const active=tree?.shadowRoot?.activeElement;
     if(tree.openCompatibilityPreview)tree.openCompatibilityPreview(Number(candidate.dataset.index),path);
     else candidate.click();
-    const mounted=await afterNativeMount(()=>!!preview());
+    if(!tree.openCompatibilityPreview)await afterNativeMount(()=>!!tab(preview(),path));
     const root=preview();
-    if(mounted&&root&&tab(root,path)){
+    if(root&&tab(root,path)){
      const ready=await afterNativeMount(()=>!!root.querySelector('.preview-content')&&!root.querySelector('[aria-busy="true"]'),root);
      const result=!ready?{status:'manual' as const,detail:'The file preview did not report a rendered panel.'}
       :root.querySelector('.view-state.error,.view-state.unsupported')
@@ -445,8 +422,17 @@ export async function runLiveWindowChecks(ids:readonly string[],expected?:Return
       if(active instanceof HTMLElement&&active.isConnected)active.focus({preventScroll:true});
       add(restored?result.status:'issue',restored?result.detail+' The test tab closed.':'The test file preview did not close.');
      }else add('manual','The original preview ownership could not be confirmed.');
-    }else add('manual','The selected file did not mount a preview.');
+    }else add('manual','The selected file did not mount a matching preview tab in the active workspace.');
    }
+  });
+ }
+ const marketIds=['host.market-scroll-action','host.background-hover-playback'];
+ if(marketIds.some(id=>ids.includes(id))&&allowed()){
+  await runStep(marketIds,'The confirmed market operation did not finish.',async()=>{
+   updateCompatibilityProgress('compatibility.progressMarket');
+   const result=await exerciseMarket(allowed,ids.includes('host.background-hover-playback'));
+   record('host.market-scroll-action',result.scroll);
+   record('host.background-hover-playback',result.hover);
   });
  }
  const dotIds = ['host.dot-tree-visibility','host.dot-background-paint','host.dot-panels-paint'];
@@ -473,6 +459,8 @@ export async function runLiveWindowChecks(ids:readonly string[],expected?:Return
      try { record('host.settings-paint',inspectSettingsPaint(document)); }
      catch { record('host.settings-paint',{status:'issue',detail:'The mounted Settings paint could not be inspected.'}); }
     });
+    if (settings.status !== 'passed' && !checks.some(c=>c.id==='host.settings-paint'))
+     record('host.settings-paint',settings);
    });
   }
  };
@@ -508,15 +496,6 @@ export async function runLiveWindowChecks(ids:readonly string[],expected?:Return
    settings={status:'manual',detail:settings.detail+' The official theme change and restoration were not exercised.'};
   }
   record('host.live-appearance-setting',settings);
- }
- const marketIds=['host.market-scroll-action','host.background-hover-playback'];
- if(marketIds.some(id=>ids.includes(id))&&allowed()){
-  await runStep(marketIds,'The confirmed market operation did not finish.',async()=>{
-   updateCompatibilityProgress('compatibility.progressMarket');
-   const result=await exerciseMarket(allowed,ids.includes('host.background-hover-playback'));
-   record('host.market-scroll-action',result.scroll);
-   record('host.background-hover-playback',result.hover);
-  });
  }
  }finally{
   window.removeEventListener('error',resize);

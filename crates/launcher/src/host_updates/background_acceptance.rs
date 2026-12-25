@@ -70,9 +70,9 @@ impl Session {
     }
 }
 
-pub(super) async fn run(cancel: &CancellationToken) -> io::Result<Value> {
+pub(super) async fn run(cancel: &CancellationToken, manual: bool) -> io::Result<Value> {
     let browser = crate::system_browser::executable(false)?;
-    wait_for_idle_launch(cancel).await?;
+    if !manual { wait_for_idle_launch(cancel).await?; }
     let catalog = crate::plugin_store::catalog().map_err(|error| io::Error::other(error.message))?;
     let identity = |p: &crate::plugin_store::Package| json!({"id":p.id,"version":p.version});
     let packages = catalog.iter().filter(|p| p.capabilities.iter().any(|capability| capability == "background"))

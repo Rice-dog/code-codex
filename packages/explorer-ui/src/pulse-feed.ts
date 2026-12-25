@@ -1,4 +1,4 @@
-import {texts,translator,type Target} from './pulse-language';
+import {texts,translator,type Target,type TranslationLog} from './pulse-language';
 
 const subscriptions='code-codex:pulse-subscriptions:v1';
 const defaults=['OpenAI','sama','thsottiaux','elonmusk','SpaceX','AnthropicAI','NASA'];
@@ -30,7 +30,7 @@ function request<T>(req:IDBRequest<T>):Promise<T>{
 }
 const fresh=(p:Post)=>p.ts>Date.now()-lifetime;
 export function feed(read:Reader,update:(batch:Post[])=>void,error:(message:string)=>void,
- language:{target:()=>Target,paint:()=>void},onChecked:()=>void){
+ language:{target:()=>Target,paint:()=>void},onChecked:()=>void,log?:TranslationLog){
  const dbName='code-codex-pulse-v1';
  const open=indexedDB.open(dbName,1);
  open.onupgradeneeded=()=>open.result.createObjectStore('feeds');
@@ -56,7 +56,7 @@ export function feed(read:Reader,update:(batch:Post[])=>void,error:(message:stri
  }
  // Release the polling lock before calling the translator. Merge into the latest
  // snapshot so a late result cannot resurrect removed or expired posts.
- const pending=new Set<string>(),engine=translator();
+ const pending=new Set<string>(),engine=translator(log);
  const translated=new Map<string,string>();
  async function localize(key:string){
   const target=language.target(),task=key+':'+target;
@@ -82,8 +82,9 @@ export function feed(read:Reader,update:(batch:Post[])=>void,error:(message:stri
     if(complete)translated.set(task,head);
     records.set(key,c);channel.postMessage(key);
     if(target===language.target())language.paint();
+   log?.('saved',{target,count:result.size});
    });
-  }catch{ /* The original remains readable. Retry on the next feed cycle. */ }
+  }catch(e){if(!closed)log?.('failed',{stage:'cache',target,error:(e as Error).name});}
   finally{pending.delete(task);}
  }
  async function sync(h:string,checked:number){

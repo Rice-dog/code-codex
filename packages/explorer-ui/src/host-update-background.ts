@@ -167,7 +167,7 @@ function paintResult(nodes: Element[], label: string, includeBottomBorder = fals
     : {status:'passed',detail:`No extra paint on ${label}.`};
 }
 
-const visibleDotPaint = (node: Element) => node.getBoundingClientRect().width > 0 && node.checkVisibility({checkVisibilityCSS:true});
+export const visibleDotPaint = (node: Element) => node.getBoundingClientRect().width > 0 && node.checkVisibility({checkVisibilityCSS:true});
 
 export function dotSetupRoot(doc:Document):Element|undefined {
   const marker=activePageElements(doc,DOT_SETUP_MARKERS).find(node=>!node.closest('[inert],[role="dialog"],[popover]')&&visibleDotPaint(node));
@@ -229,11 +229,15 @@ export function inspectDotTree(doc: Document): ProbeResult {
     : {status:'passed',detail:'The active native Dot conversation has no visible file tree.'};
 }
 
+export function visibleDotPanels(doc: Document) {
+  return activePageElements<HTMLElement>(doc,`:is(${NATIVE_DOT_CUSTOMIZE},${NATIVE_DOT_EDITOR})`).filter(visibleDotPaint);
+}
+
 export function inspectDotPanelsPaint(doc: Document): ProbeResult {
   if (!doc.documentElement.matches(NATIVE_DOT_PAINT_SCOPE)) {
     return {status:'manual',detail:'An active background and native Dot conversation are required.'};
   }
-  const surfaces = activePageElements(doc,`:is(${NATIVE_DOT_CUSTOMIZE},${NATIVE_DOT_EDITOR})`).filter(visibleDotPaint);
+  const surfaces = visibleDotPanels(doc);
   const backings = activePageElements(doc,`:is(${NATIVE_DOT_TOOL_DECORATION},${NATIVE_DOT_BROWSER_BACKING},${NATIVE_DOT_EDITOR_SCRIM})`).filter(visibleDotPaint);
   if (!surfaces.length && !backings.length) return {status:'manual',detail:'Open a native Dot panel to inspect its paint.'};
   const paint = paintResult(backings,'Dot editor and tool decoration');

@@ -1,5 +1,5 @@
 import {feed,parseHandle,type Post,type Reader} from './pulse-feed';
-import {texts,type Target} from './pulse-language';
+import {texts,type Target,type TranslationLog} from './pulse-language';
 import {style} from './pulse-style';
 import {sortableRail} from './pulse-order';
 
@@ -35,6 +35,7 @@ interface Options{
  zh:()=>boolean;
  read:Reader;
  subscribeLanguage:(listener:()=>void)=>()=>void;
+ translation?:TranslationLog;
  error:(message:string)=>void;
 }
 export function mount(env:Options){
@@ -56,7 +57,7 @@ export function mount(env:Options){
  let sorting:ReturnType<typeof sortableRail>|undefined;
  let mode='',timer=0,closing=0,top=0,left=0,selected='',bar:Animation|undefined;
  const target=():Target=>env.zh()?'zh':'en';
- const store=feed(env.read,refresh,env.error,{target,paint},showChecked);
+ const store=feed(env.read,refresh,env.error,{target,paint},showChecked,env.translation);
  const message=(p:Post)=>p.translations?.[target()]??p.text;
  function content(p:Post,preview=false){
   const item=preview&&!p.text&&p.quote?p.quote:p;
@@ -240,7 +241,7 @@ export function mount(env:Options){
  };
  dialog.onclick=()=>dialog.close();
  dialog.onclose=()=>dialog.replaceChildren();
- trigger.onclick=()=>{if(mode&&mode!=='toast')close();else{top=left=0;list();store.translate();}};
+ trigger.onclick=()=>{if(mode&&mode!=='toast')close();else{top=left=0;unread.clear();badge();list();store.translate();}};
  const ac=new AbortController(),signal=ac.signal;
  function avatarSettled(e:Event){
   const image=e.target;
