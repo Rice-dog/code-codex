@@ -203,6 +203,8 @@ export function inspectAccountExecution(globals:Record<symbol,unknown>):{owner:P
     return {owner,route:result(false,'Contract mismatch: the active native selection or execution map is invalid.')};
   const selected=choices[thread]??'host';
   const actual=nativeRoutes![thread]??'host';
+  if(status.sendBlocked&&selected!==actual&&status.error?.startsWith('ACCOUNT_SELECTION_RESTORING:'))
+    return {owner,route:unavailable('The saved account is being restored. The execution route is not confirmed yet.')};
   if(status.sendBlocked)return {owner,route:result(false,'The account adapter has blocked sending. Verify route recovery.')};
   if(actual!==selected||status.executionSelected&&status.executionSelected!==actual||!status.deferredSelection&&status.selected&&status.selected!==actual)return {owner,route:result(false,'The saved account differs from the mounted route while sending is allowed.')};
   return {owner,route:result(true,'The visible conversation’s saved account and mounted route agree. No request was sent.')};

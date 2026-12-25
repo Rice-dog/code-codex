@@ -9,7 +9,7 @@ import { type AccountsInfo, type AccountRequest } from './features/accounts/cont
 
 const paint=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
 const events=()=>Reflect.get(window,Symbol.for('code-codex:runtime-events:v1')).events as import('./runtime-events').RuntimeEvent[];
-
+const confirmed=(stage:string)=>events().filter(e=>e.details.stage===stage).at(-1)?.outcome==='confirmed';
 const thread='01653276-4bc1-7e43-91c1-134d9a22ee22';
 const assert=(condition:unknown,stage:string)=>{if(!condition)throw Error(stage);};
 async function rejects(job:Promise<unknown>,code:string){
@@ -73,8 +73,9 @@ export async function runAccountAcceptance(){
   }catch(error){rows[name]={status:'issue',detail:String(error).slice(0,250)};}
   finally{root.remove();}
  }
- await run('selector','Composer account menu, child route, queued admission, host restoration and draft preservation.',async({adapter,info,ports},root)=>{
+ await run('selector','Composer account menu, child route, queued admission, avatar privacy, host restoration and draft preservation.',async({adapter,info,ports},root)=>{
   const selector=new ComposerAccountSelector(adapter,()=>{});
+  const hide='code-codex:account-hide-composer-email:v1',avatars='code-codex:account-avatars:v1';
   try{
    let job:Promise<unknown>|undefined;
    const select=adapter.select.bind(adapter);adapter.select=(id)=>job=select(id);
@@ -82,10 +83,12 @@ export async function runAccountAcceptance(){
    button.click();document.querySelector<HTMLElement>('[data-account-id="B"]')!.click();await job;
    await adapter.prepareSend();await ports.admit(thread);
    assert(adapter.status().selected==='B'&&info.nativeRoutes![thread]==='B','child selection');
+   localStorage.setItem(hide,'true');localStorage.setItem(avatars,JSON.stringify({'email:b@example.test':{initial:'X',ink:'#123456',fill:'#abcdef',rim:'#070809'}}));
    selector.update();selector.open();
+   assert(button.hasAttribute('data-hide-account-email')&&button.querySelector('.account-avatar')?.textContent==='X'&&document.querySelector('[data-account-id="B"] .account-email')?.textContent==='b@example.test','avatar privacy');
    document.querySelector<HTMLElement>('[data-account-id="host"]')!.click();await job;
    assert(adapter.status().selected==='host'&&!info.nativeRoutes![thread]&&root.querySelector('textarea')!.value==='draft','host restoration');
-  }finally{selector.dispose();}
+  }finally{selector.dispose();localStorage.removeItem(hide);localStorage.removeItem(avatars);}
  });
  await run('route','Failed route preparation blocks sending, explicit retry recovers, active task retains its executor until queued admission.',async({adapter,ports,info})=>{
   await adapter.select('B');ports.fail=true;await rejects(adapter.select('C'),'ACCOUNT_NATIVE_ROUTE');
@@ -96,25 +99,22 @@ export async function runAccountAcceptance(){
   ports.active=false;ports.notify({method:'turn/completed',params:{threadId:thread,turn:{id:'turn',status:'completed'}}});
   await ports.admit(thread);assert(info.nativeRoutes![thread]==='B'&&info.selected[thread]==='B','queued selection');
  });
- await run('compact','Observe the original compact lifecycle without submitting another turn.',async({ports})=>{
-  const start=events().length;
-  for(const method of ['item/started','item/completed'])ports.notify({method,params:{threadId:thread,turnId:'turn',item:{type:'contextCompaction'}}});
-  const compact=events().slice(start).filter(e=>e.action==='account.native-compaction');
-  assert(compact.map(e=>e.outcome).join()==='started,completed'&&!ports.starts&&!ports.compacts,'compact lifecycle');
- });
- await run('continuation','Continue the same conversation once after terminal exhaustion. No replay on duplicate or retrying notifications.',async({adapter,ports})=>{
+ for(const compact of [false,true])await run(compact?'compact':'continuation',
+  compact?'Retry only the original compact operation after terminal quota exhaustion. No user turn.':'Continue the same conversation once after terminal exhaustion. No replay on duplicate or retrying notifications.',async({adapter,ports})=>{
   await adapter.select('B');adapter.setAutoContinue(true);
   ports.active=true;ports.notify({method:'turn/started',params:{threadId:thread,turn:{id:'turn'}}});
+  if(compact)ports.notify({method:'item/started',params:{threadId:thread,turnId:'turn',item:{type:'contextCompaction'}}});
   ports.notify({method:'error',params:{threadId:thread,turnId:'turn',willRetry:true,error:{codexErrorInfo:'usageLimitExceeded'}}});
   assert(!ports.starts&&!ports.compacts&&adapter.status().selected==='B','retry in progress');ports.active=false;
   const end={method:'turn/completed',params:{threadId:thread,turn:{id:'turn',status:'failed',error:{codexErrorInfo:'usageLimitExceeded'}}}};
   ports.notify(end);
   await paint();
-  ports.notify(end);assert(ports.starts===1&&ports.compacts===0&&ports.continued==='C'&&adapter.status().selected==='C'&&!adapter.status().preparing,'continuation');
+  ports.notify(end);assert(ports.starts===Number(!compact)&&ports.compacts===Number(compact)&&ports.continued==='C'&&adapter.status().selected==='C'&&!adapter.status().preparing,'continuation');
   ports.notify({method:'turn/started',params:{threadId:thread,turn:{id:'resumed'}}});
+  if(compact)for(const method of ['item/started','item/completed'])ports.notify({method,params:{threadId:thread,turnId:'resumed',item:{type:'contextCompaction'}}});
   ports.notify({method:'turn/completed',params:{threadId:thread,turn:{id:'resumed',status:'completed'}}});
   await paint();
-  assert(ports.starts===1&&!ports.compacts&&adapter.status().selected==='C','terminal receipt');
+  assert(confirmed('continuation-terminal')&&(!compact||confirmed('compact-terminal')),'terminal receipt');
  });
  await run('reset-dialog','Available, expired and empty states, expiry display, arm/cancel, confirm, duplicate suppression and quota refresh on the simulated host.',async({adapter,ports,quota},root)=>{
   const store=adapter.usage;
@@ -128,7 +128,7 @@ export async function runAccountAcceptance(){
   button.click();const next=use();assert(next.textContent===label,'fresh confirmation');
   const reads=ports.reads;next.click();next.click();assert(next.disabled,'busy');
   const receipt=await store.consumeCard('host','sample',crypto.randomUUID());
-  assert(receipt==='reset'&&ports.posts===1&&ports.reads===reads+2&&store.assets('host').availableCount===0&&store.remaining('host').fiveHour===100&&!!dialog()?.querySelector('p'),'confirmed refresh');
+  assert(confirmed('reset-post-read')&&receipt==='reset'&&ports.posts===1&&ports.reads===reads+2&&store.assets('host').availableCount===0&&store.remaining('host').fiveHour===100&&!!dialog()?.querySelector('p'),'confirmed refresh');
   button.click();assert(assetControl('host','reset',store,button).getAttribute('aria-disabled')==='true','empty');
  });
  await run('reset-errors','Owner drift, uncertain receipt retention, already-redeemed, no-credit and ineligible outcomes using isolated services only.',async({adapter,ports,quota})=>{
@@ -143,7 +143,7 @@ export async function runAccountAcceptance(){
   assert(ports.childPosts===4&&ports.starts===0,'child submission count');
  });
  for(const name of ['primary','management'])await run(name,name==='primary'?
-  'Production promotion menu: native busy refusal, cancellation, retry and changed owner readback with a simulated Bridge.':
+  'Production promotion menu: native busy refusal, pending send fence, cancellation, retry and changed owner readback with a simulated Bridge.':
   'Production panel: verify only the selected login, reauthorize, cancel sign-in and remove one fixture account without touching its neighbor.',async({adapter,info,quota},root)=>{
   const capability=Symbol.for('code-codex:accounts-capability:v1'),session=Symbol.for('code-codex:multi-account-runtime:v1');
   const log:string[]=[];let attempt=0;
@@ -183,9 +183,10 @@ export async function runAccountAcceptance(){
     await action('primary.start');assert(state.error==='ACCOUNT_TURN_ACTIVE'&&info.owner.id==='owner','active promotion');
     await action('primary.start');assert(!shadow.querySelector<HTMLElement>('.accounts-primary-cancel')!.hidden,'pending cancel');
     const send=root.querySelector<HTMLButtonElement>('[aria-label="Send message"]')!;
-    let sent=0;send.onclick=()=>{sent++;};
+    let sent=0;send.onclick=()=>{sent++;};send.click();assert(!sent,'send while pending');
     click('.accounts-primary-cancel');await paint();send.click();assert(sent===1&&!info.primarySwitch&&log.includes('cancel'),'cancel and restore send');
     await action('primary.start');assert(info.owner.id==='B'&&shadow.querySelector('[data-host=true]')?.textContent?.includes(target.email!)&&attempt===3,'identity readback');
+    assert(confirmed('identity-readback'),'primary result receipt');
    }else{
     await action('verify');target.reauthorizationRequired=true;window.dispatchEvent(new Event('code-codex:account-identity-changed'));await paint();
     await action('login');await action('login.cancel');await action('remove');
@@ -201,23 +202,22 @@ export async function runAccountAcceptance(){
   send.onclick=()=>{sent++;};
   try{send.click();send.click();assert(prepared===1&&!sent,'duplicate send gate');}finally{gate.dispose();}
   release();
-  const banner=new NativeUsageBanner('owner',()=>true),selector=new ComposerAccountSelector(adapter,()=>{});
+  const banner=new NativeUsageBanner(),selector=new ComposerAccountSelector(adapter,()=>{});
   try{
-
+   banner.setEnabled(true);
    for(const voice of [false,true,false]){
     const page=document.createElement('div');page.dataset.appShellActivePage='true';page.dataset.codexComposerRoot='';
     page.innerHTML=`<div>limit</div><span><button data-codex-intelligence-trigger="true" data-composer-navigation-target="reasoning">Model</button></span><button aria-label="${voice?'Stop recording':'Send message'}">Control</button>`;
     const card=page.firstElementChild!;
-    const fiber={stateNode:{},child:{type:()=>{},memoizedProps:{sendBlocked:true,canShowUsageBanners:true,rateLimit:{account_id:'owner',rate_limit_upsell:{banner_type:'rate_limit_reached',ctas:[]}}},child:{type:()=>{},memoizedProps:{stackOnNarrow:true,title:'',content:'',customCtas:[]},child:{stateNode:card}}}};
+    const fiber={stateNode:{},child:{type:()=>{},memoizedProps:{sendBlocked:true,canShowUsageBanners:true,rateLimit:{rate_limit_upsell:{banner_type:'rate_limit_reached',ctas:[]}}},child:{type:()=>{},memoizedProps:{stackOnNarrow:true,title:'',content:'',customCtas:[]},child:{stateNode:card}}}};
     fiber.stateNode={current:fiber};Reflect.set(page,'__reactFiber$isolated',fiber);
     root.replaceChildren(page);await paint();
     selector.update();
-    banner.update(page.querySelector<HTMLButtonElement>('[data-codex-intelligence-trigger]')!,null,true);
     assert(getComputedStyle(card).display==='none'&&page.lastElementChild!.getClientRects().length,'voice banner');
     assert(!sent&&root.querySelectorAll('[data-account-trigger]').length===1,'remount or late send');
    }
-   banner.dispose();assert(root.firstElementChild!.firstElementChild!.getClientRects().length,'banner restore');
-  }finally{selector.dispose();banner.dispose();}
+   banner.setEnabled(false);assert(root.firstElementChild!.firstElementChild!.getClientRects().length,'banner restore');
+  }finally{selector.dispose();banner.setEnabled(false);}
  });
  return rows;
 }

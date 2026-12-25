@@ -1,41 +1,17 @@
 {
-  "version": "0.7.52",
-  "previousVersion": "0.7.46",
+  "version": "0.7.53",
+  "previousVersion": "0.7.52",
   "newPluginIds": [],
   "zh-CN": [
     [
-      "兼容检测",
-      "任务运行中也可实测，原对话托管的草稿和附件不阻止切页。修复 Dot 浮层漏检及后台检测先完成时误报结果未保存的问题。"
-    ],
-    [
-      "启动动画与兼容检测",
-      "修复淡出时视频跳回开头的问题。文件预览检测等待当前工作区就绪，切换任务取消的旧目录请求不再误报失败。"
-    ],
-    [
-      "X新闻打开即已读",
-      "点击右上角心跳图标打开面板，即可清除所有账号当前的未读标记。收到新动态时会再次提醒。"
-    ],
-    [
-      "修复 X新闻翻译",
-      "翻译器失效时自动重建并补译动态，保留已有译文。运行信息新增翻译状态和错误原因。"
+      "插件更新",
+      "同步插件资源和兼容检测规则。升级后将自动获取已启用插件的对应版本，保留原有设置。"
     ]
   ],
   "en": [
     [
-      "Compatibility checks",
-      "Run live checks during tasks with native conversation drafts and attachments. Recognize floating Dot panels and save the confirmed result when a background check finishes first."
-    ],
-    [
-      "Startup animation and compatibility checks",
-      "Prevent the video from looping during fade-out. Preview checks use the ready workspace, and cancelled directory reads from previous tasks no longer report failures."
-    ],
-    [
-      "Mark X News as read on open",
-      "Open the feed from the pulse icon to clear unread indicators across all accounts. New posts will still trigger alerts."
-    ],
-    [
-      "X News translation recovery",
-      "Recreate a failed translator and translate missing posts while keeping cached translations. Runtime Information now reports translation status and errors."
+      "Plugin updates",
+      "Updated plugin resources and compatibility checks. Enabled plugins update automatically after upgrade and keep their settings."
     ]
   ]
 }
