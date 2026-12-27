@@ -1176,7 +1176,7 @@ export class CodeCodexElement extends HTMLElement {
             this.#setState("incompatible", compatibility.reason);
             return;
         }
-        this.#workspaceSession.bridge = new ExplorerBridge(bootstrap.token ?? "", bootstrap.binding, bootstrap.receiver);
+        this.#workspaceSession.bridge = new ExplorerBridge(bootstrap.token ?? "", bootstrap.binding, bootstrap.receiver, undefined, !bootstrap.token);
         this.#unsubscribe = this.#workspaceSession.bridge.subscribe((notification) => this.#onNotification(notification.method, notification.params));
         if (!this.#workspaceSession.bridge.available) {
             this.#setState("error", "NO_BRIDGE");
@@ -1204,6 +1204,8 @@ export class CodeCodexElement extends HTMLElement {
                 this.setHomeViewActive(false);
                 if (!this.isConnected)
                     this.#moveHost(document.body, null);
+                runtimeEvent("file-tree", "lifecycle", "detached", { hidden: document.hidden });
+                if (!document.hidden) window.__codeCodexInject?.();
                 return;
             }
             this.#disposeDisconnected();
@@ -1464,7 +1466,7 @@ export class CodeCodexElement extends HTMLElement {
         if (!bridge?.available) throw new Error('Code-Codex is disconnected');
         return bridge.request('explorer.login.startup.set', { enabled });
     }
-    async disable(): Promise<void> {
+    async disable(reason = "programmatic"): Promise<void> {
         if (this.#disableButton.disabled)
             return;
         this.#fileactionsSettings.closeContextMenu(false);
@@ -1532,7 +1534,7 @@ export class CodeCodexElement extends HTMLElement {
         await this.#reconcilePersistedWindowTransparency();
         this.#previewWorkspace.purgePreviewTabs(false);
         dismissExplorerForSession();
-        window.dispatchEvent(new Event("code-codex:dismiss"));
+        runtimeEvent("file-tree", "lifecycle", "dismissed", { reason });
         this.#workspaceSession.generation += 1;
         this.#tracker.stop();
         const bridge = this.#workspaceSession.bridge;
@@ -1702,7 +1704,7 @@ export class CodeCodexElement extends HTMLElement {
             this.#setState("incompatible", compatibility.reason);
             return;
         }
-        const bridge = new ExplorerBridge(bootstrap.token ?? "", bootstrap.binding, bootstrap.receiver);
+        const bridge = new ExplorerBridge(bootstrap.token ?? "", bootstrap.binding, bootstrap.receiver, undefined, !bootstrap.token);
         this.#workspaceSession.bridge = bridge;
         this.#unsubscribe = bridge.subscribe((notification) => this.#onNotification(notification.method, notification.params));
         if (!bridge.available) {
@@ -2161,7 +2163,7 @@ export class CodeCodexElement extends HTMLElement {
             for (const previewer of PREVIEWER_DEFINITIONS) {
                 this.#previewerButtons.get(previewer.id)?.addEventListener("click", () => this.#togglePreviewer(previewer));
             }
-            this.#disableButton.addEventListener("click", () => void this.disable());
+            this.#disableButton.addEventListener("click", event => void this.disable(event.isTrusted ? "close button" : "synthetic click"));
             this.#fileFilterInput.addEventListener("input", () => this.#treeinteractionSettings.applyFileFilter(this.#fileFilterInput.value));
             this.#fileFilterInput.addEventListener("keydown", (event) => this.#treeinteractionSettings.onFileFilterKeyDown(event));
             this.#refreshButton.addEventListener("click", () => this.refresh());
@@ -2538,8 +2540,15 @@ export class CodeCodexElement extends HTMLElement {
     #recovery?: { generation: number; result: Promise<boolean> } | undefined;
     recoverWorkspace(): Promise<boolean> {
         const { bridge, context, generation } = this.#workspaceSession;
-        if (!bridge || !context?.rootPath || !this.#canUseBridge(bridge, generation))
+        if (!bridge || !this.#canUseBridge(bridge, generation))
             return Promise.resolve(false);
+        if (!context?.rootPath) {
+            const thread = this.#workspaceSession.threadId;
+            if (this.#state === "error" && this.#homeViewActive && thread &&
+                (this.#nativeReconnectMarker?.manualWorkspace || resolveActiveThread() === thread))
+                void this.#switchThread(thread, true);
+            return Promise.resolve(false);
+        }
         if (this.#recovery?.generation === generation) return this.#recovery.result;
         const { threadId } = context;
         const current = () => this.#workspaceSession.matches(bridge, context, generation) &&
@@ -2960,7 +2969,7 @@ export class CodeCodexElement extends HTMLElement {
             action.textContent = copy.action;
             action.addEventListener("click", () => {
                 if (this.#state === "incompatible") {
-                    void this.disable();
+                    void this.disable("incompatible view");
                 }
                 else if (this.#workspaceSession.threadId)
                     void this.#switchThread(this.#workspaceSession.threadId, true);

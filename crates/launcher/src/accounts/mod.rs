@@ -146,6 +146,10 @@ impl Default for AccountService {
     }
 }
 impl AccountService {
+    pub(crate) async fn has_lease(&self) -> bool {
+        !self.state.lock().await.is_empty()
+    }
+
     pub async fn decode_payload(
         &self,
         params: Value,
@@ -461,13 +465,17 @@ impl AccountService {
                             "Authorize this connection before reading its quota.",
                         )
                     })?;
+                // A revoked connection waits for explicit verification or completed sign-in.
+                if presentation::reauthorization_required(&root,&id)? {
+                    return Err(AccountError::new("ACCOUNT_AUTH_REQUIRED","Sign in again to check this connection."));
+                }
                 // Startup and reads share the connection-local lane, never the registry lock.
                 drop(all);
                 let observe=async {
                 let worker=credential_worker::acquire(self,&root,&owner.id,&id,&current).await?;
                 // Verify the native backend's current credential without forcing
                 // network workspace discovery for an already fresh identity.
-                let observed=credentials::observe_managed(&worker,&expected,None,presentation::reauthorization_required(&root,&id)?).await;
+                let observed=credentials::observe_managed(&worker,&expected,None,false).await;
                 if !current()||host::observe(endpoint).await?.id!=owner.id{return Err(AccountError::new("ACCOUNT_QUERY_STALE","The account owner changed during the quota identity check."))}
                 {
                     let all=tokio::time::timeout(std::time::Duration::from_secs(15),self.state.lock()).await.map_err(|_|AccountError::new("ACCOUNT_REQUEST_BUSY","The identity observation could not acquire its account state."))?;
@@ -477,7 +485,17 @@ impl AccountService {
                 }
                 let account=observed?;
                 identity::check(&account,Some(&expected))?;
-                let raw = worker.request("account/rateLimits/read", json!({})).await?;
+                let quota = worker.request("account/rateLimits/read", json!({})).await;
+                if quota.as_ref().is_err_and(|e| e.code=="ACCOUNT_AUTH_REQUIRED") {
+                    let all=self.state.lock().await;
+                    let state=all.get(&owner.id).filter(|s| current()
+                        && s.workers.get(&id).is_some_and(|w|Arc::ptr_eq(w,&worker))
+                        && !s.login.as_ref().is_some_and(|v|v.0==id)
+                        && s.registry.connections.iter().any(|c|c.id==id && c.email.as_ref()==Some(&expected)))
+                        .ok_or_else(||AccountError::new("ACCOUNT_QUERY_STALE","The quota connection changed during the read."))?;
+                    presentation::observe(&root,&id,&quota,Some(&expected),&state.registry.connections)?;
+                }
+                let raw = quota?;
                 let consumed = if action=="reset.consume" {
                     let card=text(&params,"cardId")?;let key=text(&params,"idempotencyKey")?;
                     if card.len()>256||(key.len()!=36||key.chars().enumerate().any(|(i,c)|if matches!(i,8|13|18|23){c!='-'}else{!c.is_ascii_hexdigit()})){return Err(AccountError::protocol("Invalid reset redemption identity."));}

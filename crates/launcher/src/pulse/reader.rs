@@ -97,7 +97,10 @@ impl Page {
         }
     }
     async fn read(&mut self, job: &Job) -> io::Result<Value> {
-        let url = format!("https://x.com/{}", job.user);
+        let url = match &job.root {
+            Some(id) => format!("https://x.com/{}/status/{id}", job.user),
+            None => format!("https://x.com/{}", job.user),
+        };
         let nav = self.call("Page.navigate", json!({"url":url})).await?;
         if nav.get("errorText").is_some() {
             return Err(io::Error::other("Public profile navigation failed."));
@@ -118,7 +121,10 @@ impl Page {
                     if p["type"] == "Document" && addr.eq_ignore_ascii_case(&url) {
                         document = Some(id.to_owned())
                     } else if matches!(p["type"].as_str(), Some("Fetch" | "XHR"))
-                        && is_timeline(addr, &job.user)
+                        && match &job.root {
+                            Some(id) => is_detail(addr, id),
+                            None => is_timeline(addr, &job.user),
+                        }
                     {
                         timeline = Some(id.to_owned())
                     } else {
@@ -156,9 +162,16 @@ fn decode(response: &Value, dynamic: bool, job: &Job) -> io::Result<Option<Value
 fn decode_body(body: &str, dynamic: bool, job: &Job) -> io::Result<Option<Value>> {
     let instructions = if dynamic {
         let mut data: Value = serde_json::from_str(body)?;
+        if let Some(root) = &job.root {
+            return super::thread(&data, job, root)
+                .map(Some)
+                .ok_or_else(invalid);
+        }
         data.pointer_mut(super::TIMELINE)
             .ok_or_else(invalid)?
             .take()
+    } else if job.root.is_some() {
+        return Ok(None);
     } else if let Some(v) = super::timeline(body) {
         v
     } else {
@@ -168,17 +181,24 @@ fn decode_body(body: &str, dynamic: bool, job: &Job) -> io::Result<Option<Value>
         .map(Some)
         .ok_or_else(invalid)
 }
-fn timeline_request(addr: &str, user: &str) -> Option<(url::Url, Value)> {
+fn public_request(addr: &str, operation: &str) -> Option<(url::Url, Value)> {
     let url = url::Url::parse(addr).ok()?;
     if !matches!(
         url.origin().ascii_serialization().as_str(),
         "https://api.x.com" | "https://x.com"
-    ) || !url.path().ends_with("/UserOriginalsTimeline")
+    ) || !url.path().ends_with(operation)
     {
         return None;
     }
     let vars: Value =
         serde_json::from_str(&url.query_pairs().find(|(k, _)| k == "variables")?.1).ok()?;
+    Some((url, vars))
+}
+fn is_detail(addr: &str, id: &str) -> bool {
+    public_request(addr, "/TweetDetail").is_some_and(|(_, v)| v["focalTweetId"] == id)
+}
+fn timeline_request(addr: &str, user: &str) -> Option<(url::Url, Value)> {
+    let (url, vars) = public_request(addr, "/UserOriginalsTimeline")?;
     vars["screenName"]
         .as_str()?
         .eq_ignore_ascii_case(user)

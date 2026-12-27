@@ -4,13 +4,13 @@ const subscriptions='code-codex:pulse-subscriptions:v1';
 const defaults=['OpenAI','sama','thsottiaux','elonmusk','SpaceX','AnthropicAI','NASA'];
 const previousDefaults=['GoogleDeepMind','thsottiaux'].map(last=>JSON.stringify(['elonmusk','OpenAI','sama','AnthropicAI','SpaceX','NASA',last]));
 const ordered='code-codex:pulse-manual-order:v1';
-const minute=60000, lifetime=72*60*minute;
+const minute=60000, tick=10000, burst=5*minute, lifetime=72*60*minute;
 type Author={handle:string,name:string,avatar:string|null};
 type Photo={img:string,alt:string|null,video:boolean};
-export type Post=Author&{id:string,ts:number,lang?:string,text:string,images:Photo[],quote?:Post,translations?:Partial<Record<Target,string>>};
+export type Post=Author&{id:string,root?:string,ts:number,lang?:string,text:string,images:Photo[],quote?:Post,translations?:Partial<Record<Target,string>>};
 type Batch={account:Author,posts:Post[]}|{unavailable:true};
 type Cache={account?:Author,posts:Post[],checked:number,failed:boolean};
-export type Reader=(handle:string,seen:string[])=>Promise<Batch>;
+export type Reader=(handle:string,seen:string[],root?:string,burst?:boolean)=>Promise<Batch>;
 const valid=/^[a-zA-Z0-9_]{1,15}$/;
 export function parseHandle(input:string){
  const h=input.trim().replace(/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\//i,'').replace(/^@/,'').split(/[/?#]/)[0]!;
@@ -38,6 +38,8 @@ export function feed(read:Reader,update:(batch:Post[])=>void,error:(message:stri
  const channel=new BroadcastChannel(dbName);
  // A quiet check updates only the timestamp, under the same account lock.
  const stamp=(key:string)=>dbName+':checked:'+key;
+ const replyStamp=(key:string)=>dbName+':replies:'+key;
+ const lastReply=(key:string)=>Number(localStorage.getItem(replyStamp(key)));
  const lastCheck=(key:string,c:Cache)=>Math.max(c.checked,Number(localStorage.getItem(stamp(key))));
  const records=new Map<string,Cache>();
  let handles=accounts(true),closed=false,timer=0,running=false;
@@ -87,6 +89,11 @@ export function feed(read:Reader,update:(batch:Post[])=>void,error:(message:stri
   }catch(e){if(!closed)log?.('failed',{stage:'cache',target,error:(e as Error).name});}
   finally{pending.delete(task);}
  }
+ // A single final check covers replies posted between the last tick and expiry.
+ function roots(posts:Post[],last:number){
+  const cutoff=Math.max(last,Date.now()-tick)-burst;
+  return posts.filter(p=>!p.root&&p.ts>cutoff);
+ }
  async function sync(h:string,checked:number){
   const key=h.toLowerCase();
   if(!active(key))return;
@@ -99,30 +106,44 @@ export function feed(read:Reader,update:(batch:Post[])=>void,error:(message:stri
     records.set(key,c);
     if(initialized)update([]);
    }
-   if(checked<c.checked+minute){void localize(key);return;}
-   const prior=c.posts.filter(fresh),ids=new Set(prior.map(p=>p.id));
-   const result=await read(h,[...ids]).catch(()=>({unavailable:true} as const));
-   if(!active(key))return;
-   const added:Post[]=[];
-   let changed=prior.length!==c.posts.length;
-   if('account' in result){
-    for(const post of result.posts){
+   const profile=checked>=c.checked+minute;
+   const last=lastReply(key);
+   if(!profile&&checked<last+tick)return;
+   const prior=c.posts.filter(fresh),ids=new Set(prior.map(p=>p.id)),added:Post[]=[];
+   function merge(posts:Post[]){
+    for(const post of posts){
      if(!fresh(post)||ids.has(post.id))continue;
      ids.add(post.id);added.push(post);
     }
-    const a=result.account;
-    changed ||= c.failed||added.length>0||a.handle!==c.account?.handle||a.name!==c.account.name||a.avatar!==c.account.avatar;
-    c={account:a,posts:added.length?added.concat(prior):prior,failed:false,checked};
-   }else{
-    changed ||= !c.failed;
-    c={...c,posts:prior,checked,failed:true};
    }
-   if(!changed){
-    localStorage.setItem(stamp(key),String(checked));
+   let changed=prior.length!==c.posts.length;
+   if(profile){
+    const result=await read(h,[...ids]).catch(()=>null);
+    if(!active(key))return;
+    if(result&&'account' in result){
+     merge(result.posts);
+     const a=result.account;
+     changed ||= c.failed||a.handle!==c.account?.handle||a.name!==c.account.name||a.avatar!==c.account.avatar;
+     c={account:a,posts:prior,failed:false,checked};
+    }else{
+     changed ||= !c.failed;
+     c={...c,posts:prior,checked,failed:true};
+    }
+   }
+   const watch=roots(checked>=last+tick?added.concat(prior):added,last);
+   for(const root of watch){
+    const result=await read(h,[...ids],root.id,root.ts+burst>checked).catch(()=>null);
+    if(!active(key))return;
+    if(result&&'account' in result)merge(result.posts);
+   }
+   if(watch.length)localStorage.setItem(replyStamp(key),String(checked));
+   if(!changed&&!added.length){
+    if(profile)localStorage.setItem(stamp(key),String(checked));
     records.set(key,c);
-    void localize(key);
+    if(profile)void localize(key);
     return;
    }
+   c.posts=added.concat(prior);
    await save(key,c);
    if(!active(key))return;
    records.set(key,c);
@@ -133,11 +154,15 @@ export function feed(read:Reader,update:(batch:Post[])=>void,error:(message:stri
  }
  const report=(e:unknown)=>{if(!closed)error('Pulse storage: '+String(e));};
  const due=(h:string)=>(records.get(h.toLowerCase())?.checked??0)+minute;
+ function nextReply(h:string){
+  const key=h.toLowerCase(),c=records.get(key),last=lastReply(key);
+  return c&&roots(c.posts,last).length?last+tick:Infinity;
+ }
  function poll(){
   if(running||closed)return;
   clearTimeout(timer);
   running=true;
-  const checked=Date.now(),queue=handles.filter(h=>due(h)<=checked);
+  const checked=Date.now(),queue=handles.filter(h=>due(h)<=checked||nextReply(h)<=checked);
   // Bootstrap with a known working public profile before untested or failed ones.
   const first=queue.findIndex(h=>records.get(h.toLowerCase())?.failed===false);
   if(first>0)queue.unshift(...queue.splice(first,1));
@@ -152,7 +177,7 @@ export function feed(read:Reader,update:(batch:Post[])=>void,error:(message:stri
    // Align restored and newly followed accounts without re-reading any early.
    const now=Date.now(),deadline=Math.max(...handles.map(due));
    timer=window.setTimeout(poll,handles.some(h=>!records.has(h.toLowerCase()))?0:
-    now-checked>=minute?minute:Math.max(0,deadline-now));
+    Math.max(0,Math.min(now-checked>=minute?now+minute:deadline,...handles.map(nextReply))-now));
   },e=>{
    running=false;report(e);
    if(!closed)timer=window.setTimeout(poll,minute);
@@ -183,7 +208,7 @@ export function feed(read:Reader,update:(batch:Post[])=>void,error:(message:stri
   const subscribed=new Set(accounts().map(h=>h.toLowerCase()));
   keys.forEach((id,i)=>{
    const key=String(id),c=values[i] as Cache;
-   if(!subscribed.has(key)){store.delete(id);localStorage.removeItem(stamp(key));return;}
+   if(!subscribed.has(key)){store.delete(id);localStorage.removeItem(stamp(key));localStorage.removeItem(replyStamp(key));return;}
    c.checked=lastCheck(key,c);
    const posts=c.posts.filter(fresh);
    if(posts.length!==c.posts.length){c.posts=posts;store.put(c,id);}
@@ -194,7 +219,7 @@ export function feed(read:Reader,update:(batch:Post[])=>void,error:(message:stri
  void restore().catch(report).finally(poll);
  return {
   translate(){engine.prime(language.target());for(const key of records.keys())void localize(key);},
-  lastChecked:()=>Math.max(0,...handles.map(h=>records.get(h.toLowerCase())?.checked??0)),
+  lastChecked:()=>Math.max(0,...handles.map(h=>Math.max(records.get(h.toLowerCase())?.checked??0,lastReply(h.toLowerCase())))),
   authors:()=>handles.map(handle=>{
    const c=records.get(handle.toLowerCase());
    return {...(c?.account??{name:handle,avatar:null}),handle,failed:c?.failed,loading:!c?.account&&!c?.failed};
@@ -215,7 +240,7 @@ export function feed(read:Reader,update:(batch:Post[])=>void,error:(message:stri
   },
   unfollow(h:string){
    localStorage.setItem(subscriptions,JSON.stringify(accounts().filter(a=>a!==h)));
-   localStorage.removeItem(stamp(h.toLowerCase()));
+   localStorage.removeItem(stamp(h.toLowerCase()));localStorage.removeItem(replyStamp(h.toLowerCase()));
    void save(h.toLowerCase()).catch(report);reload();
   },
   close(){

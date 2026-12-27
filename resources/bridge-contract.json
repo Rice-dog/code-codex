@@ -9,6 +9,10 @@
       "effect": "mode-dependent"
     },
     {
+      "name": "explorer.runtime.retire",
+      "effect": "session-state"
+    },
+    {
       "name": "explorer.runtime.check",
       "effect": "read"
     },
@@ -243,6 +247,18 @@
     {
       "name": "explorer.welcome.consume",
       "effect": "session-state"
+    },
+    {
+      "name": "explorer.pulse.read",
+      "effect": "read"
+    },
+    {
+      "name": "explorer.host.updates.preference",
+      "effect": "preference-write"
+    },
+    {
+      "name": "explorer.host.updates.observe",
+      "effect": "diagnostic-write"
     },
     {
       "name": "explorer.host.updates.status",

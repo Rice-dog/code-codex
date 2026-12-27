@@ -26,12 +26,12 @@ try{
   const realTimeout=window.setTimeout.bind(window);
   let delay;
   window.setTimeout=(fn,ms,...args)=>{
-   if(ms>=59000){delay=ms;poll=fn;return 1;}
+   if(ms===10000||ms>=59000){delay=ms;poll=fn;return 1;}
    return realTimeout(fn,ms,...args);
   };
   const mount=window[Symbol.for('code-codex:plugin-modules:v1')].get('pulse').exports.mount;
   const a={name:'<b>Safe</b>',handle:'sample',avatar:null};
-  const post=(id,ts=now)=>({...a,id,text:'test <input> '+id,images:[],ts});
+  const post=(id,ts=now-600000)=>({...a,id,text:'test <input> '+id,images:[],ts});
   const events=[];let stale=false;
   let zh=true,change,requests=0,offline=false,models=0,disposed=0,gesture=false;
   Object.defineProperty(window,'Translator',{configurable:true,value:{async create({targetLanguage:to}){
@@ -80,7 +80,7 @@ try{
   check(writes===0&&Number(localStorage.getItem('code-codex-pulse-v1:checked:sample'))===now,'quiet refresh only writes a timestamp');
   IDBObjectStore.prototype.put=put;
   check(requests===count,'no duplicate translation');offline=true;
-  batch=[post('4',now+5000),post('4',now+5000),post('1')];await tick();
+  batch=[post('4',now-420000),post('4',now-420000),post('1')];await tick();
   check(q('.toast .notice')?.dataset.id==='4','new item');
   check(q('.notice .words').textContent.startsWith('test'),'original on failure');offline=false;
   q('.toast').dispatchEvent(new PointerEvent('pointerenter'));
@@ -173,6 +173,30 @@ try{
   button.click();check(!badge.hidden,'closing preserves new unread');
   button.click();check(badge.hidden&&panel.querySelectorAll('.entry').length===3,'reopen marks new post read without losing history');
   stop3();db.close();
+  localStorage.setItem(key,'["thread"]');
+  let profilesRead=0,details=0;
+  const author={...a,handle:'thread'};
+  const original={...post('100',now),...author},reply={...post('101',now+1000),...author,root:'100'};
+  const stop4=mount({...options,read:async(h,ids,root,burst)=>{
+   if(!root){profilesRead++;return {account:author,posts:[original]};}
+   check(root===original.id&&ids.includes('100'),'only follow originals');
+   details++;
+   if(details===1)return {account:author,posts:[]};
+   check(burst===(now<original.ts+300000),'keep guest only for active window');
+   if(details>2)check(ids.includes(reply.id),'persist seen self-reply');
+   return {account:author,posts:[reply,reply]};
+  }});
+  await wait(90);
+  const dot=document.querySelector('[data-code-codex-pulse]');
+  check(details===1&&delay===10000&&dot.querySelector('i').hidden,'silent bootstrap and immediate detail');
+  now+=10000;poll();await wait(90);
+  check(details===2&&profilesRead===1&&!dot.querySelector('i').hidden,'reply without profile reread');
+  dot.click();check(document.querySelector('[data-code-codex-owned=pulse]').shadowRoot.querySelectorAll('.entry').length===2,'one reply entry');
+  now+=10000;poll();await wait(90);
+  check(details===3&&dot.querySelector('i').hidden,'no repeat notification');
+  now=original.ts+300000;poll();await wait(90);
+  check(details===4&&delay===60000,'last check releases guest');
+  await tick();check(details===4&&profilesRead===3,'back to profile only');stop4();
   const base=['elonmusk','OpenAI','sama','AnthropicAI','SpaceX','NASA'];
   for(const saved of [null,[...base,'GoogleDeepMind'],[...base,'thsottiaux'],['GoogleDeepMind','sample'],[]]){
    if(saved===null)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(saved));

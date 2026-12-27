@@ -2,6 +2,7 @@ export type AccountRequest=<T=unknown>(params:Record<string,unknown>)=>Promise<T
 export interface AccountConnection {id:string;label:string;email:string|null;plan:string|null;reauthorizationRequired?:boolean;api?:{baseUrl:string;model:string;models?:string[]};}
 export interface PrimarySwitch {state:string;targetEmail?:string;authorizationRequired?:boolean;operationId?:string;stage?:string;elapsedMs?:number;errorCode?:string|null;formerPrimaryPreserved?:boolean;authorizationRequested?:boolean;recovery?:string|null;}
 export interface AccountsInfo {
+ verifiedLogin?:string|null;
  owner:{id:string;label:string;plan?:string|null};
  profile:{actions?:string[];version:string;initial:string;shared:string;managerExport:string;senderExport:string;dispatcherExport:string};
  connections:AccountConnection[];selected:Record<string,string>;activeConversations:string[];sharedConversations?:string[];

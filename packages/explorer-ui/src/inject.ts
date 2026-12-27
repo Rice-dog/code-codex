@@ -41,13 +41,11 @@ import {observeNativeStructure} from './native-structure-changes';
 import {canRetainWorkspaceMount, NATIVE_PAGE_SLOT, workspaceAnchor, UPDATE_MOUNT_READY} from './host-update-mount';
 import {
   clearExplorerDismissalForSession,
-  dismissExplorerForSession,
   isExplorerDismissedForSession,
 } from "./session-state";
 
 import { UI_TAG_SUFFIX, UI_VERSION } from "./core/configuration/ui-identity";
 export const EXPLORER_TAG = `code-codex-${UI_TAG_SUFFIX}`;
-const DISMISS_EVENT = "code-codex:dismiss";
 const RESELECTION_LISTENER_STATE = Symbol.for("code-codex:reselection-listener:v1");
 const SHELL_LAYOUT_STYLE_SELECTOR = 'style[data-code-codex-shell-layout="codex-26.715"]';
 const PARTICLE_BACKGROUND_STYLE_SELECTOR = 'style[data-code-codex-particle-background="v1"]';
@@ -327,8 +325,6 @@ html[${GLOW_HORIZON_BACKGROUND_ATTRIBUTE}] [data-code-codex-glow-horizon-layer] 
 const nativePaintTargets=new NativePaintTargets(document);
 let remountObserver: {disconnect():void} | undefined;
 let remountFrame: number | undefined;
-let remountEnabled = true;
-let dismissListenerInstalled = false;
 
 function versionParts(version: string): number[] {
   return version.split(".").map((part) => {
@@ -543,8 +539,10 @@ function installGlowHorizonBackgroundStyle(): void {
 
 function revealExplorer(): CodeCodexElement | null {
   if (isNativeDotView()) return null;
-  if (sessionDismissed()) clearExplorerDismissalForSession();
-  remountEnabled = true;
+  if (sessionDismissed()) {
+    clearExplorerDismissalForSession();
+    runtimeEvent("file-tree", "lifecycle", "reopened", { reason: "menu" });
+  }
   installRemountObserver();
   const explorer = injectExplorer();
   if (canShowExplorer() && explorer?.isConnected && explorer.dataset.collapsed === "true") explorer.collapse(false);
@@ -691,14 +689,14 @@ function retireRemountObserver(): void {
   nativePaintTargets.clear();
   if (remountFrame !== undefined) cancelAnimationFrame(remountFrame);
   remountFrame = undefined;
-  if (dismissListenerInstalled) {
-    window.removeEventListener(DISMISS_EVENT, disableRemount);
-    dismissListenerInstalled = false;
-  }
+  document.removeEventListener("visibilitychange", resumeExplorer);
+  window.removeEventListener("focus", resumeExplorer);
 }
 
-function disableRemount(): void {
-  dismissExplorerForSession();
+function resumeExplorer(): void {
+  if (document.hidden || sessionDismissed()) return;
+  const tree = document.querySelector(EXPLORER_TAG);
+  if (!tree || tree.hasAttribute("data-home-view-hidden")) scheduleMountReconciliation();
 }
 
 function sessionDismissed(): boolean {
@@ -731,7 +729,7 @@ function isValidatedLocalSidebarClick(event: MouseEvent): boolean {
 function restoreAfterConversationReselection(event: MouseEvent): void {
   if (!sessionDismissed() || !isValidatedLocalSidebarClick(event)) return;
   clearExplorerDismissalForSession();
-  remountEnabled = true;
+  runtimeEvent("file-tree", "lifecycle", "reopened", { reason: "sidebar" });
   installRemountObserver();
   scheduleMountReconciliation();
 }
@@ -760,7 +758,7 @@ function installReselectionListener(): void {
 }
 
 function scheduleMountReconciliation(): void {
-  if (remountFrame !== undefined || !remountEnabled) return;
+  if (remountFrame !== undefined) return;
   remountFrame = requestAnimationFrame(() => {
     remountFrame = undefined;
     if (window.__codeCodexInject !== injectExplorer) {
@@ -772,12 +770,10 @@ function scheduleMountReconciliation(): void {
 }
 
 function installRemountObserver(): void {
-  if (remountObserver || !document.documentElement || !remountEnabled) return;
+  if (remountObserver || !document.documentElement) return;
   remountObserver = observeNativeStructure(scheduleMountReconciliation);
-  if (!dismissListenerInstalled) {
-    dismissListenerInstalled = true;
-    window.addEventListener(DISMISS_EVENT, disableRemount);
-  }
+  document.addEventListener("visibilitychange", resumeExplorer);
+  window.addEventListener("focus", resumeExplorer);
 }
 
 export function installInjector(): void {

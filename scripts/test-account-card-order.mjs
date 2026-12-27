@@ -5,6 +5,7 @@ import {createServer} from 'node:http';import {resolve} from 'node:path';
 import {launchFixture} from './browser-fixture.mjs';
 const root=resolve(import.meta.dirname,'..'),out=resolve(root,'artifacts/account-card-order');await mkdir(out,{recursive:true});
 const source=`import './core/localization/runtime';import {applyLanguage} from './i18n';import {AccountList,accountListCss} from './features/accounts/account-list';import {ComposerAccountSelector} from './features/accounts/composer-selector';import {styles} from './styles';
+import {AccountUsageStore} from './features/accounts/quota';window.Quota=AccountUsageStore;
 window.s=fixture.attachShadow({mode:'open'});s.innerHTML='<style>'+styles+accountListCss+'</style><section class="accounts-panel" popover="manual" style="inset:auto;margin:0;left:32px;top:32px"><div class="accounts-list"></div></section>';
 window.calls=[];window.saves=[];window.failSave=false;window.info={owner:{id:'owner',label:'primary@example.test'},profile:{},connections:[{id:'B',label:'B',email:'b@example.test',reauthorizationRequired:true},{id:'C',label:'C',email:'c@example.test'},{id:'D',label:'D',email:'d@example.test'}],selected:{thread:'B'},activeConversations:[]};
 window.render=()=>cards.render(info,false);
@@ -24,6 +25,13 @@ const up=async(x,y)=>b.command('Input.dispatchMouseEvent',{type:'mouseReleased',
 const capture=async name=>{const r=await b.command('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});await writeFile(resolve(out,name+'.png'),Buffer.from(r.data,'base64'));};
 try{
  await wait(250);await b.evaluate("setLanguage({schema:1,locale:'zh-CN',revision:1,source:'menu'});render()");
+ await b.evaluate(`window.authError='ACCOUNT_USAGE_TIMEOUT';window.refreshes=0;window.useStore=new Quota(async()=>{refreshes++;if(authError)throw Error(authError);return {rateLimits:{primary:{windowDurationMins:300,usedPercent:25,resetsAt:Math.floor(Date.now()/1000)+3000},secondary:{windowDurationMins:10080,usedPercent:80,resetsAt:Math.floor(Date.now()/1000)+10000}}}},()=>cards.render(info,false,useStore));window.card=()=>s.querySelector('article[data-connection=C]');s.querySelector('button[data-account-action=menu][data-connection=C]').click();useStore.refresh(['C'])`);
+ await check('Timeout leaves the card and menu signed in',`card().dataset.authRequired==='false'&&!s.querySelector('[data-account-action=login]')`);
+ await b.evaluate(`authError='ACCOUNT_AUTH_REQUIRED';useStore.invalidate('C');useStore.refresh(['C'])`);
+ await check('Revocation immediately updates the border, dot and open menu',`card().dataset.authRequired==='true'&&getComputedStyle(card()).borderTopColor==='rgb(180, 35, 24)'&&getComputedStyle(card().querySelector('.accounts-login-dot')).backgroundColor==='rgb(180, 35, 24)'&&s.querySelector('[data-account-action=login]')?.textContent.includes('重新登录')`);
+ await b.evaluate(`useStore.retryUnavailable(['C']);useStore.refresh(['C']);authError='';useStore.invalidate('C');useStore.refresh(['C'])`);
+ await check('Verified login restores the card without a redundant background read',`refreshes===3&&card().dataset.signed==='true'&&card().dataset.authRequired==='false'&&!s.querySelector('[data-account-action=login]')&&useStore.diagnostics('C').phase==='ready'`);
+ await b.evaluate("useStore.dispose();cards.close();render()");
  await check('Only confirmed reauthorization status marks the complete card border',`s.querySelector('article[data-connection=B]').dataset.authRequired==='true'&&s.querySelector('article[data-connection=C]').dataset.authRequired==='false'&&getComputedStyle(s.querySelector('article[data-connection=B]')).borderTopColor==='rgb(180, 35, 24)'`);
  await b.evaluate(`s.querySelector('button[data-account-action=menu][data-connection=B]').click()`);
  await check('Known-email account exposes the existing reauthorization action',`s.querySelector('[data-account-action=login]').textContent.includes('重新登录')`);

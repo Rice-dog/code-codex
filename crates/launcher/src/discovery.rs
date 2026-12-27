@@ -1073,19 +1073,29 @@ fn open_locked_directory_ancestry(path: &Path) -> Result<Vec<File>, DiscoveryErr
     }
     ancestors
         .into_iter()
-        .map(|ancestor| open_locked_directory_nofollow(ancestor, false))
+        // Sibling renames need write sharing on their parent. Never share
+        // deletion of a path component or writes to the staging root itself.
+        .map(|ancestor| {
+            let share = if ancestor == path { FILE_SHARE_READ } else { FILE_SHARE_READ | FILE_SHARE_WRITE };
+            open_directory_nofollow(ancestor, false, share)
+        })
         .collect()
 }
 
 #[cfg(windows)]
 fn open_locked_directory_nofollow(path: &Path, write_dac: bool) -> Result<File, DiscoveryError> {
+    open_directory_nofollow(path, write_dac, FILE_SHARE_READ)
+}
+
+#[cfg(windows)]
+fn open_directory_nofollow(path: &Path, write_dac: bool, share: u32) -> Result<File, DiscoveryError> {
     let mut options = OpenOptions::new();
     options.read(true);
     if write_dac {
         options.access_mode(FILE_GENERIC_READ | WRITE_DAC);
     }
     let opened = options
-        .share_mode(FILE_SHARE_READ)
+        .share_mode(share)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)
         .map_err(|error| {
@@ -1940,6 +1950,12 @@ mod tests {
         std::fs::create_dir_all(&leaf).expect("path ancestry");
         let handles = open_locked_directory_ancestry(&leaf).expect("locked ancestry");
 
+        for parent in [root.path(), first.as_path()] {
+            let sibling = parent.join("other");
+            std::fs::create_dir(&sibling).unwrap();
+            std::fs::rename(sibling, parent.join("renamed")).expect("unrelated sibling rename");
+        }
+        assert!(std::fs::rename(&leaf, first.join("moved")).is_err());
         assert!(std::fs::rename(&first, &moved).is_err());
         drop(handles);
         std::fs::rename(&first, &moved).expect("rename after ancestry release");

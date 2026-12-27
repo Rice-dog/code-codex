@@ -1,11 +1,11 @@
-import {activePageElements, COMPOSER_THREAD_SELECTOR} from '../../adapters/codex-26.715';
+import {activePageElements, COMPOSER_THREAD_SELECTOR, RIGHT_PANEL_SELECTOR} from '../../adapters/codex-26.715';
 import {runtimeEvent} from '../../runtime-events';
 import {nativeFiberChain} from './native-model-menu';
 
 type Fiber = Record<string, any>;
 
 const COMPOSER = '[data-codex-composer-root]';
-const INACTIVE = '[data-app-shell-active-page="false"],[aria-hidden="true"],[inert]';
+const INACTIVE = RIGHT_PANEL_SELECTOR + ',[data-app-shell-active-page="false"],[aria-hidden="true"],[inert]';
 const LEGACY_HIDDEN = 'data-code-codex-usage-banner-hidden';
 const HIDDEN = 'data-code-codex-usage-banner-suppressed';
 
@@ -98,7 +98,7 @@ export class NativeUsageBanner {
     });
     this.#observer.observe(document.body, {
       childList: true, subtree: true, attributes: true,
-      attributeFilter: ['data-app-shell-active-page', 'data-codex-composer-root'],
+      attributeFilter: ['data-app-shell-active-page', 'data-app-shell-focus-area', 'data-codex-composer-root'],
     });
     this.#sync();
   }

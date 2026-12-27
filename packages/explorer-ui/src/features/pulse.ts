@@ -61,7 +61,7 @@ export class Pulse {
    this.runtime=requireCallable<typeof mount>('pulse','mount',pluginExport('pulse','mount'))({
     anchor:()=>shareAnchor(document),observe:attach=>observeShareAnchor(()=>{attach();this.guide.sync();}),zh:()=>parameterLanguage()==='zh',
     // Include the initial WebView startup, guest bootstrap and the overlapping profile read.
-    read:(handle,seen)=>this.bridge!.request('explorer.pulse.read',{handle,seen},60000),
+    read:(handle,seen,root,burst)=>this.bridge!.request('explorer.pulse.read',{handle,seen,root,burst},60000),
     subscribeLanguage,
     translation:(outcome,details)=>runtimeEvent('pulse','translation',outcome,details),
     error:this.notice

@@ -378,6 +378,7 @@ pub(super) async fn run(args: RunArgs) -> Result<(), AppError> {
         if !bridge.bind_verified_window_process(launched_pid) {
             tracing::warn!(event = "codex_window_process_binding_failed");
         }
+        let retirement = bridge.retirement();
         let cancellation = CancellationToken::new();
         let supervisor = supervise(
             endpoint,
@@ -395,7 +396,16 @@ pub(super) async fn run(args: RunArgs) -> Result<(), AppError> {
         tokio::pin!(supervisor);
         tokio::select! {
             biased;
-            supervisor_result = &mut supervisor => supervisor_result,
+            supervisor_result = &mut supervisor => {
+                // Dropping the original job guard would terminate Codex. The
+                // supervisor has released its services; only the guard stays.
+                if retirement.is_cancelled() {
+                    child.wait_for_exit().await.map_err(|error| LaunchFailure::ProcessWait {
+                        os_code: error.raw_os_error(), kind: error.kind(),
+                    })?;
+                }
+                supervisor_result
+            },
             job_result = child.wait_for_exit() => {
                 cancellation.cancel();
                 let supervisor_result = supervisor.await;
@@ -650,7 +660,7 @@ pub(super) async fn activate(args: ActivateArgs) -> Result<(), AppError> {
         "launcher",
         "activation lifetime",
         "attached",
-        json!({"code":"CC-SESSION-OWNER-001","pid":observed_process.pid(),"listenerProof":proof,"initiatingPortMatched":args.update_port==Some(port),"retainedHandle":true,"terminationRights":false,"idlePolicy":"recover-until-process-exit"}),
+        json!({"code":"CC-SESSION-OWNER-001","pid":observed_process.pid(),"listenerProof":proof,"initiatingPortMatched":args.update_port==Some(port),"retainedHandle":true,"terminationRights":false,"idlePolicy":"recover-until-retirement-or-process-exit"}),
     );
     record_renderer_port(port);
     record_listener_verified();
@@ -835,10 +845,12 @@ pub(super) async fn supervise(
     bridge
         .set_notification_sender(supervisor.notification_sender())
         .await;
+    let retirement = bridge.retirement();
     let signal_cancellation = cancellation.clone();
     let signal_task = tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
-            signal_cancellation.cancel();
+        tokio::select! {
+            _ = retirement.cancelled() => signal_cancellation.cancel(),
+            Ok(()) = tokio::signal::ctrl_c() => signal_cancellation.cancel(),
         }
     });
     let _update_monitor = crate::host_updates::start(cancellation.clone(), endpoint);

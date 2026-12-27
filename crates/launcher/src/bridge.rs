@@ -146,6 +146,7 @@ pub struct NativeBridge {
 }
 
 struct BridgeInner {
+    retirement: tokio_util::sync::CancellationToken,
     #[cfg(windows)]
     feedback: crate::feedback::FeedbackPanel,
     lan_remote: StdMutex<Option<Arc<crate::lan_remote::Engine>>>,
@@ -237,6 +238,10 @@ impl NativeBridge {
         };
         self.inner.accounts.request(params,workspace,login_notification,||self.ensure_epoch(epoch).is_ok()).await.map_err(Into::into)
     }
+    pub(crate) fn retirement(&self) -> tokio_util::sync::CancellationToken {
+        self.inner.retirement.clone()
+    }
+
     pub fn new(
         resolver: Option<AppServerClient>,
         manual_workspace: Option<Arc<Workspace>>,
@@ -245,6 +250,7 @@ impl NativeBridge {
     ) -> Self {
         Self {
             inner: Arc::new(BridgeInner {
+                retirement: tokio_util::sync::CancellationToken::new(),
                 #[cfg(windows)]
                 feedback: crate::feedback::FeedbackPanel::default(),
                 lan_remote: StdMutex::new(None),

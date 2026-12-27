@@ -194,7 +194,7 @@ export async function runAccountAcceptance(){
    }
   }finally{plugin.stop();Reflect.deleteProperty(window,capability);Reflect.deleteProperty(window,session);}
  });
- await run('composer','Duplicate clicks during preparation and disposal cannot send. Replaced composer and voice controls retain one selector. Only the matching exhaustion card is suppressed; disabling restores it.',async({adapter},root)=>{
+ await run('composer','Duplicate clicks during preparation and disposal cannot send. Side chat, composer replacement and voice controls retain one main selector. Only the matching exhaustion card is suppressed; disabling restores it.',async({adapter},root)=>{
   const send=root.querySelector<HTMLButtonElement>('[aria-label="Send message"]')!;
   let prepared=0,sent=0,release!:()=>void;
   adapter.prepareSend=()=>{prepared++;return new Promise<void>(resolve=>{release=resolve;});};
@@ -216,6 +216,13 @@ export async function runAccountAcceptance(){
     assert(getComputedStyle(card).display==='none'&&page.lastElementChild!.getClientRects().length,'voice banner');
     assert(!sent&&root.querySelectorAll('[data-account-trigger]').length===1,'remount or late send');
    }
+   const main=root.firstElementChild!,trigger=main.querySelector('[data-account-trigger]');
+   const side=document.createElement('aside');side.dataset.appShellFocusArea='right-panel';
+   side.innerHTML='<div data-codex-composer-root><textarea></textarea><button data-composer-navigation-target="reasoning">Side model</button></div>';
+   root.prepend(side);await paint();await paint();
+   assert(trigger?.isConnected&&trigger.checkVisibility()&&!side.querySelector('[data-account-trigger]'),'Side chat displaced the main selector');
+   side.remove();await paint();await paint();
+   assert(main.querySelector('[data-account-trigger]')===trigger,'Main selector changed on side chat close');
    banner.setEnabled(false);assert(root.firstElementChild!.firstElementChild!.getClientRects().length,'banner restore');
   }finally{selector.dispose();banner.setEnabled(false);}
  });

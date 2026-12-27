@@ -10,6 +10,11 @@ export function projectQuota(raw:unknown):unknown {
  const bucket=(v:unknown)=>{const b=object(v);return {...(Object.hasOwn(b,'credits')?{credits:assetProjection({rateLimits:b}).credits}:{}),limitId:typeof b.limitId==='string'?b.limitId.slice(0,100):null,normalModelSlug:typeof b.normalModelSlug==='string'?b.normalModelSlug.slice(0,160):null,primary:window(b.primary),secondary:window(b.secondary)};};
  return {...(Object.hasOwn(r,'ordinaryUsageAllowed')?{ordinaryUsageAllowed:typeof r.ordinaryUsageAllowed==='boolean'?r.ordinaryUsageAllowed:null}:{}),...(Object.hasOwn(r,'rateLimitResetCredits')?{rateLimitResetCredits:assetProjection(r).rateLimitResetCredits}:{}),rateLimits:bucket(r.rateLimits),rateLimitsByLimitId:Object.fromEntries(Object.entries(object(r.rateLimitsByLimitId)).slice(0,32).filter(([k])=>k.length<=100).map(([k,b])=>[k,bucket(b)]))};
 }
+// Notifications for other limit IDs must not retire a pending Codex read or change its retry deadline.
+function isAccountUpdate(raw:unknown):boolean {
+ const response=object(raw),limits=object(response.rateLimitsByLimitId),id=object(response.rateLimits).limitId;
+ return limits.codex!=null||id==='codex'||(!id&&!Object.keys(limits).length);
+}
 /** Duration, not primary/secondary position, identifies a quota window. */
 function quotaWindows(raw:unknown,modelSlug?:string):RecordValue[] {
  const response=object(raw),buckets=object(response.rateLimitsByLimitId),all=Object.values(buckets).map(object);
@@ -103,8 +108,9 @@ export class AccountUsageStore {
   return proof.ordinaryDenied?'exhausted':'unknown';
  }
  forgetCreditEvidence(id:string):void{this.#creditEvidence.delete(id);}
+ #requiresLogin(id:string):boolean{return id!=='host'&&this.#values.get(id)?.error?.startsWith('ACCOUNT_AUTH_REQUIRED:')===true;}
  retryUnavailable(ids:readonly string[]):void {
-  const failed=ids.filter(id=>this.#values.get(id)?.phase==='unavailable');
+  const failed=ids.filter(id=>this.#values.get(id)?.phase==='unavailable'&&!this.#requiresLogin(id));
   for(const id of failed)this.#dirty.add(id);
   this.refresh(failed);
  }
@@ -119,6 +125,9 @@ export class AccountUsageStore {
   this.observe(id,raw);
   return raw;
  }
+ observeNotification(id:string,raw:unknown):void{
+  if(isAccountUpdate(raw))this.observe(id,raw);
+ }
  observe(id:string,raw:unknown):void{
   if(this.#disposed)return;
   const before=this.#presentation(id);
@@ -132,7 +141,7 @@ export class AccountUsageStore {
   const v=object(raw),at=v.observedAtMs,revision=v.observationRevision;
   if(this.#disposed||typeof at!=='number'||!Number.isSafeInteger(at)||at<=0||at>this.now()+5000||typeof revision!=='number'||!Number.isSafeInteger(revision)||revision<=0)return;
   const key=at+':'+revision;
-  if(this.#cachedVersions.get(id)===key||at<=(this.#acceptedAt.get(id)??0))return;
+  if(this.#cachedVersions.get(id)===key||at<=(this.#acceptedAt.get(id)??0)||!isAccountUpdate(raw))return;
   this.#cachedVersions.set(id,key);
   this.diagnostic(id,'observed',{stage:'quota-observation',source:'relay-snapshot',observedAtMs:at,observationRevision:revision});
   const before=this.#presentation(id);
@@ -148,6 +157,7 @@ export class AccountUsageStore {
    const resetDue=this.#values.get(id)?.phase==='ready'&&(this.#values.get(id)?.nextRead??Infinity)<=this.now();
    if(this.#inUse.has(id)&&!resetDue&&!this.#dirty.has(id)&&this.now()-(this.#activeReads.get(id)??this.now())<30000)continue;
    const existing=this.#values.get(id);if(existing&&(existing.phase==='loading'||(existing.nextRead>this.now()&&!this.#dirty.has(id)&&!this.#inUse.has(id))))continue;
+   if(existing?.phase==='unavailable'&&this.#requiresLogin(id)&&!this.#dirty.has(id))continue;
    if(existing?.phase==='unavailable'&&existing.nextRead>this.now()&&!this.#dirty.has(id))continue;
    if(this.#inUse.has(id))this.#activeReads.set(id,this.now());
    this.#dirty.delete(id);this.#values.set(id,{...(existing?.raw?{raw:existing.raw}:{}),lastSuccessAt:existing?.lastSuccessAt,phase:'loading',checkedAt:existing?.checkedAt??this.now(),nextRead:Infinity});this.#queue.push(id);updated=true;

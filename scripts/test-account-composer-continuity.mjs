@@ -24,6 +24,20 @@ async function check(name,expression){const value=await browser.evaluate(express
 async function screenshot(name){const image=await browser.command('Page.captureScreenshot',{format:'png'});await writeFile(resolve(out,name),Buffer.from(image.data,'base64'))}
 try{
  await check('Verified initial composer has exactly one visible account control',`(async()=>{${settle}window.host=document.querySelector('[data-code-codex-account-selector]');return host.checkVisibility()&&document.querySelectorAll('[data-account-trigger]').length===1;})()`);
+ await check('Side chat never owns the main selector or its send lock',`(async()=>{
+  const side=document.createElement('aside');side.dataset.appShellFocusArea='right-panel';
+  side.innerHTML='<section data-codex-composer-root><textarea>Side draft</textarea><button data-composer-navigation-target="reasoning">Model</button><button aria-label="Send message">Send</button></section>';
+  composer.before(side);side.querySelector('textarea').focus();state.preparing=true;${settle}
+  const mainOnly=host.checkVisibility()&&composer.contains(host)&&send.inert&&!side.querySelector('[data-account-trigger]')&&!side.querySelector('button[aria-label]').inert;
+  state.preparing=false;selector.update();side.hidden=true;${settle}side.hidden=false;${settle}
+  const replacement=document.querySelector('#model-wrap').cloneNode(true);
+  document.querySelector('#model-wrap').replaceWith(replacement);${settle}
+  const kept=host.checkVisibility()&&host.nextElementSibling===replacement&&!send.inert;
+  side.removeAttribute('data-app-shell-focus-area');${settle}const ambiguous=!host.isConnected;
+  side.dataset.appShellFocusArea='right-panel';${settle}const restored=host.checkVisibility();
+  side.remove();${settle}
+  return mainOnly&&kept&&ambiguous&&restored&&host.checkVisibility()&&editor.value==='Preserved draft'&&state.selected==='B'&&!selections.length;
+ })()`);
  await check('Removing only the injected node remounts it without an account notification',`(async()=>{host.remove();${settle}return host.isConnected&&host.nextElementSibling.id==='model-wrap';})()`);
  await check('Send-to-thinking marker gap keeps the selected account visible and draft unchanged',`(async()=>{state.busy=true;selector.update();window.model=document.querySelector('[data-composer-navigation-target=reasoning]');model.removeAttribute('data-composer-navigation-target');model.removeAttribute('data-codex-intelligence-trigger');composer.removeAttribute('data-codex-composer-root');${settle}return host.checkVisibility()&&host.querySelector('.account-email').textContent==='child@example.test'&&editor.value==='Preserved draft'&&state.selected==='B';})()`);
  await check('Busy retained control opens a readable menu without changing account identity',`(()=>{host.querySelector('button').click();const menu=document.querySelector('[data-code-codex-account-popup]');return menu.querySelector('[data-account-id=host]').getAttribute('aria-disabled')==='true'&&menu.matches(':popover-open')&&state.selected==='B'&&selections.length===0;})()`);

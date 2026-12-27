@@ -1,7 +1,7 @@
 import catalog from '../../../resources/plugin-definitions.json';
 import {APPLICATION_MENU_ITEMS} from './contracts/application-menu-items';
 import type {ProbeResult} from './host-update-background';
-import {NATIVE_FIXED_TITLEBAR_SELECTOR} from './adapters/codex-26.715';
+import {NATIVE_FIXED_TITLEBAR_SELECTOR,RIGHT_PANEL_SELECTOR} from './adapters/codex-26.715';
 import {readPluginPins} from './components/plugin-pins';
 import {pluginIconIds,type PluginIconId} from './components/plugin-icons';
 import type {NativeAccountAdapter} from './features/accounts/native-adapter';
@@ -11,7 +11,14 @@ const unavailable = (detail:string):ProbeResult => ({status:'manual',detail});
 
 export function inspectComposerAccountLayout(anchor: HTMLButtonElement | undefined): ProbeResult {
   const composer = anchor?.closest('[data-codex-composer-root]');
-  const selector = composer?.querySelector('[data-code-codex-account-selector] button[data-account-trigger]');
+  const trigger = '[data-code-codex-account-selector] button[data-account-trigger]';
+  const selector = composer?.querySelector(trigger);
+  const runtime = Reflect.get(window,Symbol.for('code-codex:multi-account-runtime:v1'));
+  if (runtime?.enabled && runtime.adapter && !runtime.pending && composer) {
+    const visible = Array.from(document.querySelectorAll(trigger)).filter(button => button.checkVisibility());
+    if (visible.length !== 1 || visible[0] !== selector || selector?.closest(RIGHT_PANEL_SELECTOR))
+      return result(false,'Expected exactly one visible account selector in the main composer and none in side chat.');
+  }
   if (!anchor || !composer || !selector?.checkVisibility()) {
     return unavailable('A visible account selector and native model control are required.');
   }

@@ -102,6 +102,7 @@ struct RunLog {
     sequence: u64,
     dropped: u64,
     events: VecDeque<(u64,String)>,
+    lifecycle: VecDeque<u64>,
     bytes: usize,
     dirty: bool,
     storage_error: Option<String>,
@@ -200,18 +201,29 @@ impl RunLog {
             self.dirty = true;
             return;
         }
+        // Reserve sequence numbers only. Keep a single chronological copy in the normal byte budget.
+        if matches!((source,action), ("file-tree","lifecycle" | "workspace recovery") | ("renderer","file tree"))
+            || (source == "cdp" && action == "renderer supervisor" &&
+                matches!(details["phase"].as_str(), Some("session_ended" | "renderer_recovery_waiting" | "renderer_recovery_requalified"))) {
+            if self.lifecycle.len() == 32 { self.lifecycle.pop_front(); }
+            self.lifecycle.push_back(self.sequence);
+        }
         self.bytes += line.len();
         self.events.push_back((self.sequence,line));
         if self.bytes > MAX_BYTES - 16 * 1024 {
             // Remove an oldest batch, avoiding rewriting the entire file on every new event.
+            let mut saved = Vec::new();
+            let mut pinned = self.lifecycle.iter().copied().peekable();
             while self.bytes > MAX_BYTES * 4 / 5 {
-                if let Some(old) = self.events.pop_front() {
+                let Some(old) = self.events.pop_front() else { break };
+                if pinned.next_if_eq(&old.0).is_some() {
+                    saved.push(old);
+                } else {
                     self.bytes -= old.1.len();
                     self.dropped += 1;
-                } else {
-                    break;
                 }
             }
+            for event in saved.into_iter().rev() { self.events.push_front(event); }
         }
         self.dirty = true;
     }
@@ -314,7 +326,7 @@ pub fn begin(mode: &str) {
         started_at,
         sequence: 0,
         dropped: 0,
-        events: VecDeque::new(),
+        events: VecDeque::new(), lifecycle: VecDeque::new(),
         bytes: 0,
         dirty: true,
         storage_error: location_error,
@@ -559,7 +571,7 @@ mod tests {
             started_at: 1000,
             sequence: 0,
             dropped: 0,
-            events: VecDeque::new(),
+            events: VecDeque::new(), lifecycle: VecDeque::new(),
             bytes: 0,
             dirty: true,
             storage_error: None,
@@ -612,7 +624,8 @@ mod tests {
     fn trims_oldest_complete_events_under_five_mb() {
         let directory=tempfile::tempdir().unwrap();
         let mut log = fixture(directory.path().to_owned());
-        log.push("test","before retention","passed",json!({}));
+        for n in 0..33 { log.push("file-tree","lifecycle","dismissed",json!({"index":n})); }
+        log.push("cdp","renderer supervisor","observed",json!({"phase":"session_ended"}));
         let initial=log.snapshot(None);let bytes=initial.persist().unwrap();
         let previous=PersistedLog{id:log.id.clone(),sequence:log.sequence,dropped:log.dropped,bytes,header:initial.header};
         for i in 0..3000 {
@@ -633,7 +646,9 @@ mod tests {
             .map(|s| serde_json::from_str(s).unwrap())
             .collect();
         assert_eq!(lines.last().unwrap()["details"]["n"], 2999);
-        assert!(lines[1]["details"]["n"].as_u64().unwrap() > 0);
+        assert_eq!(lines[1]["details"]["index"], 2);
+        assert_eq!(lines[32]["details"]["phase"], "session_ended");
+        assert!(lines[33]["details"]["n"].as_u64().unwrap() > 0);
     }
     #[test]
     fn failure_summary_survives_trimming_and_oversized_errors_keep_core_evidence() {

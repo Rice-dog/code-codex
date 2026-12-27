@@ -1,5 +1,5 @@
 import '../core/localization/runtime';
-import { EXPLORER_TAG, installInjector } from '../inject';
+import { installInjector } from '../inject';
 import { ExplorerBridge,getBootstrapConfig } from '../bridge';
 import { initializeRendererStorage } from '../renderer-storage';
 import {connectAccounts,requestAccounts,suspendAccounts} from '../host/bridge/accounts';
@@ -35,7 +35,12 @@ export function startApplication(): void {
   if(prior?.version===version&&prior.binding===binding){
     // The same document can survive a native session loss. Keep its account
     // and application owners, but restore the workspace revoked on disconnect.
-    if(binding) document.querySelector<import('./explorer-element').CodeCodexElement>(EXPLORER_TAG)?.recoverWorkspace();
+    const owner = window.__codeCodexRuntimeOwner;
+    if (binding && owner?.version === version) {
+      const tree = owner.inject() as import('./explorer-element').CodeCodexElement | null;
+      runtimeEvent('file-tree', 'lifecycle', 'reconnected', { mounted: !!tree });
+      void tree?.recoverWorkspace();
+    }
     return;
   }
   if(prior){const a=prior.version.split('.').map(Number),b=version.split('.').map(Number);let comparison=0;for(let i=0;i<3;i++){if(a[i]!==b[i]){comparison=a[i]!>b[i]!?1:-1;break;}}if(comparison>0)return;prior.cancel();}
@@ -80,7 +85,13 @@ async function startOwnedApplication(current:()=>boolean,commitAccounts:()=>void
     // candidate transport before retiring the previous connection or its tasks.
     await storageBridge.request('explorer.language.get',{},5000);
     if(!current()||newerActivationCommitted(bootstrap.activationEpoch)){storageBridge.dispose();return;}
-    if(!await replaceDocumentConnection(()=>({dispose:()=>storageBridge.dispose()}),async()=>{
+    if(!await replaceDocumentConnection(()=>({dispose(){
+      // The owner marks the old binding retired at the end of the commit.
+      queueMicrotask(()=>{
+        if(documentBindingRetired(bootstrap.binding))storageBridge.retire();
+        storageBridge.dispose();
+      });
+    }}),async()=>{
       if(!current())throw Error('CC-START-HANDOFF-RETIRED: A newer activation owns startup.');
     },bootstrap.token,true,bootstrap.binding,true)){storageBridge.dispose();return;}
   }catch(error){
