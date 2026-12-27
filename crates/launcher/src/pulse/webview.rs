@@ -180,6 +180,7 @@ fn pump(
                 let raw = take_pwstr(ptr);
                 if matches!(name, "requestWillBeSent" | "responseReceived")
                     && !raw.contains("/UserOriginalsTimeline?")
+                    && !raw.contains("/TweetDetail?")
                     && !raw.contains("/activate.json")
                     && !raw.contains("\"Document\"")
                 {
@@ -313,6 +314,7 @@ const PROFILE_BATCH: &str = r#"
   });
   preconnect.observe(document,{childList:true,subtree:true});
   const shape=null;
+  const detail=null;
   window.fetch = function(input, init) {
     const href = input.url || String(input);
     if (shape && href.startsWith('https://api.x.com/') &&
@@ -333,14 +335,15 @@ const PROFILE_BATCH: &str = r#"
         const vars = JSON.parse(url.searchParams.get('variables'));
         if (request.method === 'GET' && typeof vars?.screenName === 'string') {
           window.fetch = send;
-          window.readPublicProfile = handle => {
-            url.searchParams.set('variables', JSON.stringify({...vars, screenName:handle}));
-            // Drain the response so Network.loadingFinished delivers the body to Rust.
-            void load(new Request(url.href, request));
+          const query = (handle, root) => {
+            const target = root ? new URL(detail.path,url) : url;
+            const options = root ? {...detail.vars,focalTweetId:root} : {...vars,screenName:handle};
+            target.searchParams.set('variables',JSON.stringify(options));
+            return new Request(target,request);
           };
-          // The hidden page only supplies the request. Rust consumes the first reply too.
-          void load(request);
-          return new Promise(()=>{});
+          window.readPublicProfile = (handle,root) => load(query(handle,root));
+          const root = location.hash.slice(1);
+          return send.call(window, root ? query(vars.screenName,root) : request);
         }
       }
     }
@@ -366,10 +369,15 @@ async fn poll(
     page.call("Page.enable", json!({}))?;
     let shape = QUERY.lock().await.clone();
     let seeded = shape.is_some();
-    let script = PROFILE_BATCH.replace(
-        "const shape=null",
-        &format!("const shape={}", shape.as_deref().unwrap_or("null")),
-    );
+    let script = PROFILE_BATCH
+        .replace(
+            "const shape=null",
+            &format!("const shape={}", shape.as_deref().unwrap_or("null")),
+        )
+        .replace(
+            "const detail=null",
+            &format!("const detail={}", include_str!("detail.json")),
+        );
     page.call(
         "Page.addScriptToEvaluateOnNewDocument",
         json!({"source":script}),
@@ -379,19 +387,25 @@ async fn poll(
     let mut started = false;
     let mut scripts_paused = false;
     let mut learned = None;
+    let mut profile_requested = false;
     let mut valid = false;
+    let mut burst = false;
 
     loop {
         if active.is_empty() && first.is_none() {
-            *first = timeout(Duration::from_millis(100), jobs.recv())
-                .await
-                .unwrap_or_default();
+            // Only an active thread needs to span the next ten-second tick.
+            let idle = if burst {
+                Duration::from_secs(11)
+            } else {
+                Duration::from_millis(100)
+            };
+            *first = timeout(idle, jobs.recv()).await.unwrap_or_default();
             if first.is_none() {
                 jobs.close();
                 *first = jobs.recv().await;
                 if first.is_none() {
                     // Rediscover on the next scheduled batch, never retry the same posts here.
-                    if seeded && !valid {
+                    if seeded && profile_requested && !valid {
                         *QUERY.lock().await = None;
                     }
                     return Ok(());
@@ -402,15 +416,22 @@ async fn poll(
             if job.reply.is_closed() {
                 continue;
             }
+            burst = job.burst || (burst && !active.is_empty());
+            profile_requested |= job.root.is_none();
             let h = &job.user;
             if started {
-                page.call("Runtime.evaluate",json!({"expression":format!("if(window.readPublicProfile) window.readPublicProfile('{h}'); else {{history.replaceState(null,'','/{h}');dispatchEvent(new PopStateEvent('popstate',{{state:null}}))}}")}))?;
+                page.call("Runtime.evaluate",json!({"expression":format!("window.readPublicProfile('{h}',{})",json!(job.root))}))?;
             } else {
                 if scripts_paused {
                     page.call("Fetch.disable", json!({}))?;
                     scripts_paused = false;
                 }
-                page.call("Page.navigate", json!({"url":format!("https://x.com/{h}")}))?;
+                let mut url = format!("https://x.com/{h}");
+                if let Some(root) = &job.root {
+                    url.push('#');
+                    url.push_str(root);
+                }
+                page.call("Page.navigate", json!({"url":url}))?;
             }
             active.push(Request {
                 job,
@@ -456,13 +477,19 @@ async fn poll(
                     if p["request"]["method"] != "GET" {
                         continue;
                     }
-                    let Some((addr, vars)) = timeline_request(url, &r.job.user) else {
-                        continue;
-                    };
-                    if !started {
-                        if !seeded {
+                    if let Some(root) = &r.job.root {
+                        if !super::is_detail(url, root) {
+                            continue;
+                        }
+                    } else {
+                        let Some((addr, vars)) = timeline_request(url, &r.job.user) else {
+                            continue;
+                        };
+                        if !started && !seeded {
                             learned = public_query(&addr, vars);
                         }
+                    }
+                    if !started {
                         // A queued profile gets its own window once the guest is ready.
                         r.deadline = tokio::time::Instant::now() + Duration::from_secs(12);
                         started = true;
@@ -472,7 +499,10 @@ async fn poll(
                 }
                 if name == "responseReceived" && p["type"] == "Document" {
                     if !p["response"]["url"].as_str().is_some_and(|url| {
-                        url.eq_ignore_ascii_case(&format!("https://x.com/{}", r.job.user))
+                        url.split('#')
+                            .next()
+                            .unwrap_or_default()
+                            .eq_ignore_ascii_case(&format!("https://x.com/{}", r.job.user))
                     }) {
                         continue;
                     }
@@ -521,7 +551,7 @@ async fn poll(
                     });
                 match result {
                     Ok(Some(value)) => {
-                        if dynamic {
+                        if dynamic && r.job.root.is_none() {
                             valid = true;
                             if let Some(query) = learned.take() {
                                 *QUERY.lock().await = Some(query);

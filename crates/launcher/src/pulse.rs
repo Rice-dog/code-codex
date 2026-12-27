@@ -120,10 +120,54 @@ fn parse(instructions: &Value, user: &str, seen: &[Value]) -> Option<Value> {
     Some(json!({"account":account?,"posts":posts}))
 }
 
+// The detail response contains the focal item and ordered conversation branches.
+fn thread(data: &Value, job: &Job, root: &str) -> Option<Value> {
+    let groups = data
+        .pointer("/data/threaded_conversation_with_injections_v2/instructions")?
+        .as_array()?;
+    let entries = groups
+        .iter()
+        .flat_map(|g| g["entries"].as_array().into_iter().flatten())
+        .map(|e| &e["content"]);
+    let focal = entries
+        .clone()
+        .map(|e| &e["itemContent"]["tweet_results"]["result"])
+        .find(|t| t["rest_id"] == root)?;
+    let account = author(focal)?;
+    if !account["handle"].as_str()?.eq_ignore_ascii_case(&job.user) {
+        return None;
+    }
+    let owner = focal["core"]["user_results"]["result"]["rest_id"].as_str()?;
+    let mut chain = std::collections::HashSet::from([root]);
+    let mut posts = Vec::new();
+    for item in entries.flat_map(|e| e["items"].as_array().into_iter().flatten()) {
+        let t = &item["item"]["itemContent"]["tweet_results"]["result"];
+        let Some(parent) = t["reply_to_results"]["rest_id"].as_str() else {
+            continue;
+        };
+        if !chain.contains(parent) || t["core"]["user_results"]["result"]["rest_id"] != owner {
+            continue;
+        }
+        let Some(id) = t["rest_id"].as_str() else {
+            continue;
+        };
+        if !chain.insert(id) || job.seen.contains(&t["rest_id"]) {
+            continue;
+        }
+        if let Some(mut reply) = post(t, false) {
+            reply["root"] = json!(root);
+            posts.push(reply);
+        }
+    }
+    Some(json!({"account":account,"posts":posts}))
+}
+
 type Reply = oneshot::Sender<Result<Value, BridgeError>>;
 struct Job {
     user: String,
     seen: Vec<Value>,
+    root: Option<String>,
+    burst: bool,
     reply: Reply,
 }
 static QUEUE: Mutex<Option<mpsc::Sender<Job>>> = Mutex::const_new(None);
@@ -139,7 +183,23 @@ pub(crate) async fn read(params: Value) -> Result<Value, BridgeError> {
         .ok_or_else(BridgeError::invalid_request)?
         .clone();
     let (reply, rx) = oneshot::channel();
-    let mut job = Job { user, seen, reply };
+    let root = params
+        .get("root")
+        .map(|v| {
+            v.as_str()
+                .filter(|s| !s.is_empty() && s.len() <= 20 && s.bytes().all(|c| c.is_ascii_digit()))
+                .map(str::to_owned)
+                .ok_or_else(BridgeError::invalid_request)
+        })
+        .transpose()?;
+    let burst = root.is_some() && params["burst"] == true;
+    let mut job = Job {
+        user,
+        seen,
+        reply,
+        root,
+        burst,
+    };
     let mut queue = QUEUE.lock().await;
     if let Some(tx) = queue.as_ref() {
         match tx.try_send(job) {

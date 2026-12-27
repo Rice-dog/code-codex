@@ -19,7 +19,8 @@ export function updateQuota(element:HTMLElement,store:AccountUsageStore|undefine
  const labels=showReset?[resetTimeLabel(resets.fiveHour,values.fiveHour),resetTimeLabel(resets.weekly,values.weekly)]:[];
  const diagnostic=showReset?store?.diagnostics?.(element.dataset.accountQuota!):undefined;
  const time=diagnostic?.lastSuccessAt?new Intl.DateTimeFormat(getLocale(),{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(diagnostic.lastSuccessAt)):undefined;
- const observation=diagnostic?diagnostic.phase==='loading'?t('accounts.quotaRefreshing'):diagnostic.phase==='unavailable'?`${accountFailureMessage(diagnostic.error,'quota')}${time?' · '+t('accounts.quotaCached',{time}):''}`:time?t('accounts.quotaUpdated',{time}):'':'';
+ const status=diagnostic?.phase==='loading'?t('accounts.quotaRefreshing'):diagnostic?.phase==='unavailable'?accountFailureMessage(diagnostic.error,'quota'):'';
+ const observation=[time&&t('accounts.quotaUpdated',{time}),status].filter(Boolean).join(' · ');
  const id=element.dataset.accountQuota!;const assets=showReset?store?.assets?.(id):undefined;
  const phase=diagnostic?.phase??'unobserved';
  const signature=JSON.stringify([values,labels,getLocale(),phase,observation,assets,showReset&&!!store?.assetActions,showReset&&store?.creditAllowed?.(id)]);if(element.dataset.quotaSignature===signature)return;element.dataset.quotaSignature=signature;

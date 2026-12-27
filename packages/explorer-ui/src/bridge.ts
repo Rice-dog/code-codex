@@ -233,6 +233,14 @@ export class ExplorerBridge extends EventTarget {
     return () => this.#listeners.delete(listener);
   }
 
+  /** One-way final notification on this connection only. No pending RPC or timer. */
+  retire(): void {
+    const binding = this.#binding();
+    if (binding && !this.#disposed) {
+      this.#send(binding, {id: "cle-retire", token: this.#capabilityToken, method: "explorer.runtime.retire", params: {}});
+    }
+  }
+
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;

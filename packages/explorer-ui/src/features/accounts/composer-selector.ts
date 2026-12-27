@@ -6,7 +6,7 @@ import {ACCOUNT_UI_CHANGED} from './contracts';
 import type {NativeAccountAdapter} from './native-adapter';
 import {nativeMenuCheckSvg} from '../../components/menu-check';
 import {quotaElement,updateQuota,accountQuotaCss} from './quota-view';
-import {activePageElements} from '../../adapters/codex-26.715';
+import {activePageElements,RIGHT_PANEL_SELECTOR} from '../../adapters/codex-26.715';
 import {runtimeEvent} from '../../runtime-events';
 import {accountErrorCode} from './stream-recovery';
 import {accountActionMessage} from './error-presentation';
@@ -27,7 +27,7 @@ const COMPOSER='[data-codex-composer-root]';
 const EDITOR='[contenteditable=true],textarea';
 const REASONING='button[data-composer-navigation-target="reasoning"]';
 const ANCHOR=REASONING+'[data-codex-intelligence-trigger="true"],'+COMPOSER+' '+REASONING;
-const EXCLUDED='[data-app-shell-active-page="false"],[hidden],[inert],[aria-hidden="true"]';
+const EXCLUDED=RIGHT_PANEL_SELECTOR+',[data-app-shell-active-page="false"],[hidden],[inert],[aria-hidden="true"]';
 const OWN='[data-code-codex-account-selector],[data-code-codex-account-popup],[data-account-assets-dialog],[data-code-codex-account-feedback]';
 const arrow='<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const phaseLabel=(phase?:string)=>t(phase==='check-quota'?'accounts.autoChecking':phase==='queued'?'accounts.switchQueued':phase==='validate-settings'||phase==='native-history'?'accounts.switchChecking':phase==='credentials'||phase==='authenticate'?'accounts.switchConnecting':phase==='tool-runtime'?'accounts.switchTools':phase==='apply-permissions'?'accounts.switchPermissions':phase==='commit-selection'||phase==='ready'?'accounts.switchFinishing':'accounts.switchConversation');
@@ -171,7 +171,7 @@ export class ComposerAccountSelector {
     const target=record.target instanceof Element?record.target:record.target.parentElement;
     if(target?.closest(OWN))continue;
     if(record.type==='attributes'){
-     if(target===this.#anchor||target===this.#scope||target===this.#container||target?.contains(this.#anchor??null)||target?.matches(ANCHOR)||['data-app-shell-active-page','data-codex-composer-root','data-codex-intelligence-trigger','data-composer-navigation-target'].includes(record.attributeName??''))discovery=true;
+     if(target===this.#anchor||target===this.#scope||target===this.#container||target?.contains(this.#anchor??null)||target?.matches(ANCHOR)||['data-app-shell-active-page','data-app-shell-focus-area','data-codex-composer-root','data-codex-intelligence-trigger','data-composer-navigation-target'].includes(record.attributeName??''))discovery=true;
      if(target?.matches(SEND))send=true;
     }else for(const node of [...record.addedNodes,...record.removedNodes]){
      if(node===this.#host&&!node.isConnected){discovery=true;continue;}
@@ -186,7 +186,7 @@ export class ComposerAccountSelector {
    if(send||discovery&&this.#draftCheck==='observed')this.#draftCheck='idle';
    if(discovery||send)this.requestUpdate();
   });
-  this.#observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','data-app-shell-active-page','hidden','inert','aria-hidden','class','data-codex-intelligence-trigger','data-composer-navigation-target','data-codex-composer-root']});
+  this.#observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','data-app-shell-active-page','data-app-shell-focus-area','hidden','inert','aria-hidden','class','data-codex-intelligence-trigger','data-composer-navigation-target','data-codex-composer-root']});
   window.addEventListener(ACCOUNT_UI_CHANGED,this.requestUpdate);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){this.#discover=true;this.requestUpdate();}},{signal:this.#abort.signal});
   document.addEventListener('pointerdown',event=>{if(this.#popup?.matches(':popover-open')&&!event.composedPath().includes(this.#popup)&&!event.composedPath().includes(this.#host!)&&!event.composedPath().some(n=>n instanceof HTMLElement&&n.hasAttribute('data-account-assets-dialog')))this.close();},{capture:true,signal:this.#abort.signal});
@@ -237,7 +237,7 @@ export class ComposerAccountSelector {
   // turn notifications or a permanent UI polling loop.
   if(this.#discover||this.#mountConversation!==status.conversationId||!this.#anchor?.isConnected||!this.#anchor.matches(ANCHOR)||this.#anchor.closest(EXCLUDED)){
    this.#discover=false;
-   const anchors=activePageElements<HTMLButtonElement>(document,ANCHOR).filter(e=>!e.closest('[inert],[aria-hidden="true"]')&&e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
+   const anchors=activePageElements<HTMLButtonElement>(document,ANCHOR).filter(e=>!e.closest(EXCLUDED)&&e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
    if(anchors.length===1){
     if(this.#anchor!==anchors[0]){this.#syncSendLocks(false);this.#feedback?.remove();}
     this.#anchor=anchors[0];

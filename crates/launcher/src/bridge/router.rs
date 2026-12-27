@@ -56,6 +56,17 @@ impl BridgeHandler for NativeBridge {
                     BridgeError::new("STORAGE_FAILED",format!("Code-Codex storage failed: {e}"))
                   })
                 },
+                "explorer.runtime.retire" => {
+                    super::require_empty_object(&request.params)?;
+                    let leased = self.inner.accounts.has_lease().await;
+                    let room = lock_unpoisoned(&self.inner.lan_remote).as_ref().is_some_and(|engine| !engine.is_closed());
+                    let importing = lock_unpoisoned(&self.inner.state).import_session.is_some();
+                    let busy = leased || room || importing;
+                    crate::runtime_log::record("launcher", "runtime handoff", if busy { "retained" } else { "retired" },
+                        json!({"lease":leased,"room":room,"import":importing,"runtimePid":std::process::id()}));
+                    if !busy { self.inner.retirement.cancel(); }
+                    Ok(json!({"retired":!busy}))
+                }
                 "explorer.runtime.check" => Ok(crate::support_checks::run().await),
                 "explorer.feedback.open" => {
                     if request.params.as_object().is_none_or(|params| params.keys().any(|key| !matches!(key.as_str(), "codexVersion" | "language" | "deviceInPanel" | "session"))) {

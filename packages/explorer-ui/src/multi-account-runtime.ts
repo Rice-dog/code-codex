@@ -19,8 +19,8 @@ import {accountAvatarEffectsCss,accountAvatarKey,accountInitial,HIDE_COMPOSER_EM
 // Document ownership is independent of the market/file-tree panel's lifetime.
 const key=Symbol.for('code-codex:multi-account-runtime:v1');
 interface Session {selector?:ComposerAccountSelector;selectorRevision?:string;adapter?:NativeAccountAdapter;enabled:boolean;pending?:Promise<void>;error?:string|undefined;viewRevision?:string;generation?:number;}
-const REVISION='account-native-routing-v29';
-const SELECTOR_REVISION='account-composer-quota-sync-v19';
+const REVISION='account-native-routing-v30';
+const SELECTOR_REVISION='account-composer-quota-sync-v20';
 const session=():Session=>((window as unknown as Record<symbol,Session>)[key]??={enabled:localStorage.getItem(ACCOUNT_ENABLED_KEY)==='true'});
 const emit=()=>window.dispatchEvent(new Event(ACCOUNT_UI_CHANGED));
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
@@ -233,9 +233,8 @@ export class MultiAccountPlugin {
    const status=state.adapter?.status();
    if(state.adapter&&state.viewRevision===REVISION&&state.adapter.info.owner.id===info.owner.id&&status?.active&&status.supported){
     state.adapter.setEnabled(true);state.adapter.updateInfo(info);
-    // A view-only upgrade reuses the verified adapter/routes. Wait for idle
-    // rather than replacing an in-flight composer preflight or active task.
-    if(!state.selector||state.selectorRevision!==SELECTOR_REVISION&&!status.busy&&!status.preparing){state.selector?.dispose();state.selector=new ComposerAccountSelector(state.adapter,this.#accountNotice);state.selectorRevision=SELECTOR_REVISION;}
+    // A running turn belongs to the retained adapter. Only preparation owns the composer.
+    if(!state.selector||state.selectorRevision!==SELECTOR_REVISION&&!status.preparing){state.selector?.dispose();state.selector=new ComposerAccountSelector(state.adapter,this.#accountNotice);state.selectorRevision=SELECTOR_REVISION;}
     return;
    }
    // Hot upgrades retain document ownership. Retire only an idle old adapter;
@@ -274,10 +273,13 @@ export class MultiAccountPlugin {
  }
  async #readInfo():Promise<void>{
   if(this.#refreshing)return;this.#refreshing=true;const epoch=this.#epoch,generation=session().generation??0,operationId=++this.#operation,started=performance.now(),refreshEpoch=++this.#refreshEpoch;
-  try{const state=session(),info=await requestAccounts<AccountsInfo>({action:'info'});this.#check(epoch,generation);this.#knownInfo=info;
+  try{const state=session(),info=await requestAccounts<AccountsInfo>({action:'info'});this.#check(epoch,generation);
+   const usage=state.enabled?state.adapter?.usage:this.#panelQuota?.store;
+   if(info.verifiedLogin)usage?.invalidate(info.verifiedLogin);
+   this.#knownInfo=info;
    if(state.adapter&&state.adapter.info.owner.id!==info.owner.id){state.adapter.endSession();state.selector?.dispose();delete state.adapter;delete state.selector;}
    if(!state.enabled)state.adapter?.updateInfo(info);
-   if(state.enabled){const status=state.adapter?.status();if(!state.selector||!state.adapter||!status?.supported||!status.active||(state.viewRevision!==REVISION||state.selectorRevision!==SELECTOR_REVISION)&&!status.busy&&!status.preparing)await this.#enable(info);else state.adapter.updateInfo(info);}
+   if(state.enabled){const status=state.adapter?.status();if(!state.selector||!state.adapter||!status?.supported||!status.active||(state.viewRevision!==REVISION?!status.busy:state.selectorRevision!==SELECTOR_REVISION)&&!status.preparing)await this.#enable(info);else state.adapter.updateInfo(info);}
    this.#check(epoch,generation);if(state.error==='ACCOUNT_HOST_TIMEOUT'||(this.#queryError&&state.error===this.#queryError))state.error=undefined;this.#queryError=undefined;
    runtimeEvent('accounts','account.query','confirmed',{operationId,stage:'info',durationMs:Math.round(performance.now()-started),taskSent:false});this.render();
   }catch(error){if(this.#current(epoch,generation)){this.#queryError=error instanceof Error?error.message:String(error);runtimeEvent('accounts','account.query','failed',{operationId,stage:'info',durationMs:Math.round(performance.now()-started),error:String(error),taskSent:false});}throw error;}
@@ -458,7 +460,8 @@ export class MultiAccountPlugin {
    else await requestAccounts({action,owner:info.owner.id,connectionId:id});
    check();
    const usage=session().enabled?adapter?.usage:this.#panelQuota?.store;
-   if(action==='login'||action==='remove'){usage?.forgetCreditEvidence(id);usage?.invalidate(id);}
+   if(action==='login'||action==='remove')usage?.forgetCreditEvidence(id);
+   if(action==='remove')usage?.invalidate(id);
    await this.#refresh(true);check();return feedback;
   }
   catch(error){if(action==='primary.start')this.#primaryStatus=undefined;if(String(error).includes('ACCOUNT_AUTH_REQUIRED'))await this.#refresh().catch(()=>{});throw error;}
@@ -507,7 +510,7 @@ export class MultiAccountPlugin {
   const usage=ready?adapter?.usage:preview;
   this.#watchPrimary(open&&(starting||waiting));
   if(open)this.#list?.render(info,this.#busy||!!state.pending||waiting,usage??adapter?.usage);
-  if(open&&info&&!starting&&!waiting&&!state.pending)usage?.refresh(['host',...info.connections.filter(c=>c.email&&(!preview||!c.reauthorizationRequired)).map(c=>c.id)]);
+  if(open&&info&&!starting&&!waiting&&!state.pending)usage?.refresh(['host',...info.connections.filter(c=>c.email&&!c.reauthorizationRequired).map(c=>c.id)]);
   if(open)this.#position();
  }
  open():void{

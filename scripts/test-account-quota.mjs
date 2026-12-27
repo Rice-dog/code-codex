@@ -39,9 +39,22 @@ resetRaw={rateLimits:{primary:window(1,300,now/1000+800),secondary:window(4,1008
 check('A new five-hour usage cycle adopts the new server deadline',()=>assert.deepEqual(resetStore.resetTimes('A'),{fiveHour:now/1000+800,weekly:firstReset.weekly}));
 resetStore.dispose();check('Owner disposal clears reset deadlines together with quota',()=>assert.deepEqual(resetStore.resetTimes('A'),{fiveHour:null,weekly:null}));
 let eventReads=0,late;const eventReset=now/1000+3600,eventStore=new AccountUsageStore(async()=>{eventReads++;return await new Promise(r=>late=r);},()=>{},()=>now);
-eventStore.refresh(['active']);eventStore.observe('active',raw);late({rateLimits:{primary:window(1,300)}});await settled();
+const premium={rateLimits:{limitId:'premium',primary:null,secondary:null,credits:{balance:'99',hasCredits:true}}};
+const host=new AccountUsageStore(async()=>new Promise(resolve=>late=resolve),()=>{},()=>now);
+host.refresh(['host']);host.observeNotification('host',premium);late(raw);await settled();
+const success=host.diagnostics('host'),revision=host.revision;
+check('Premium push cannot retire a pending official read',()=>assert.equal(success.phase,'ready'));
+now+=5000;host.observeNotification('host',premium);host.observeCached('host',{...premium,observedAtMs:now,observationRevision:1});
+check('Other buckets never invalidate quota or overwrite account assets and deadlines',()=>{
+ assert.equal(host.revision,revision);assert.equal(host.diagnostics('host'),success);assert.equal(host.assets('host').balance,null);
+ assert.deepEqual(host.remaining('host'),{fiveHour:65,weekly:63});
+});
+host.observeNotification('host',{...premium,rateLimitsByLimitId:{codex:{...raw.rateLimits,primary:window(100,300)}}});
+check('Explicit Codex bucket in a mixed notification still updates real zero',()=>{assert.equal(host.remaining('host').fiveHour,0);assert.equal(host.diagnostics('host').lastSuccessAt,now);});
+host.dispose();now-=5000;
+eventStore.refresh(['active']);eventStore.observeNotification('active',raw);late({rateLimits:{primary:window(1,300)}});await settled();
 check('New executor quota notification wins over an older pending read',()=>assert.equal(eventStore.remaining('active').fiveHour,65));
-eventStore.markUsed('active');eventStore.observe('active',{rateLimits:{primary:window(45,300)}});
+eventStore.markUsed('active');eventStore.observeNotification('active',{rateLimits:{primary:window(45,300)}});
 check('Running account updates quota immediately from server notification without reading again',()=>{assert.equal(eventStore.remaining('active').fiveHour,55);assert.equal(eventReads,1);});
 now+=29000;eventStore.refresh(['active']);check('Active fallback is throttled before thirty seconds',()=>assert.equal(eventReads,1));now+=1000;eventStore.refresh(['active']);check('Long-running task refreshes only its active account after thirty seconds',()=>assert.equal(eventReads,2));late({rateLimits:{primary:window(46,300)}});await settled();
 check('Fallback updates percentages without replacing the cached cycle deadline',()=>{assert.equal(eventStore.remaining('active').fiveHour,54);assert.equal(eventStore.resetTimes('active').fiveHour,eventReset);});eventStore.dispose();now-=30000;

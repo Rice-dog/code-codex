@@ -453,7 +453,7 @@ export class NativeAccountAdapter {
   manager.executeTurnStart=function(id:string,operation:Operation,...rest:any[]){return adapter.#execute(managed,id,operation,rest);};
   manager.getStreamRole=function(id:string){const b=managed.bindings.get(id);return b?.shared?adapter.#ownerRole(b):managed.role.call(manager,id);};
   manager.requestClient.sendRequest=function(method:string,params:Native,...rest:any[]){return adapter.#send(managed,method,params,rest);};
-  manager.onNotification=function(method:string,params:Native,...rest:any[]){if(method==='account/rateLimits/updated')adapter.usage.observe('host',params);if(method==='account/updated')adapter.#identityChanged();const b=managed.bindings.get(params?.threadId??params?.thread?.id);if(b?.shared)return;const result=managed.notification.call(manager,method,params,...rest);if(b)adapter.#turnNotification(b,method,params);return result;};
+  manager.onNotification=function(method:string,params:Native,...rest:any[]){if(method==='account/rateLimits/updated')adapter.usage.observeNotification('host',params);if(method==='account/updated')adapter.#identityChanged();const b=managed.bindings.get(params?.threadId??params?.thread?.id);if(b?.shared)return;const result=managed.notification.call(manager,method,params,...rest);if(b)adapter.#turnNotification(b,method,params);return result;};
   manager.sendAppServerResponse=function(method:string,response:Native,id:string,...rest:any[]){const b=managed.bindings.get(id);if(b?.shared&&b.pending.has(String(response.id))){b.pending.delete(String(response.id));void adapter.#call({action:'shared.reply',conversationId:id,id:response.id,result:response.result}).catch(e=>adapter.#fail(b,e));return;}return managed.reply.call(manager,method,response,id,...rest);};
   this.#disposers.push(()=>{manager.executeTurnStart=managed.execute;manager.getStreamRole=managed.role;manager.onNotification=managed.notification;manager.sendAppServerResponse=managed.reply;manager.requestClient.sendRequest=managed.send;});
  }
@@ -537,7 +537,7 @@ export class NativeAccountAdapter {
    try{result=await this.#call<EventsResult>({action:'shared.events',conversationId:b.id,after});}catch(error){this.#verifyObservation(b,epoch);throw error;}
    this.#verifyObservation(b,epoch);
    for(const {sequence,message} of result.events){const p=message.params as Native;
-    if(message.method==='account/rateLimits/updated'){this.usage.observe(b.selected,p);this.#cursor.set(b.id,sequence);continue;}
+    if(message.method==='account/rateLimits/updated'){this.usage.observeNotification(b.selected,p);this.#cursor.set(b.id,sequence);continue;}
     if((p?.threadId??p?.thread?.id)!==b.id){this.#cursor.set(b.id,sequence);continue;}
     try{if(message.id!==undefined){b.pending.add(String(message.id));b.managed.manager.onRequest(message);}else{b.managed.notification.call(b.managed.manager,message.method,p);this.#turnNotification(b,message.method,p);}}
     catch(error){throw Error(`ACCOUNT_EVENT_CONSUMER: A native event consumer failed. cursor=${after}; sequence=${sequence}; cause=${accountErrorCode(error)}. Verify the previous task before continuing.`);}
@@ -853,7 +853,7 @@ export class NativeAccountAdapter {
  #rpcNotification(method:string,p:Native):void{
   if(this.#disposed)return;
   if(method==='account/updated'){this.#identityChanged();return;}
-  if(method==='account/rateLimits/updated'){this.usage.observe('host',p);const remaining=this.usage.remaining('host'),signature=JSON.stringify(remaining);if(signature!==this.#rpcQuotaSignature){this.#rpcQuotaSignature=signature;runtimeEvent('accounts','account.quota','observed',{stage:'native-rpc-notification',accountOrdinal:1,...remaining,taskSent:false});}return;}
+  if(method==='account/rateLimits/updated'){this.usage.observeNotification('host',p);const remaining=this.usage.remaining('host'),signature=JSON.stringify(remaining);if(signature!==this.#rpcQuotaSignature){this.#rpcQuotaSignature=signature;runtimeEvent('accounts','account.quota','observed',{stage:'native-rpc-notification',accountOrdinal:1,...remaining,taskSent:false});}return;}
   if(typeof p?.threadId!=='string')return;
   if((method==='item/started'||method==='item/completed')&&p.item?.type==='userMessage'&&typeof p.turnId==='string')this.#rpcUserTurns.set(p.threadId,p.turnId);
   if(method==='thread/compacted'||(method==='item/started'||method==='item/completed')&&p.item?.type==='contextCompaction'){

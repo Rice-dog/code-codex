@@ -98,6 +98,9 @@ pub struct Worker {
     #[cfg(test)] fixture:Option<std::path::PathBuf>,
 }
 impl Worker {
+    pub(super) fn login_pending(&self) -> bool {
+        self.auth_transition.load(Ordering::Acquire)
+    }
     pub(super) fn watch_login(&self, id: String, notification: Option<LoginNotification>) {
         *self.login_watch.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
             notification.map(|notification| LoginWatch { id, notification });
@@ -298,8 +301,10 @@ impl Worker {
                 };
                 worker.evidence.stdout();
                 if message["method"] == "account/login/completed" {
-                    worker.auth_transition.store(false, Ordering::Release);
                     let mut watch = worker.login_watch.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    if watch.as_ref().is_none_or(|v|message["params"]["loginId"].as_str()==Some(&v.id)) {
+                        worker.auth_transition.store(false, Ordering::Release);
+                    }
                     if let Some(success) = consume_login(&mut watch, &message["params"]) {
                         crate::runtime_log::record("accounts", "account.oauth", if success { "completed" } else { "rejected" },
                             json!({"backendInstance":worker.evidence.id,"taskSent":false}));

@@ -1,17 +1,41 @@
 {
-  "version": "0.7.53",
-  "previousVersion": "0.7.52",
+  "version": "0.7.59",
+  "previousVersion": "0.7.53",
   "newPluginIds": [],
   "zh-CN": [
     [
-      "插件更新",
-      "同步插件资源和兼容检测规则。升级后将自动获取已启用插件的对应版本，保留原有设置。"
+      "X新闻",
+      "补充收录作者在自己帖子下的连续回复。按发帖活跃度调整查询频率，同一条消息只提醒一次。"
+    ],
+    [
+      "文件树",
+      "从待机返回或重新连接时自动恢复意外消失的文件树。主动关闭后保持关闭。"
+    ],
+    [
+      "热更新与目录操作",
+      "更新后在任务结束时释放旧连接，减少无关目录重命名时出现的文件占用。"
+    ],
+    [
+      "分屏与兼容检测",
+      "修复打开侧聊后主对话工具栏入口消失的问题，补充侧聊开关与文件树恢复检测。"
     ]
   ],
   "en": [
     [
-      "Plugin updates",
-      "Updated plugin resources and compatibility checks. Enabled plugins update automatically after upgrade and keep their settings."
+      "X News",
+      "Include follow-up posts by the same author. Checks adapt to posting activity and each post triggers at most one alert."
+    ],
+    [
+      "File tree",
+      "Restore a detached tree on wake or reconnect. A tree you closed stays closed."
+    ],
+    [
+      "Hot updates and folders",
+      "Release previous connections once running tasks finish and reduce file locks when renaming unrelated folders."
+    ],
+    [
+      "Split view and compatibility",
+      "Keep the main toolbar available in side chat. Extend checks for split view and file tree recovery."
     ]
   ]
 }

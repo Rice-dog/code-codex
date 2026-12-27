@@ -5,7 +5,7 @@ import {quotaElement,updateQuota} from './features/accounts/quota-view';
 import {AccountContinuationCycle,apiContinuationSettings,continueAfterQuota,isQuotaExhausted} from './features/accounts/auto-continue';
 // Separate, on-demand read-only entry. Never imported by the switch/send path.
 import {qualifyHostModules,managerRole,dispatcherRole,rpcManagerService,loadHostResetClient} from '../../../resources/account-host-capabilities.js';
-import {ACTIVE_LOCAL_THREAD_SELECTOR,COMPOSER_THREAD_SELECTOR,codex26715Adapter,activePageElements,MAIN_SURFACE_SELECTOR} from './adapters/codex-26.715';
+import {ACTIVE_LOCAL_THREAD_SELECTOR,COMPOSER_THREAD_SELECTOR,codex26715Adapter,activePageElements,RIGHT_PANEL_SELECTOR,MAIN_SURFACE_SELECTOR} from './adapters/codex-26.715';
 import {nativeFiberChain,pickerOf} from './features/accounts/native-model-menu';
 import {capabilities as nativeQuotaCapabilities,composerQuotaSubscriptions,nativeSendState,SEND} from './features/accounts/native-composer-quota';
 import {inspectComposerBackdrop} from './native-composer-backdrop';
@@ -1263,7 +1263,7 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
  add('menu.restart',...menuItem('restart'));
  add('menu.uninstall',...menuItem('uninstall'));
  const anchors=activePageElements<HTMLButtonElement>(document,'[data-codex-composer-root] button[data-composer-navigation-target="reasoning"]')
-   .filter(anchor=>!anchor.closest('[inert],[aria-hidden="true"]')&&anchor.checkVisibility());
+   .filter(anchor=>!anchor.closest(RIGHT_PANEL_SELECTOR+',[hidden],[inert],[aria-hidden="true"]')&&anchor.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
  add('host.account-composer-layout',...fields(inspectComposerAccountLayout(anchors.length===1?anchors[0]:undefined)));
  if(profile?.contractRevision===2){
   try{
