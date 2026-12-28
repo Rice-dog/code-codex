@@ -116,11 +116,16 @@ pub(super) async fn observe_managed(worker:&super::worker::Worker,email:&str,pla
     Ok(json!({"account":{"type":"chatgpt","email":email,"planType":plan}}))
 }
 pub(super) async fn managed_observed(worker:&super::worker::Worker,email:&str,progress:Option<&super::preparation::Preparation>)->Result<Value>{
+    // Serialize the local read and any resulting native refresh per connection.
+    // The quota HTTP request runs outside this lane.
+    let effective=worker.effective()?;
+    let worker=effective.as_deref().unwrap_or(worker);
+    let _lane=worker.credential_lane.lock().await;
+    let refresh_ticket=worker.credential_refresh_ticket();
     if let Some(p)=progress {p.step("credential-token-read",json!({"method":"getAuthStatus","refreshToken":false}));}
     let exported=worker.cached_credential().await?;
     let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_|AccountError::protocol("The credential observation clock is unavailable."))?.as_secs();
     let reusable=managed_token(&exported,email,now,false)?;
-    let refresh_ticket=worker.credential_refresh_ticket();
     if let Some(auth)=reusable.filter(|_|!refresh_ticket.2) {
         crate::runtime_log::record("accounts","account.credential","reused",json!({"source":"native-getAuthStatus","identityMatched":true,"freshnessConfirmed":true,"forcedRefresh":false,"taskSent":false}));return Ok(auth);
     }

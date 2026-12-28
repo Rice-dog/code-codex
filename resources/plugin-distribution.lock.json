@@ -2604,12 +2604,12 @@
         "name": "Multi-account Tasks",
         "category": "developer-tools",
         "api": 1,
-        "version": "1.0.145",
-        "releaseTag": "plugin-assets-2026-12-27",
-        "asset": "CodeCodex-plugin-multi-account-1.0.145.js",
-        "relativePath": "CodeCodex-plugin-multi-account-1.0.145.js",
-        "size": 249881,
-        "sha256": "c8466e471b1d7ec45d6090429d10882920c28012618fd77ad2c10493ee34d552",
+        "version": "1.0.146",
+        "releaseTag": "plugin-assets-2026-12-28",
+        "asset": "CodeCodex-plugin-multi-account-1.0.146.js",
+        "relativePath": "CodeCodex-plugin-multi-account-1.0.146.js",
+        "size": 250218,
+        "sha256": "4935f284333363ca431ec00c96fce1382ab817517cde9f740782aadd20b992da",
         "resources": [],
         "capabilities": [
           "developer-tools"
@@ -2658,10 +2658,10 @@
         "src/features/accounts/permissions.ts": "35f59a5766a1bc025ced59cf642e4bdaf45ecd0aa1d85cb1a8404fb6c243c8a3",
         "src/features/accounts/auto-continue.ts": "23e0524f0b72bd7468d47c412475974f15ca6372ec42518e21cd15ee4a3073dc",
         "src/features/accounts/draft-routing.ts": "23ba2afc6d0b0db6d6e36ec969df895cc456e7c5a48d4854282a99ed667fb5bd",
-        "src/features/accounts/native-adapter.ts": "6adbd16fd69db7b2ed56ab7c2bbdfb452c655b6a84ad5640015b042bed8cb014",
+        "src/features/accounts/native-adapter.ts": "63ddfd1b17616a6df01b5c6f40534fbc9b73bb7068ba1eb15c669ae37a66b0cd",
         "src/features/accounts/primary-status.ts": "c3596b21eaa077626459f836668d48263616bd1d7b4d81388c5e464ec8bbc764",
         "src/features/accounts/avatar-color-wheel.ts": "6c31f5d6c20d09f66e68dbe2f490898130ffbe0fefcf09a53e4cfc99483fa80d",
-        "src/multi-account-runtime.ts": "bebf0af44567e4eb4091367fdc265de3e329187a71cea4ef86b6d282eed31588",
+        "src/multi-account-runtime.ts": "5adfcc90bd61f97dbd32744e6c308886d31dade60b96f1743baafe0335419845",
         "scripts/utility-packages.mjs": "5b318ea5f2ccdb7e2747ef9818d6df79aab739652ba9d185a0eaade8c1096a4c",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
@@ -2672,7 +2672,7 @@
       },
       "inputFormat": "lf-v1",
       "buildMetadata": {
-        "definition": "572bdaca4e589167cc250569cc0c66157e2b17a0802e3228557560e474557ef8",
+        "definition": "0d84428142b9b828a6aacd63efa1c2d25bd65d378fbd7cd9ee6ce0230c91cec2",
         "compiler": "0.25.12"
       },
       "artifactRoot": "releases/plugins/developer-tools/multi-account"
@@ -3007,18 +3007,11 @@
   ],
   "pendingPublicationAssets": [
     {
-      "id": "pulse",
-      "tag": "plugin-assets-2026-12-27",
-      "name": "CodeCodex-plugin-pulse-1.0.10.js",
-      "size": 34294,
-      "sha256": "e43950c15d8ae80e8e5ff215fe8c59175575864545748204486f652078828376"
-    },
-    {
       "id": "multi-account",
-      "tag": "plugin-assets-2026-12-27",
-      "name": "CodeCodex-plugin-multi-account-1.0.145.js",
-      "size": 249881,
-      "sha256": "c8466e471b1d7ec45d6090429d10882920c28012618fd77ad2c10493ee34d552"
+      "tag": "plugin-assets-2026-12-28",
+      "name": "CodeCodex-plugin-multi-account-1.0.146.js",
+      "size": 250218,
+      "sha256": "4935f284333363ca431ec00c96fce1382ab817517cde9f740782aadd20b992da"
     }
   ]
 }

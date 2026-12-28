@@ -127,12 +127,21 @@ export class NativeAccountAdapter {
   },55000,'ACCOUNT_USAGE_TIMEOUT');
   return signal?waitForAccount(job,55000,'ACCOUNT_USAGE_TIMEOUT',signal):job;
  }
+ async #sendQuota(id:string,signal?:AbortSignal):Promise<unknown>{
+  try{return await this.usage.observeRead(id,()=>this.#readUsage(id,signal));}
+  catch(error){
+   const errorCode=accountErrorCode(error);
+   if(signal?.aborted||!/^(?:ACCOUNT_(?:USAGE_(?:TIMEOUT|UNAVAILABLE|HOST)|BACKEND(?:_HEALTH_(?:BACKOFF|TIMEOUT|BUSY))?|(?:HOST_)?TIMEOUT)|TIMEOUT)$/.test(errorCode))throw error;
+   runtimeEvent('accounts','account.send','quota-unavailable',{stage:'pre-send',errorCode,taskSent:false});
+   return undefined;
+  }
+ }
  async #assertCreditPermission(id:string,signal?:AbortSignal,alreadyRead=false):Promise<void>{
   if(this.#info.connections.some(c=>c.id===id&&c.api))return;
   if(!this.#enabled||this.#creditsAllowed(id))return;
   if(this.usage.sendCreditDecision(id)==='allowed')return;
   const started=performance.now();
-  if(!alreadyRead)await this.usage.observeRead(id,()=>this.#readUsage(id,signal));
+  if(!alreadyRead)await this.#sendQuota(id,signal);
   const decision=this.usage.sendCreditDecision(id);
   runtimeEvent('accounts','account.send','quota-checked',{stage:'send-credit',decision,durationMs:Math.round(performance.now()-started),taskSent:false});
   if(decision==='exhausted')throw Error('ACCOUNT_CREDITS_DISABLED: Included usage is exhausted and this account has not permitted credits for plugin-managed requests. No turn was sent.');
@@ -734,8 +743,8 @@ export class NativeAccountAdapter {
    const signal=preparation.controller.signal;
    const current=()=>!this.#disposed&&this.#enabled&&!this.#disabling&&!this.#profileError&&!signal.aborted&&resolveActiveThread()===id;
    let checkedQuota=false;
-   if(this.#autoEnabled&&selected!=='host'&&(this.usage.remaining(selected).fiveHour===0||this.usage.remaining(selected).weekly===0)&&(await this.#rpcObserver?.state(id))?.inProgress===false){
-    const raw=await this.usage.observeRead(selected,()=>this.#readUsage(selected,signal));checkedQuota=true;
+   if(this.#autoEnabled&&selected!=='host'&&this.usage.diagnostics(selected)?.phase==='ready'&&(this.usage.remaining(selected).fiveHour===0||this.usage.remaining(selected).weekly===0)&&(await this.#rpcObserver?.state(id))?.inProgress===false){
+    const raw=await this.#sendQuota(selected,signal);checkedQuota=true;
     if(!current()||selectedNow()!==selected)throw Error('ACCOUNT_SEND_PREPARATION_CHANGED: The account changed during quota verification. No turn was sent.');
     if(quotaEligibility(raw)==='exhausted'){
      const cycle=new AccountContinuationCycle(this.#accountOrder(),selected);

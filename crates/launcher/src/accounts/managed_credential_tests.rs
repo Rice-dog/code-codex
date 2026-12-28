@@ -46,6 +46,18 @@ while($null -ne ($line=[Console]::ReadLine())){
     std::fs::write(&script,body.replace("__MODE__",mode).replace("__OLD__",&old.to_string()).replace("__FRESH__",&fresh.to_string())).unwrap();
     let w=super::super::Worker::spawn_fixture(d.path(),&script,None).await.unwrap();(d,w)
 }
+#[tokio::test]
+#[cfg(windows)]
+async fn concurrent_managed_reads_share_one_official_refresh() {
+    let (dir, worker) = source("expired").await;
+    let read = || managed(&worker, "expected@example.invalid");
+    let (first, second) = tokio::join!(read(), read());
+    assert_eq!(first.unwrap(), second.unwrap());
+    worker.stop_checked().await.unwrap();
+    let calls = std::fs::read_to_string(dir.path().join("methods")).unwrap();
+    assert_eq!(calls.matches("account/read:True").count(), 1);
+    assert_eq!(calls.matches("getAuthStatus:False").count(), 3);
+}
 #[tokio::test]#[cfg(windows)]async fn fresh_credential_uses_one_local_read_and_no_network_identity_refresh(){
     let(d,w)=source("fresh").await;let auth=managed(&w,"expected@example.invalid").await.unwrap();assert_eq!(auth["chatgptAccountId"],"fixture-workspace");w.stop_checked().await.unwrap();
     let methods=std::fs::read_to_string(d.path().join("methods")).unwrap();assert_eq!(methods.matches("getAuthStatus:").count(),1);assert!(!methods.contains("account/read")&&!methods.contains("account/login")&&!methods.contains("turn/"));

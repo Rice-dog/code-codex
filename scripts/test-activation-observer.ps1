@@ -32,6 +32,13 @@ try {
  $worker.Refresh();if(-not $worker.HasExited){$worker.Kill()};$worker.Dispose()
 }
 
+$projection=[regex]::Match($source,'(?m)^    \$detail = .*ActivationReport.*$')
+if (!$projection.Success) { throw 'Missing activation detail projection.' }
+$script:ActivationReport=[ordered]@{code='CC-INSTALL-ACTIVATE-003';outcome='readiness-timeout';stage='renderer';elapsedMs=45000;reason='private'}
+. ([scriptblock]::Create($projection.Value))
+$receipt=$detail | ConvertTo-Json -Compress | ConvertFrom-Json
+if ($receipt.code -ne 'CC-INSTALL-ACTIVATE-003' -or $receipt.stage -ne 'renderer' -or $receipt.elapsedMs -ne 45000 -or $receipt.reason) { throw 'Invalid activation detail receipt.' }
+Write-Output 'Activation detail fields retained without private data.'
 $diagnostics=Get-Content -LiteralPath (Join-Path $PSScriptRoot '../installer/src/install/diagnostics.ps1') -Raw -Encoding UTF8
 $marker=[regex]::Match($diagnostics,'(?ms)^function Publish-CodeCodexUpdateMarker.*?^}')
 $finish=[regex]::Match($diagnostics,'(?ms)^function Publish-CodeCodexAutomaticSetupCompletion.*?^}')

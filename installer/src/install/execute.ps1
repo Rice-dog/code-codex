@@ -391,8 +391,8 @@ catch {
 
 Save-CodeCodexInstallReport 'passed'
 $updateResult = if ($script:ActivationReport.outcome -eq 'ready') { 'ready' } else { 'unconfirmed' }
-if ($env:CLE_UPDATE_PORT -and $updateResult -eq 'unconfirmed') {
-    $detail = $script:ActivationReport | Select-Object code,outcome,stage,supportCode,elapsedMs,exitCode
+if ($env:CLE_UPDATE_WINDOW_READY -and $updateResult -eq 'unconfirmed') {
+    $detail = [pscustomobject]$script:ActivationReport | Select-Object code,outcome,stage,supportCode,elapsedMs,exitCode
     Publish-CodeCodexUpdateMarker 'activation-detail' ($detail | ConvertTo-Json -Compress)
 }
 Publish-CodeCodexUpdateMarker 'activation-result' $updateResult

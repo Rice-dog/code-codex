@@ -82,6 +82,7 @@ pub struct Worker {
     retiring:std::sync::atomic::AtomicBool,
     auth_transition:std::sync::atomic::AtomicBool,
     login_watch: std::sync::Mutex<Option<LoginWatch>>,
+    pub(super) credential_lane: Mutex<()>,
     credential_refresh:std::sync::Mutex<(u64,u64)>,
     retained_home_lease: std::sync::RwLock<Option<Arc<std::fs::File>>>,
     selection:std::sync::RwLock<Option<String>>,
@@ -264,7 +265,7 @@ impl Worker {
             });
         }
         let worker = Arc::new(Self {
-            health:super::worker_health::Health::default(),lifecycle:tokio::sync::RwLock::new(()),health_gate:Mutex::new(()),replacement:std::sync::RwLock::new(None),home:home.to_owned(),sqlite:sqlite.to_owned(),retiring:std::sync::atomic::AtomicBool::new(false),auth_transition:std::sync::atomic::AtomicBool::new(false),login_watch:Default::default(),credential_refresh:std::sync::Mutex::new((0,0)),
+            health:super::worker_health::Health::default(),lifecycle:tokio::sync::RwLock::new(()),health_gate:Mutex::new(()),replacement:std::sync::RwLock::new(None),home:home.to_owned(),sqlite:sqlite.to_owned(),retiring:std::sync::atomic::AtomicBool::new(false),auth_transition:std::sync::atomic::AtomicBool::new(false),login_watch:Default::default(),credential_lane:Mutex::new(()),credential_refresh:std::sync::Mutex::new((0,0)),
             retained_home_lease:std::sync::RwLock::new(None),
             selection:std::sync::RwLock::new(None),
             auth_source: std::sync::RwLock::new(None),
