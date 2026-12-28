@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 240,
+  "revision": 243,
   "rules": [
     {
       "id": "plugin-background-hover-preview",
@@ -264,7 +264,8 @@
         "crates/launcher/src/accounts/presentation.rs",
         "packages/explorer-ui/src/features/accounts/contracts.ts",
         "packages/explorer-ui/src/adapters/codex-26.715.ts",
-        "packages/explorer-ui/src/features/accounts/native-usage-banner.ts"
+        "packages/explorer-ui/src/features/accounts/native-usage-banner.ts",
+        "crates/launcher/src/accounts/relay.rs"
       ],
       "tests": [
         "scripts/test-host-capabilities.mjs",
@@ -293,7 +294,8 @@
         "scripts/test-account-quota.mjs",
         "scripts/test-account-asset-cache.mjs",
         "scripts/test-account-card-order.mjs",
-        "scripts/test-account-composer-continuity.mjs"
+        "scripts/test-account-composer-continuity.mjs",
+        "crates/launcher/src/accounts/managed_credential_tests.rs"
       ],
       "tokens": [
         "appServerManagers",
@@ -338,7 +340,9 @@
         "Internal primary handoff: qualified launch-owned control, native-only chatgptAuthTokens login, exact native getAuthStatus credential match without a duplicate network account/read, request-driven refresh, complete managed persistence, definite rejection restores only credential stores, unknown receipt never replays. Cached idle avoids thread/read; missing frontend state uses one native status read; active/unknown/malformed status blocks. Old connection without primarySwitch capability changes no credential and opens no browser. Fixtures and isolated synthetic official backend do not prove real service/desktop acceptance. New UI uses primary.promote so a retained pre-upgrade account core cannot silently open browser OAuth; legacy primary.start on the new core aliases the internal path.",
         "After a successful Codex read, an unrelated premium update must not change displayed quota, assets, freshness, retry deadlines or pending reads. Accept Codex and legacy updates. Keep the timestamp first during refresh and genuine read failures.",
         "An authenticated connection revoked during account/rateLimits/read must immediately show the red card, dot and sign-in action. Keep pending sign-in green, exclude network failures, and restore the same connection after verified OAuth without polling.",
-        "Open /side, focus, hide, reopen and close side chat. Keep one main account selector and its menu, quota and draft. Do not bind the right-panel composer. Retain legacy single-composer support and reject ambiguous main anchors."
+        "Open /side, focus, hide, reopen and close side chat. Keep one main account selector and its menu, quota and draft. Do not bind the right-panel composer. Retain legacy single-composer support and reject ambiguous main anchors.",
+        "Manual send with failed quota refresh must retain the selected route when credit permission is satisfied. Verify queued admission, revoked authorization and disabled paid credits separately.",
+        "Managed authentication failures must not prompt a host refresh. Preserve upstream status in diagnostics, coalesce concurrent native refreshes per worker and leave open streams intact."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -1912,7 +1916,8 @@
         "Footer manual recheck, no-change/ahead/available/error feedback, Later and focus restoration.",
         "Menu and footer share the update dialog. Check download percentage, package verification, single progress surface, and keep the dialog open when setup is visible. Exercise stale notifications, an early installer exit and an unconfirmed window.",
         "The original version dialog advances from installation to hot activation and remains visible through renderer replacement. The normal setup finish page shows file installation completion. In the original dialog, only a visible target-version tree with a working Bridge confirms completion; distinguish timeout or loss of the target. Verify the native listener fast path on the original window and retain the full compatibility check for ambiguous listeners. Check Windows 10 and 11 with a legacy updater and a pinned initiating port. Reject stale identities, unrelated ports and ambiguous roots. Record the activation stage on early exit. Verify a background window reports a ready tree before the installer deadline without waiting for its periodic log timer.",
-        "A confirmed stable release upgrade initiated by the footer opens its bundled release notes once after target renderer readiness. Legacy upgrade handoffs without entry metadata retain this behavior; explicit menu, failed, same-version and plugin-only operations remain silent. Check the committed but unconfirmed state, late activation, and first-look seeding from the previous public release when market history is absent. Manual notes opening remains independent and localized."
+        "A confirmed stable release upgrade initiated by the footer opens its bundled release notes once after target renderer readiness. Legacy upgrade handoffs without entry metadata retain this behavior; explicit menu, failed, same-version and plugin-only operations remain silent. Check the committed but unconfirmed state, late activation, and first-look seeding from the previous public release when market history is absent. Manual notes opening remains independent and localized.",
+        "Verify the initiating loopback listener independently of unrelated processes, preserve verified legacy discovery and return activation details from Windows PowerShell 5.1."
       ],
       "automatedChecks": [
         "host.tree-version-control",

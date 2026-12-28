@@ -1,27 +1,27 @@
 [
   {
-    "assetName": "CodeCodex-0.7.59-x64-setup.exe",
-    "path": "CodeCodex-0.7.59-x64-setup.exe",
-    "size": 24968936,
-    "sha256": "fba6e78fbf75a324e6e234ae721b7c3d74d903a3ddbd440df42eb0a0bdfbc510"
+    "assetName": "CodeCodex-0.7.61-x64-setup.exe",
+    "path": "CodeCodex-0.7.61-x64-setup.exe",
+    "size": 24974991,
+    "sha256": "e78eef296d81862d91242be05c54633d172a61c62c0e93660d7ca4bd3bebf671"
   },
   {
-    "assetName": "CodeCodex-0.7.59-x64.msi",
-    "path": "CodeCodex-0.7.59-x64.msi",
-    "size": 14999552,
-    "sha256": "414e334725a44ff8f01eda4911d25df6fcc1b621bb4792835ac1f3e6b4be5803"
+    "assetName": "CodeCodex-0.7.61-x64.msi",
+    "path": "CodeCodex-0.7.61-x64.msi",
+    "size": 15007744,
+    "sha256": "041e371e401a94a6e602ea4991b708fca2814dbdebe17390d9bc8d87889b4f0b"
   },
   {
-    "assetName": "CodeCodex-0.7.59-x64.zip",
-    "path": "CodeCodex-0.7.59-x64.zip",
-    "size": 19145424,
-    "sha256": "16c7fd7a098deba6c1d003cfe9381e5a3f9df45a61077b35486255d7413bdce1"
+    "assetName": "CodeCodex-0.7.61-x64.zip",
+    "path": "CodeCodex-0.7.61-x64.zip",
+    "size": 19147383,
+    "sha256": "ca360dc6d1cfe2b2f32a0132373543bd51c83854b88beb4def7f04958654cdbb"
   },
   {
     "assetName": "Uninstall-CodeCodex.exe",
     "path": "Uninstall-CodeCodex.exe",
-    "size": 2682880,
-    "sha256": "a4ad3764ef6597731de309183472f539f28f7119725c33a5ba75eacb86990b39"
+    "size": 2689536,
+    "sha256": "3b6bf9b3f968d49aa301bb2aac90dbef82ca45d566ea0cd5a5463f4a08ceae2e"
   },
   {
     "releaseTag": "plugin-assets-2026-11-01",
@@ -332,11 +332,11 @@
     "sha256": "e5adf2d33d8e18c8245f622a6c38cd698e7e98fca40f9a9ec306cf104da8297f"
   },
   {
-    "releaseTag": "plugin-assets-2026-12-27",
-    "assetName": "CodeCodex-plugin-multi-account-1.0.145.js",
-    "path": "plugins/developer-tools/multi-account/CodeCodex-plugin-multi-account-1.0.145.js",
-    "size": 249881,
-    "sha256": "c8466e471b1d7ec45d6090429d10882920c28012618fd77ad2c10493ee34d552"
+    "releaseTag": "plugin-assets-2026-12-28",
+    "assetName": "CodeCodex-plugin-multi-account-1.0.146.js",
+    "path": "plugins/developer-tools/multi-account/CodeCodex-plugin-multi-account-1.0.146.js",
+    "size": 250218,
+    "sha256": "4935f284333363ca431ec00c96fce1382ab817517cde9f740782aadd20b992da"
   },
   {
     "releaseTag": "plugin-assets-2026-11-11",
@@ -402,9 +402,9 @@
     "sha256": "e43950c15d8ae80e8e5ff215fe8c59175575864545748204486f652078828376"
   },
   {
-    "assetName": "CodeCodex-plugin-catalog-0.7.59.json",
+    "assetName": "CodeCodex-plugin-catalog-0.7.61.json",
     "path": "plugins/catalog.json",
     "size": 32569,
-    "sha256": "6cb6b4069a12a9e4f48a1df82438c71461b5d78797677e6cede4c4e240076c72"
+    "sha256": "5c2fbc38fc72b44087c73727c2b1c86656677d2dd29767d5ef5b669c6375ec47"
   }
 ]

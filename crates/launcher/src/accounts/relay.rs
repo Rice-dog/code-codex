@@ -71,6 +71,12 @@ enum Source {
     #[cfg(test)]
     Fixture,
 }
+impl Source {
+    // A managed connection cannot be repaired by refreshing the host login.
+    fn client_status(&self, status: u16) -> u16 {
+        if status == 401 && matches!(self, Self::Managed(_)) { 403 } else { status }
+    }
+}
 fn request_body_limit(api: bool) -> usize {
     if api { MAX_BODY } else { MAX_OFFICIAL_REQUEST_BODY }
 }
@@ -567,7 +573,7 @@ impl Route {
             let response = self.client.get(format!("{}{}", self.upstream, request.path))
                 .headers(headers).timeout(Duration::from_secs(15)).send().await
                 .map_err(|_| fault("models-connect"))?;
-            let status = response.status().as_u16();
+            let status = selection.source.client_status(response.status().as_u16());
             let bytes = response.bytes().await.map_err(|_| fault("models-body"))?;
             if selection.cancel.is_cancelled() { return Err(fault("credential-selection-superseded")); }
             io.write_all(format!("HTTP/1.1 {status} Relayed\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len()).as_bytes()).await.map_err(|_| fault("models-header"))?;
@@ -587,7 +593,7 @@ impl Route {
             Err(error) => {
                 reject(
                     &mut io,
-                    401,
+                    selection.source.client_status(401),
                     &format!(
                         "{}: Account authentication failed. Re-authorize this account.",
                         error.code
@@ -809,7 +815,8 @@ impl Route {
                 correlation.push_str(&format!("{name}: {value}\r\n"));
             }
         }
-        io.write_all(format!("HTTP/1.1 {status} Relayed\r\nContent-Type: {content_type}\r\n{correlation}Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n").as_bytes()).await.map_err(|_|fault("response-header"))?;
+        let client_status = selection.source.client_status(status);
+        io.write_all(format!("HTTP/1.1 {client_status} Relayed\r\nContent-Type: {content_type}\r\n{correlation}Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n").as_bytes()).await.map_err(|_|fault("response-header"))?;
         let mut body_evidence=super::relay_diagnostics::ErrorBody::default();let mut received=0u64;
         let sse=content_type.contains("text/event-stream");let mut observation=ResponseObservation::default();let mut model_failure:Option<Value>=None;
         loop {
@@ -1258,6 +1265,25 @@ fn api_body(bytes:&[u8],settings:&super::api::Settings)->Result<Vec<u8>>{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    #[cfg(windows)]
+    async fn managed_auth_status_is_local_to_the_selected_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("worker.ps1");
+        std::fs::write(&script, r#"param($FixtureRoot)
+while ($line = [Console]::ReadLine()) {
+ $r = $line | ConvertFrom-Json
+ if ($null -ne $r.id) { @{id=$r.id;result=@{}} | ConvertTo-Json -Compress }
+}"#).unwrap();
+        let worker = super::super::Worker::spawn_fixture(dir.path(), &script, None).await.unwrap();
+        let child = Source::Managed(worker.clone());
+        assert_eq!(child.client_status(401), 403);
+        assert_eq!(Source::Official.client_status(401), 401);
+        for status in [101, 200, 403, 429, 500] {
+            assert_eq!(child.client_status(status), status);
+        }
+        worker.stop_checked().await.unwrap();
+    }
     #[tokio::test]
     async fn shared_listener_keeps_conversations_isolated_and_survives_one_route_closing() {
         let upstream = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();

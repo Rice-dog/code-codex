@@ -1773,18 +1773,24 @@ pub(crate) fn discover_activation_target(
         if !official_executable.is_file() {
             return Err(ProcessGuardError::OwnershipUnknown);
         }
-        // Older installers have no port hint. Never pick one of several
-        // windows by enumeration order. Keep the CIM path for non-direct owners.
-        if let Ok(candidates) = crate::process_preflight::activation_candidates(&official_executable) {
-            let mut matching = candidates.into_iter().filter(|&(_, port, _)| requested_port.is_none_or(|p| p == port));
-            if let Some((pid, port, created)) = matching.next()
-                && matching.next().is_none()
-                && let Ok(target) = AttachedProcess::from_identity(pid, created, &official_executable)
-                && crate::process_preflight::loopback_listener_pids(port).is_ok_and(|owners| owners == [pid])
-                && target.running().is_ok()
-            {
-                return Ok(Some((port, target, "native-snapshot")));
+        // With an installer hint only inspect the actual listener. Other Electron
+        // processes may already have exited or deny command-line access.
+        let candidate = if let Some(port) = requested_port {
+            match crate::process_preflight::loopback_listener_pids(port).as_deref() {
+                Ok(&[pid]) => crate::process_preflight::activation_candidate(pid).ok().flatten()
+                    .filter(|&(_, browser_port, _)| browser_port == port),
+                _ => None,
             }
+        } else {
+            crate::process_preflight::activation_candidates(&official_executable).ok()
+                .and_then(|v| (v.len() == 1).then(|| v[0]))
+        };
+        if let Some((pid, port, created)) = candidate
+            && let Ok(target) = AttachedProcess::from_identity(pid, created, &official_executable)
+            && crate::process_preflight::loopback_listener_pids(port).is_ok_and(|owners| owners == [pid])
+            && target.running().is_ok()
+        {
+            return Ok(Some((port, target, "native-snapshot")));
         }
         let output = diagnostic_query(
             "listener discovery",

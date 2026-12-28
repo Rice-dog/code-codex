@@ -19,7 +19,7 @@ import {accountAvatarEffectsCss,accountAvatarKey,accountInitial,HIDE_COMPOSER_EM
 // Document ownership is independent of the market/file-tree panel's lifetime.
 const key=Symbol.for('code-codex:multi-account-runtime:v1');
 interface Session {selector?:ComposerAccountSelector;selectorRevision?:string;adapter?:NativeAccountAdapter;enabled:boolean;pending?:Promise<void>;error?:string|undefined;viewRevision?:string;generation?:number;}
-const REVISION='account-native-routing-v30';
+const REVISION='account-native-routing-v31';
 const SELECTOR_REVISION='account-composer-quota-sync-v20';
 const session=():Session=>((window as unknown as Record<symbol,Session>)[key]??={enabled:localStorage.getItem(ACCOUNT_ENABLED_KEY)==='true'});
 const emit=()=>window.dispatchEvent(new Event(ACCOUNT_UI_CHANGED));
