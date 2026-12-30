@@ -451,6 +451,33 @@ impl AccountService {
                 )
                 .await
             }
+            "prewarm" => {
+                let id = text(&params, "connectionId")?.to_string();
+                let auth = if id == "host" {
+                    drop(all);
+                    credentials::read_primary(&credentials::official_home()?, &owner.label).await?
+                } else {
+                    let expected = state.registry.connections.iter().find(|c| c.id == id && c.api.is_none())
+                        .and_then(|c| c.email.clone()).ok_or_else(|| AccountError::new("ACCOUNT_AUTH_REQUIRED", "Authorize this connection before prewarming."))?;
+                    if presentation::reauthorization_required(&root, &id)? {
+                        return Err(AccountError::new("ACCOUNT_AUTH_REQUIRED", "Sign in again before prewarming."));
+                    }
+                    drop(all);
+                    let broker = credential_worker::acquire(self, &root, &owner.id, &id, &current).await?;
+                    credentials::managed(&broker, &expected).await?
+                };
+                let home = tempfile::tempdir().map_err(|_| AccountError::protocol("Temporary profile unavailable."))?;
+                let worker = Worker::spawn(home.path()).await?;
+                let result = async {
+                    worker.request("account/login/start", auth).await?;
+                    if !current() || host::observe(endpoint).await?.id != owner.id {
+                        return Err(AccountError::new("ACCOUNT_QUERY_STALE", "Account changed before prewarming."));
+                    }
+                    prewarm_worker(&worker).await
+                }.await;
+                worker.stop_checked().await?;
+                result
+            }
             "usage" | "reset.consume" => {
                 let id = text(&params, "connectionId")?.to_string();
                 let expected = state
@@ -944,6 +971,44 @@ fn nonce() -> String {
 fn valid_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
+
+async fn prewarm_worker(worker: &Worker) -> Result<Value> {
+    // Use the official app-server's ephemeral thread. It is intentionally
+    // separate from every user conversation and has no history path.
+    let cwd = tempfile::tempdir().map_err(|_| AccountError::new("ACCOUNT_PREWARM_CWD", "A temporary prewarm workspace could not be created."))?;
+    let started = worker.request("thread/start", json!({
+        "cwd": cwd.path(), "approvalPolicy": "never", "sandbox": "read-only", "ephemeral": true, "model": "gpt-5.6-luna", "baseInstructions": ""
+    })).await?;
+    let thread = started["thread"]["id"].as_str().ok_or_else(|| AccountError::new("ACCOUNT_PREWARM_PROTOCOL", "The official ephemeral thread was not returned."))?.to_owned();
+    if started["thread"]["ephemeral"] != true || !started["thread"]["path"].is_null() {
+        return Err(AccountError::new("ACCOUNT_PREWARM_PROTOCOL", "The official prewarm thread was not ephemeral."));
+    }
+    let mut cursor = worker.cursor().await;
+    let mut tokens = None;
+    let turn = worker.request("turn/start", json!({
+        "threadId": thread, "input": [{"type": "text", "text": "x"}], "effort": "low"
+    })).await?;
+    let turn_id = turn["turn"]["id"].as_str().ok_or_else(|| AccountError::new("ACCOUNT_PREWARM_PROTOCOL", "The official prewarm turn was not returned."))?.to_owned();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(90);
+    loop {
+        let batch = worker.events(cursor).await?;
+        for entry in batch["events"].as_array().into_iter().flatten() {
+            let message = &entry["message"];
+            if message["params"]["threadId"] != thread { continue; }
+            if message["method"] == "thread/tokenUsage/updated" {
+                tokens = message["params"]["tokenUsage"]["last"]["totalTokens"].as_u64();
+            }
+            if message["method"] == "turn/completed" && message["params"]["turn"]["id"] == turn_id {
+                let status = message["params"]["turn"]["status"].as_str().unwrap_or("unknown");
+                if status != "completed" { return Err(AccountError::new("ACCOUNT_PREWARM_FAILED", "The official prewarm turn did not complete.")); }
+                return Ok(json!({"sent": true, "ephemeral": true, "totalTokens": tokens, "status": status}));
+            }
+        }
+        cursor = batch["cursor"].as_u64().unwrap_or(cursor);
+        if tokio::time::Instant::now() >= deadline { return Err(AccountError::new("ACCOUNT_PREWARM_TIMEOUT", "The official prewarm turn did not reach a terminal state.")); }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
 fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str> {
     p[key]
         .as_str()
@@ -991,7 +1056,7 @@ fn validate_fields(params: &Value, action: &str) -> Result<()> {
         "api.catalog" => &["baseUrl","apiKey"],
         "api.model" => &["connectionId","model"],
         "select" => &["conversationId", "connectionId"],
-        "login" | "verify" | "remove" | "reconcile" | "usage" => &["connectionId"],
+        "login" | "verify" | "remove" | "reconcile" | "usage" | "prewarm" => &["connectionId"],
         "reset.consume" => &["connectionId", "cardId", "idempotencyKey"],
         "login.cancel" => &["connectionId", "loginId"],
         "events" => &["connectionId", "after"],

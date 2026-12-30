@@ -579,11 +579,11 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
     checks.push(check("regression.account-saved-selection", if saved_selection {"passed"} else {"issue"}, "local-synthetic-contract",
         if saved_selection {"Isolated primary changes shared additions and removals while preserving credential homes, per-owner selections and the API model catalog. No live route, vault or provider was used."}
         else {"The isolated account pool, credential origin, selection or API catalog contract failed."}));
-    let native_send = native_overrides == ["-c", "thread_unload_delay_secs=0"];
+    let native_send = native_overrides == ["-c", "thread_unload_delay_secs=0"] && crate::accounts::native_unload_config::check_contract();
     checks.push(check("regression.native-startup-send", if native_send {"passed"} else {"issue"}, "local-synthetic-contract", if native_send {
-        "The production native startup arguments retain the official provider and default network endpoint. Explicit selection uses the per-conversation route. No real request or login was performed."
+        "Managed retention respects preferences and user overrides. The production native startup arguments retain the official provider and default network endpoint. Explicit selection uses the per-conversation route. No real request or login was performed."
     } else {
-        "The native startup fixture found an unexpected process-wide configuration override. Verify the official send path before enabling account routing."
+        "The native startup fixture found a retention or startup configuration mismatch. Verify the official send path before enabling account routing."
     }));
     let primary_store = crate::accounts::startup_backend::primary_store_contract_ok();
     checks.push(check("regression.native-local-executor-auth", if primary_store {"passed"} else {"issue"},
@@ -1030,7 +1030,7 @@ pub(crate) async fn observe(scope:&str, consent_report:Option<&str>, save:bool)-
         let rows = latest_view["checks"].as_array().into_iter().flatten()
             .filter(|row|latest_view["requested"].as_array().is_some_and(|ids|ids.contains(&row["id"])));
         let checked = rows.clone().filter(|row| row["status"]=="passed" || row["status"]=="issue").count();
-        let outcome = if checked == 0 { "not_started" }
+        let outcome = if checked == 0 { if latest_view["checks"].as_array().is_some_and(Vec::is_empty) { "not_started" } else { "manual" } }
             else if rows.into_iter().any(|row| row["status"]=="issue") { "issue" }
             else if checked == total { "passed" } else { "manual" };
         result["liveOutcome"]=json!(outcome);

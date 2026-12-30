@@ -28,10 +28,10 @@ const server=createServer((req,res)=>{
    return {latestVersion:'999.0.0',launched:true,...(${JSON.stringify(mode)}==='legacy'?{}:{windowReady:${mode==='ready'},tracking:${mode==='ready'||mode==='unconfirmed-activation'}})};
  }`;
  let html=base.replace('request:async({method,params})','request:async({id,method,params})').replace('__BUNDLE_URL__','/explorer.js').replace(' calls.push({method,params});',' calls.push({method,params});'+stub).replace('const calls=[];','const calls=window.calls=[];').replace('</style>','[data-app-shell-workspace-row]{height:calc(100% - 24px)}</style>');
- if(mode==='legacy-upgrade') html=html.replace('<script src=',`<script>
+ if(mode==='legacy-upgrade'||mode==='menu-upgrade') html=html.replace('<script src=',`<script>
  localStorage.removeItem('code-codex:market-seen-plugins:v1');
  localStorage.setItem('code-codex:market-seen-plugins:v1',JSON.stringify(${JSON.stringify(previousCatalog)}));
- window[Symbol.for('code-codex:update-popover:v1')]={candidate:{status:'updateAvailable',currentVersion:'0.7.0',latestVersion:${JSON.stringify(version)},tagName:'v${version}',releaseUrl:'https://github.com/Rice-dog/code-codex/releases/tag/v${version}'},message:'Installation complete. Reloading Code-Codex…',stage:5};
+ window[Symbol.for('code-codex:update-popover:v1')]={...(location.search.includes('menu-upgrade')?{showReleaseNotes:false}:{}),candidate:{status:'updateAvailable',currentVersion:'0.7.0',latestVersion:${JSON.stringify(version)},tagName:'v${version}',releaseUrl:'https://github.com/Rice-dog/code-codex/releases/tag/v${version}'},message:'Installation complete. Reloading Code-Codex…',stage:5};
  </script><script src=`);
  if(mode==='fresh') html=html.replace('<script src=',`<script>localStorage.removeItem('code-codex:market-seen-plugins:v1');</script><script src=`);
  res.end(html);
@@ -77,6 +77,12 @@ try{
  assert.ok(await e(`!window[Symbol.for('code-codex:update-popover:v1')] && !JSON.parse(localStorage.getItem('code-codex:market-seen-plugins:v1')).includes('white-cat-companion')`));
  checks.push('The target renderer consumes the legacy update once and keeps the plugin new against the old catalog');
  if(published)await e(`document.querySelector('dialog[data-code-codex-release-notes]').firstElementChild.shadowRoot.querySelector('button').click()`);
+ if(published){
+  await browser.command('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/?case=menu-upgrade`});
+  await wait(`location.search==='?case=menu-upgrade' && !window[Symbol.for('code-codex:update-popover:v1')] && document.querySelector('dialog[data-code-codex-release-notes]')?.firstElementChild.shadowRoot.querySelectorAll('.release-list li').length===${notes.en.length}`,'previous menu upgrade');
+  await e(`document.querySelector('dialog[data-code-codex-release-notes]').firstElementChild.shadowRoot.querySelector('button').click()`);
+  checks.push('Previous menu handoff displays the bundled summary once');
+ }
  const marketButton=`${shell}.querySelector('.preview-market-button')`, market=`${shell}.querySelector('.preview-market-list')`;
  const appearance=`${market}.querySelector('button[data-preview-market-category="appearance"]')`;
  const tools=`${market}.querySelector('button[data-preview-market-category="developer-tools"]')`;

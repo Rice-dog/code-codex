@@ -57,6 +57,10 @@
       "effect": "read"
     },
     {
+      "name": "explorer.runtime.open",
+      "effect": "external-ui"
+    },
+    {
       "name": "explorer.runtime.append",
       "effect": "diagnostic-write"
     },

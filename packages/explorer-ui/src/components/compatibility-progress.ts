@@ -1,4 +1,4 @@
-import {t} from '../i18n';
+import {t,parameterLanguage} from '../i18n';
 
 const key = Symbol.for('code-codex:compatibility-progress:v1');
 type Progress = (step: string) => void;
@@ -44,11 +44,25 @@ export function showCompatibilityProgress(origin?: DOMRect) {
     window.removeEventListener('pagehide',remove);
   };
   window.addEventListener('pagehide',remove,{once:true});
-  return (outcome:'complete'|'pending'|'error'|'skipped'|'unsaved',checked?:number,total?:number) => {
+  return (outcome:'complete'|'pending'|'error'|'skipped'|'unsaved',checked?:number,total?:number,reason?:string) => {
     icon.classList.add('settled');
     icon.textContent = outcome==='complete'?'✓':outcome==='error'||outcome==='unsaved'?'!':'–';
     const step={complete:'Done',pending:'Pending',error:'Error',skipped:'Skipped',unsaved:'Unsaved'}[outcome];
-    label.textContent=t('compatibility.progress'+step)+(checked && total ? ' · '+checked+'/'+total : '');
+    label.textContent=t('compatibility.progress'+step);
+    if(outcome==='pending' && reason){
+      const zh=parameterLanguage()==='zh';
+      const why=reason==='draft'?(zh?'有未绑定的草稿或附件':'Unbound draft or attachment')
+        :reason==='focus'?(zh?'窗口失焦或有弹窗':'Window inactive or dialog open')
+        :reason==='thread'?(zh?'侧栏没有可用本地对话':'No visible local chat')
+        :reason==='workspace'?(zh?'工作区尚未就绪':'Workspace not ready')
+        :reason.includes('preview')?(zh?'预览条件未满足':'Preview unavailable')
+        :/market|hover/.test(reason)?(zh?'市场或预览图标不可用':'Market or icon unavailable')
+        :reason.includes('dot')?(zh?'Dot 页面或控件未就绪':'Dot view or controls unavailable')
+        :/setting|appearance/.test(reason)?(zh?'设置页或返回入口不可用':'Settings or return target unavailable')
+        :(zh?'背景检测条件未满足':'Background unavailable');
+      label.textContent+=' · '+why;
+    }
+    if(total)label.textContent+=' · '+checked+'/'+total;
     const duration=outcome==='complete'?5000:9000;
     const animation = indicator.animate([{opacity:1,offset:1-250/duration},{opacity:reduced?1:0}],
       {duration,fill:'forwards'});

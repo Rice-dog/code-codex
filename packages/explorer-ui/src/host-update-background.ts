@@ -43,7 +43,7 @@ export function mountedExplorer(): HTMLElement | undefined {
 export async function waitForUpdateMount(expectedVersion: string): Promise<void> {
   const ready = () => {
     const owner = Reflect.get(window, Symbol.for('code-codex:document-connection-owner:v2'));
-    return owner?.version === expectedVersion && !owner.pending && !!mountedExplorer();
+    return owner?.version === expectedVersion && !owner.pending && (isNativeDotView() || !!mountedExplorer());
   };
   if (ready()) return;
   // The existing native probe also has a deadline. This earlier limit only

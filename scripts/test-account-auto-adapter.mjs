@@ -20,6 +20,7 @@ async function fixture(cold=false){
   if(p.action==='info')return structuredClone(state);
   assert.equal(p.owner,state.owner.id);
   if(p.action==='usage'){if(quotaGate)await quotaGate;return quotas.get(p.connectionId)??{};}
+  if(p.action==='prewarm'){if(quotaGate)await quotaGate;return {sent:true,totalTokens:5};}
   if(p.action==='release')return {};
   if(p.action==='select'){state.selected[p.conversationId]=p.connectionId;return {};}
   if(p.action==='shared.status')return {status:'preparing',phase:'authenticate',progress:65,elapsedMs:10,operationId:9};
@@ -49,6 +50,27 @@ async function fixture(cold=false){
  return {adapter,port,request,manager,state,failEvents:()=>{eventFailure=true;},calls,sends,notices,quotas,input,complete,cleanup,setQuotaGate:p=>{quotaGate=p;},setPrepareGate:p=>{prepareGate=p;},unverified:()=>{unknownOutcome=true;},rejectSend:()=>{rejectSend=true;}};
 }
 const test=async(name,run)=>{const f=await fixture();try{await run(f);checks.push(name);}finally{await f.cleanup();}};
+await test('Full official windows queue serially, skip active or denied accounts and deduplicate by reset without blocking Send',async f=>{
+ const saved=new Map(),ids=['B','C'],calls=()=>f.calls.filter(c=>c.action==='prewarm').map(c=>c.connectionId);
+ globalThis.localStorage={getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v)};
+ try{
+  const refresh=async()=>{for(const id of ids)f.adapter.usage.invalidate(id);f.adapter.usage.refresh(ids);await wait(()=>ids.every(id=>f.adapter.usage.diagnostics(id)?.phase==='ready'));};
+  for(const id of ids){const full=quota(100);full.rateLimits.primary.resetsAt+=14400;f.quotas.set(id,{...full,ordinaryUsageAllowed:true});}
+  await refresh();assert.deepEqual(calls(),[]);
+  f.adapter.setAutoPrewarm(true);
+  f.adapter.info.activeConversations=['task-one'];f.adapter.info.selected['task-one']='B';f.quotas.get('C').ordinaryUsageAllowed=false;
+  await refresh();assert.deepEqual(calls(),[]);
+  f.adapter.info.activeConversations=[];f.quotas.get('C').ordinaryUsageAllowed=true;
+  let release;const gate=new Promise(resolve=>{release=resolve;});
+  const request=f.adapter.request;
+  f.adapter.request=async p=>{if(p.action==='prewarm'&&p.connectionId==='B')f.setQuotaGate(gate);return request(p);};
+  try{await refresh();assert.deepEqual(calls(),['B']);assert.equal(f.adapter.status().busy,false);}finally{release();f.setQuotaGate(undefined);}
+  await wait(()=>calls().length===2);await refresh();assert.deepEqual(calls(),ids);
+  for(const k of saved.keys())saved.set(k,'1');
+  for(const id of ids)f.quotas.get(id).rateLimits.primary.resetsAt+=18000;
+  await refresh();assert.equal(calls().length,4);
+ }finally{f.adapter.setAutoPrewarm(false);delete globalThis.localStorage;}
+});
 {
  const f=await fixture(true);try{
   await assert.rejects(()=>f.adapter.select('B'),/ACCOUNT_MANAGER_UNOBSERVED/);assert.equal(f.state.selected['task-one'],undefined);assert.equal(f.calls.filter(c=>c.action==='select'||c.action==='shared.prepare').length,0);checks.push('A cold unobserved manager cannot silently save a child selection without a prepared route');

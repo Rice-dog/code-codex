@@ -102,8 +102,8 @@ export function inspectAccountPanel(tree:HTMLElement|undefined,kind:'identity'|'
   if(!panel)return unavailable('The optional account settings panel is not mounted.');
   if(kind==='actions')return result([
     '.accounts-settings-trigger[aria-controls="cle-accounts-settings"]','.accounts-enable[aria-pressed]',
-    '.accounts-close','.accounts-auto-continue[role="switch"]','.accounts-follow-logout[role="switch"]','.accounts-primary-cancel',
-  ].every(selector=>tree?.shadowRoot?.querySelectorAll(selector).length===1),'Checked settings, routing switch, close, auto-continue, follow-logout and primary-cancel controls.');
+    '.accounts-close','.accounts-advanced>summary','.accounts-advanced .accounts-hide-email[role="switch"]','.accounts-auto-continue[role="switch"]','.accounts-advanced .accounts-auto-resume[role="switch"]','.accounts-auto-prewarm[role="switch"]','.accounts-follow-logout[role="switch"]','.accounts-primary-cancel',
+  ].every(selector=>tree?.shadowRoot?.querySelectorAll(selector).length===1),'Checked settings, routing, quota-resume and follow-logout controls.');
   const rows=[...panel.querySelectorAll<HTMLElement>('.accounts-connection')];
   if((!isolated&&!panel.matches(':popover-open'))||!rows.length)return unavailable('There are no materialized account cards to inspect in this document.');
   if(kind==='identity')return result(rows.filter(row=>row.dataset.host==='true').length===1&&rows.every(row=>

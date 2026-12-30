@@ -106,6 +106,7 @@
   }
   if(params.mode==='check')return {ready:reusable,inProgress:state.inProgress,routed:!!previous?.baseUrl,recoveryPending:!!previous&&!previous.valid,diagnostics:{stage:'native-route-check',pinPresent:!!previous,pinValid:previous?.valid===true,bindingMatches:previous?.binding===params.binding,resumeVerified:reusable}};
   if(state.inProgress)throw Error('ACCOUNT_TURN_ACTIVE');
+  if(reusable&&params.mode==='switch')return {ready:true,id,permissionsPreserved:true,reusedNativeExecution:true};
   step('native-route-metadata');
   before=(await read(()=>manager.sendRequest('thread/read',{threadId:id,includeTurns:false},{timeoutMs:8000}))).thread;
   originalProvider=before?.modelProvider;
@@ -118,7 +119,6 @@
   const metadata=await read(()=>manager.getCachedConversationMetadata(id));
   originalProvider??=metadata?.modelProvider;
   if(originalProvider&&!['openai','code_codex_api'].includes(originalProvider))throw Error('ACCOUNT_NATIVE_PROVIDER');
-  if(reusable)return {ready:true,id,path:before.path,cwd:before.cwd,permissionsPreserved:true,reusedNativeExecution:true};
   permissions=await read(()=>manager.getCurrentPermissions(id));settings={threadId:id};
   for(const key of ['approvalPolicy','approvalsReviewer'])if(permissions?.[key]!=null)settings[key]=permissions[key];
   if(typeof permissions?.activePermissionProfile?.id==='string')settings.permissions=permissions.activePermissionProfile.id;
@@ -140,7 +140,7 @@
    checks++;
    if(performance.now()>=deadline){step('native-route-unload',{loaded:true,checks});throw Error('ACCOUNT_NATIVE_UNLOAD_PENDING');}
    // Never turn an unsubscribe acknowledgement into proof of an unloaded actor.
-   await new Promise(resolve=>setTimeout(resolve,Math.min(200,Math.max(0,deadline-performance.now()))));
+   await new Promise(resolve=>setTimeout(resolve,Math.min(50*2**Math.min(checks-1,5),Math.max(0,deadline-performance.now()))));
   }
   step('native-route-unloaded',{loaded:false,checks});
   step('native-route-resume');

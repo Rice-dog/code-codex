@@ -710,7 +710,17 @@ try{
     pane.querySelector('[data-close-path]').onclick=()=>{if(!pending.isConnected)close++;host.remove();};
     main.append(host);
   };
+  const dotButton=document.querySelector('aside [data-sidebar-destination^="builtin:orbit:"]');
+  dotButton.click();
+  const draft=document.createElement('div');
+  draft.innerHTML='<div data-codex-composer-root><textarea>draft</textarea></div>';
+  main.append(draft);
+  const blocked=await probe.runLiveWindowChecks(['host.preview-titlebar-clearance']);
+  if(blocked.reason!=='draft'||dotButton.ariaCurrent!=='page')throw Error('Unbound Dot draft was not preserved');
+  draft.remove();
   const first=await probe.runLiveWindowChecks(['host.preview-titlebar-clearance']);
+  if(dotButton.ariaCurrent!=='page')throw Error('Dot not restored after preview');
+  document.querySelector('aside [data-app-action-sidebar-thread-id]').click();
   if(first.checks[0].status!=='passed')throw Error('Legacy preview check failed');
   tree.compatibilityPreviewReady=false;
   tree.dataset.state='loading';
