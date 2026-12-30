@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 250,
+  "revision": 251,
   "rules": [
     {
       "id": "plugin-background-hover-preview",
@@ -1936,7 +1936,7 @@
         "Footer manual recheck, no-change/ahead/available/error feedback, Later and focus restoration.",
         "Menu and footer share the update dialog. Check download percentage, package verification, single progress surface, and keep the dialog open when setup is visible. Exercise stale notifications, an early installer exit and an unconfirmed window.",
         "The original version dialog advances from installation to hot activation and remains visible through renderer replacement. The normal setup finish page shows file installation completion. In the original dialog, only a visible target-version tree with a working Bridge confirms completion; distinguish timeout or loss of the target. Verify the native listener fast path on the original window and retain the full compatibility check for ambiguous listeners. Check Windows 10 and 11 with a legacy updater and a pinned initiating port. Reject stale identities, unrelated ports and ambiguous roots. Record the activation stage on early exit. Verify a background window reports a ready tree before the installer deadline without waiting for its periodic log timer.",
-        "A confirmed stable release upgrade initiated by the footer opens its bundled release notes once after target renderer readiness. Legacy upgrade handoffs without entry metadata retain this behavior; explicit menu, failed, same-version and plugin-only operations remain silent. Check the committed but unconfirmed state, late activation, and first-look seeding from the previous public release when market history is absent. Manual notes opening remains independent and localized.",
+        "A confirmed stable release upgrade initiated by the menu or footer opens its bundled release notes once after target renderer readiness. Legacy handoffs, including menu requests with showReleaseNotes=false, retain this behavior. Failed, same-version and plugin-only operations remain silent. Check the committed but unconfirmed state, late activation, and first-look seeding from the previous public release when market history is absent. Manual notes opening remains independent and localized.",
         "Verify the initiating loopback listener independently of unrelated processes, preserve verified legacy discovery and return activation details from Windows PowerShell 5.1.",
         "Verify fresh activation logs without querying proxy StartTime, reject stale workers and retain failure stage, PID and script line."
       ],
