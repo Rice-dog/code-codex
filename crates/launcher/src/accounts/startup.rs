@@ -9,11 +9,16 @@ use std::time::Duration;
 fn error(stage:&str)->AccountError {AccountError::new("ACCOUNT_STARTUP_ROUTE",format!("Startup account transport is unavailable. stage={stage}; no task was replayed."))}
 fn descriptor_path()->Result<std::path::PathBuf>{Ok(workspace_service::application_paths::data_root().map_err(|_|error("storage"))?.join("account-startup-route.json"))}
 
-pub(crate) fn enabled()->bool {
+pub(crate) fn requested()->Option<bool> {
+ let settings=crate::renderer_storage::settings_snapshot().ok()?;
+ match settings["code-codex:multi-account-enabled:v1"].as_str()? {
+  "true"=>Some(true),"false"=>Some(false),_=>None
+ }
+}
+pub(crate) fn enabled(requested:Option<bool>)->bool {
  let started=std::time::Instant::now();
- let enabled=crate::renderer_storage::settings_snapshot().ok().is_some_and(|v|v["code-codex:multi-account-enabled:v1"]=="true")
-  && crate::plugin_store::installed("multi-account").unwrap_or(false);
- crate::runtime_log::record("accounts","account.startup.preference","observed",json!({"enabled":enabled,"durationMs":started.elapsed().as_millis(),"networkRequested":false}));
+ let enabled=requested==Some(true) && crate::plugin_store::installed("multi-account").unwrap_or(false);
+ crate::runtime_log::record("accounts","account.startup.preference","observed",json!({"enabled":enabled,"requested":requested,"durationMs":started.elapsed().as_millis(),"networkRequested":false}));
  enabled
 }
 

@@ -529,6 +529,18 @@ pub fn read(id: &str) -> Result<Value, String> {
     Ok(json!({"text":redaction::document(&text),"storageError":log.storage_error}))
 }
 
+pub fn path(id: &str) -> Result<PathBuf, String> {
+    if !valid_id(id) { return Err("Invalid run ID".into()); }
+    flush();
+    let log = LOG.get().ok_or("Runtime logging has not started")?.lock().map_err(|_| "Runtime log lock failed")?;
+    let path = log.directory.join(format!("{id}.jsonl"));
+    drop(log);
+    if !crate::renderer_storage::regular(&path).is_ok_and(|m| m.len() <= MAX_BYTES as u64) {
+        return Err("The selected runtime log is unavailable.".into());
+    }
+    Ok(path)
+}
+
 #[cfg(windows)]
 pub(crate) fn feedback_document() -> Result<String, String> {
     let document = LOG.get()

@@ -15,4 +15,6 @@ export interface NativeAccountStatus {recoveryNotice?:string|undefined;sendBlock
 export const ACCOUNT_PLUGIN_ID='multi-account';
 export const ACCOUNT_ENABLED_KEY='code-codex:multi-account-enabled:v1';
 export const ACCOUNT_AUTO_CONTINUE_KEY='code-codex:account-auto-continue:v1';
+export const ACCOUNT_AUTO_PREWARM_KEY='code-codex:account-auto-prewarm:v1';
+export const ACCOUNT_AUTO_RESUME_KEY='code-codex:account-auto-resume:v1';
 export const ACCOUNT_UI_CHANGED='code-codex:accounts-state-changed';

@@ -153,6 +153,12 @@ impl BridgeHandler for NativeBridge {
                         .ok_or_else(BridgeError::invalid_request)?;
                     crate::runtime_log::read(id).map_err(|e| BridgeError::new("RUNTIME_LOG", e))
                 }
+                "explorer.runtime.open" => {
+                    let id = request.params.get("id").and_then(Value::as_str).ok_or_else(BridgeError::invalid_request)?;
+                    let path = crate::runtime_log::path(id).map_err(|e| BridgeError::new("RUNTIME_LOG", e))?;
+                    reveal_in_file_explorer(&path).map_err(|_| BridgeError::new("RUNTIME_LOG", "The runtime information file could not be opened."))?;
+                    Ok(json!({"opened":true}))
+                }
                 "explorer.runtime.append" => {
                     let events = request
                         .params

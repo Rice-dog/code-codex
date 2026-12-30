@@ -1850,9 +1850,9 @@ export class CodeCodexElement extends HTMLElement {
             this.#editModeButton.addEventListener("click", () => this.#previeweditingSettings.toggleEditing());
             this.#statusCode.addEventListener("click", () => {
                 if (this.#updatesSettings.updateCandidate && this.#updatesSettings.updateCheckPresentation === "updateAvailable")
-                    this.#updatesSettings.openUpdateDialog(this.#updatesSettings.updateCandidate, "footer");
+                    this.#updatesSettings.openUpdateDialog(this.#updatesSettings.updateCandidate);
                 else
-                    void this.#updatesSettings.checkForUpdates(false, "footer");
+                    void this.#updatesSettings.checkForUpdates();
             });
             this.#updateLaterButton.addEventListener("click", () => this.#updatesSettings.closeUpdateDialog(true));
             this.#updateInstallButton.addEventListener("click", () => void this.#updatesSettings.installUpdate());

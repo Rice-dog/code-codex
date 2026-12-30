@@ -37,7 +37,7 @@ export function quotaRemaining(raw:unknown,now=Date.now(),modelSlug?:string):Quo
 }
 export function quotaResetTimes(raw:unknown,now=Date.now()):QuotaResetTimes {
  const windows=quotaWindows(raw);
- const reset=(duration:number)=>{const w=validWindow(windows,duration,now);return w&&(w.usedPercent as number)>0?w.resetsAt as number:null;};
+ const reset=(duration:number)=>{const w=validWindow(windows,duration,now);return w?w.resetsAt as number:null;};
  return {fiveHour:reset(300),weekly:reset(10080)};
 }
 interface Snapshot {raw?:unknown;phase:'loading'|'ready'|'unavailable';checkedAt:number;lastSuccessAt?:number|undefined;nextRead:number;error?:string;}
@@ -88,6 +88,7 @@ export class AccountUsageStore {
  #inUse=new Set<string>();
  #dirty=new Set<string>();
  #values=new Map<string,Snapshot>();#queue:string[]=[];#running=0;#disposed=false;
+ onFullWindow?: (id:string,reset:number)=>void;
  #resets=new Map<string,QuotaResetTimes>();
  #observations=new Map<string,number>();
  #activeReads=new Map<string,number>();
@@ -99,6 +100,13 @@ export class AccountUsageStore {
  revision=0;
  constructor(private readonly read:(id:string)=>Promise<unknown>,private readonly changed:()=>void,private readonly now=Date.now,private readonly diagnostic:(id:string,outcome:string,details:Record<string,unknown>)=>void=()=>{}){}
  remaining(id:string):QuotaRemaining {const value=this.#values.get(id);return value?.raw?quotaRemaining(value.raw,this.now()):{fiveHour:null,weekly:null};}
+ recoveryAt(id:string,model?:string):number|undefined {
+  const snapshot=this.#values.get(id);
+  if(snapshot?.phase!=='ready')return;
+  const windows=quotaWindows(snapshot.raw,model),now=this.now();
+  const resets=[300,10080].map(duration=>validWindow(windows,duration,now)).filter(w=>w?.usedPercent===100).map(w=>w!.resetsAt as number);
+  return resets.length?Math.max(...resets):undefined;
+ }
  resetTimes(id:string):QuotaResetTimes {const cached=this.#resets.get(id),now=this.now();const valid=(value:number|null|undefined)=>value&&value*1000>now?value:null;return {fiveHour:valid(cached?.fiveHour),weekly:valid(cached?.weekly)};}
  diagnostics(id:string):Readonly<Snapshot>|undefined{return this.#values.get(id);}
  sendCreditDecision(id:string):CreditDecision {
@@ -190,7 +198,7 @@ export class AccountUsageStore {
     this.#acceptedAt.set(id,observedAt);
     if(this.#inUse.has(id))this.#activeReads.set(id,observedAt);
     const now=this.now(),projected=projectQuota(raw),response=object(projected),bucket=object(response.rateLimits),resets=[bucket,...Object.values(object(response.rateLimitsByLimitId)).map(object)].flatMap(b=>[object(b.primary).resetsAt,object(b.secondary).resetsAt]).filter((v):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v*1000>now).map(v=>v*1000+500);
-    const resetTimes=quotaResetTimes(projected,now),remaining=quotaRemaining(projected,now),previous=this.resetTimes(id),old=this.#values.get(id);
+    const resetTimes=quotaResetTimes(projected,now),remaining=quotaRemaining(projected,now),old=this.#values.get(id);
     if(Object.hasOwn(response,'ordinaryUsageAllowed')){
       proof.ordinaryUntil=response.ordinaryUsageAllowed===true?Math.min(observedAt+assetRefreshMs,...resets):0;
       proof.ordinaryDenied=response.ordinaryUsageAllowed===false;
@@ -199,15 +207,18 @@ export class AccountUsageStore {
     else if(assetUpdate.unlimited===true||assetUpdate.hasCredits===true||assetUpdate.balance!=null)proof.noCreditsUntil=0;
     this.#creditEvidence.set(id,proof);
     const complete=remaining.fiveHour!==null&&remaining.weekly!==null;
-    const keep=(key:keyof QuotaResetTimes)=>remaining[key]===100&&resetTimes[key]===null?null:previous[key]??resetTimes[key];
-    const cached={fiveHour:keep('fiveHour'),weekly:keep('weekly')};this.#resets.set(id,cached);
+    this.#resets.set(id,resetTimes);
     resets.push(...(this.assets(id).cards??[]).map(c=>c.expiresAt).filter((v):v is number=>v!==null&&v*1000>now).map(v=>v*1000+500));
-    resets.push(...Object.values(cached).filter((v):v is number=>v!==null).map(v=>v*1000+500));
+
     const prior=quotaWindows(old?.raw),fresh=quotaWindows(projected);
     const windows=[300,10080].map(duration=>validWindow(fresh,duration,now)??validWindow(prior,duration,now)??{});
     const effective=complete?projected:{...object(projected),rateLimits:{limitId:'codex',primary:windows[0],secondary:windows[1]},rateLimitsByLimitId:{...object(response.rateLimitsByLimitId),codex:{limitId:'codex',primary:windows[0],secondary:windows[1]}}};
     this.#values.set(id,{phase:complete?'ready':'unavailable',raw:effective,checkedAt:observedAt,lastSuccessAt:complete?observedAt:old?.lastSuccessAt,nextRead:complete?Math.min(observedAt+300000,due.credits,due.cards,...resets):now+30000,...complete?{}:{error:'ACCOUNT_USAGE_INCOMPLETE: The quota response did not contain both valid windows. Cached values may be shown; retry in 30 seconds.'}});
     if(!complete||old?.phase==='unavailable')this.diagnostic(id,complete?'recovered':'incomplete',{stage:'quota-validation',retryMs:complete?null:30000,cached:!!old?.raw,lastSuccessAt:complete?now:old?.lastSuccessAt,errorCode:complete?null:'ACCOUNT_USAGE_INCOMPLETE'});
+    const window=validWindow(fresh,300,now);
+    const fixed=window?.resetsAt===validWindow(prior,300,now)?.resetsAt&&observedAt-(old?.checkedAt??observedAt)>=1000;
+    if(officialRead&&complete&&!fixed&&!this.#suspended&&!this.#inUse.has(id)&&window?.usedPercent===0&&(remaining.weekly??0)>0&&response.ordinaryUsageAllowed===true)
+      this.onFullWindow?.(id,window.resetsAt as number);
  }
  dispose():void{this.#disposed=true;this.#queue=[];this.#values.clear();this.#assetValues.clear();this.#assetDeadlines.clear();this.#redemptions.clear();this.#resets.clear();this.#observations.clear();this.#activeReads.clear();this.#acceptedAt.clear();this.#cachedVersions.clear();this.#creditEvidence.clear();this.#dirty.clear();this.#inUse.clear();}
 }

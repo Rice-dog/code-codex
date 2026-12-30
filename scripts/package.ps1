@@ -31,6 +31,13 @@ if ($installScriptSource -notmatch '\[string\]\$Version\s*=\s*"([^"]+)"' -or $Ma
     throw "Installer script default version must match release version $Version."
 }
 
+if (!$Candidate) {
+    $notes = Get-Content -LiteralPath (Join-Path $RepoRoot 'packages/explorer-ui/src/release-notes.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($notes.version -ne $Version -or !$notes.previousVersion -or !$notes.'zh-CN'.Count -or $notes.'zh-CN'.Count -ne $notes.en.Count) {
+        throw "Update the bilingual release notes for $Version before packaging."
+    }
+}
+
 & (Join-Path $PSScriptRoot "build.ps1") -Configuration Release
 
 # A local file in releases/ is not proof that a user can download it. Check all

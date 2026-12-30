@@ -87,6 +87,28 @@ pub(crate) fn reconcile(enabled: bool) -> Result<&'static str> {
     reconcile_at(&credentials::official_home()?, enabled)
 }
 
+fn managed(preference: Option<bool>, native: bool) -> Option<bool> {
+    preference.filter(|enabled| !enabled || native)
+}
+
+pub(crate) fn sync(preference: Option<bool>, native: bool, stage: &str) {
+    let Some(enabled) = managed(preference, native) else { return };
+    let (status, outcome) = match reconcile(enabled) {
+        Ok(outcome) => ("observed", outcome.to_owned()),
+        Err(error) => ("failed", error.code),
+    };
+    crate::runtime_log::record("accounts", "account.native-unload-config", status,
+        serde_json::json!({"stage":stage,"outcome":outcome,"nativePackage":true,"taskSent":false}));
+}
+
+pub(crate) fn check_contract() -> bool {
+    managed(Some(true), true) == Some(true) && managed(Some(true), false).is_none()
+        && managed(None, true).is_none() && managed(Some(false), false) == Some(false)
+        && matches!(prepare("",true),Ok((Some(s),_)) if s==MANAGED)
+        && matches!(prepare(MANAGED,false),Ok((Some(s),_)) if s.is_empty())
+        && matches!(prepare("thread_unload_delay_secs = 30",true),Ok((None,"user-preference-preserved")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

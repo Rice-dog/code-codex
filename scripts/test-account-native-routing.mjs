@@ -110,6 +110,26 @@ try{
  active=false;notification({method:'turn/completed',params:{threadId:'task',turn:{id:'automatic-3',status:'completed'}}});
  starts.pop();checks.push('An ordinary task with inline context compaction retains normal task continuation');
 
+ adapter.setAutoResume(true);
+ const saved={...remaining},clock=Date.now,now=clock();
+ let elapsed=0;
+ Date.now=()=>now+elapsed;
+ try{
+  remaining.B=remaining.C=remaining.host=0;
+  const fail=id=>{active=true;notification({method:'turn/started',params:{threadId:'task',turn:{id}}});active=false;notification({method:'turn/completed',params:{threadId:'task',turn:{id,status:'failed',error:{codexErrorInfo:'usageLimitExceeded'}}}});};
+  fail('wait-cancel');await wait(()=>adapter.autoStatus()==='waiting');
+  assert(!adapter.status().preparing);adapter.setAutoResume(false);assert.equal(adapter.autoStatus(),undefined);
+  adapter.setAutoResume(true);
+  const timer=globalThis.setTimeout;let wake;
+  try{
+   globalThis.setTimeout=(fn,ms,...args)=>{if(ms>3600000){assert(ms>86398000&&ms<=86400000);wake=fn;return 12345;}return timer(fn,ms,...args)};
+   fail('wait-resume');await wait(()=>!!wake);
+  }finally{globalThis.setTimeout=timer;}
+  assert.equal(starts.length,2);remaining.C=85;elapsed=86400001;wake();
+  await wait(()=>starts.length===3);assert.equal(starts[2].selected,'C');assert.equal(starts[2].id,'task');
+  active=false;notification({method:'turn/completed',params:{threadId:'task',turn:{id:'automatic-3',status:'completed'}}});
+  starts.pop();checks.push('Quota wait releases preparation, cancels, respects the weekly block and retries the recovered original account once');
+ }finally{Date.now=clock;Object.assign(remaining,saved);adapter.setAutoResume(false);}
  adapter.setAutoContinue(false);state.connections.push({id:'API',label:'API',api:{baseUrl:'http://localhost:1',model:'api-one',models:['api-one','api-two']}});adapter.updateInfo(structuredClone(state));
  await adapter.select('B');active=true;notification({method:'turn/started',params:{threadId:'task',turn:{id:'deferred-model'}}});
  await adapter.select('API');assert(await adapter.selectApiModel('API','api-two'));

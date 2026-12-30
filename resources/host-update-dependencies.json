@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 243,
+  "revision": 251,
   "rules": [
     {
       "id": "plugin-background-hover-preview",
@@ -174,6 +174,7 @@
         "Verify workspace follow, retained tab/selection, no-project and deleted-project states, cached-directory updates and watcher recovery.",
         "After retained-document reconnect, verify active thread and root before restoring the watcher. On NO_CONTEXT retry only a current preview or list once. Reject a changed root, stale tab or thread, and never replay writes.",
         "Switch between two conversations with the same native workspace identity: keep expanded rows, filter and watcher, do not reread the root, and invalidate old context operations. Compare with a different root, an unbound conversation, a delayed reply and a legacy bridge.",
+        "Start on Dot with hidden tree and selected companions. Use the previous local thread or a visible local workspace, verify the batch and restore the same Dot. Preserve drafts and report unavailable targets. Verify missing package directories remain pending and corrupt assets fail.",
         "Enter the official Dot conversation, verify the file tree is hidden, and restore the original conversation.",
         "After confirmation scroll the real appearance list, verify displacement, restore it and close the test market.",
         "Restore a detached workspace on focus/visibility or native reconnect through its current owner. Respect dismissal, collapse and non-workspace routes. Do not replay writes or recreate a healthy tree."
@@ -221,6 +222,8 @@
       "id": "accounts",
       "feature": "Account routing, identity and quotas",
       "sources": [
+        "crates/launcher/src/accounts/startup.rs",
+        "crates/launcher/src/app/runtime.rs",
         "resources/account-host-capabilities.js",
         "crates/launcher/src/bootstrap.rs",
         "crates/launcher/src/host_updates/validation.rs",
@@ -268,6 +271,7 @@
         "crates/launcher/src/accounts/relay.rs"
       ],
       "tests": [
+        "scripts/test-native-route-subscription.mjs",
         "scripts/test-host-capabilities.mjs",
         "scripts/test-account-native-routing.mjs",
         "crates/launcher/src/accounts/credentials.rs",
@@ -336,7 +340,7 @@
         "Quota presentation distinguishes explicit connection failure, response deadline, incomplete data and generic unavailable. ACCOUNT_BACKEND/ACCOUNT_STREAM_UNCLASSIFIED alone must not imply offline or expired login. Preserve cached percentages and original diagnostic code. Current-thread terminal connection errors use existing notice, never automatic replay or extra RPC; isolated browser fixture does not certify real provider delivery.",
         "Local native.status/shared.status snapshots reuse an already-held owner lease and current document without official account/read; unknown/ended/retired sessions cannot leak another owner, and snapshot results never replace native.ensure/send/mutation admission. Reselecting a committed connection uses native.ensure, with stale-route repair and original busy/cancellation behavior.",
         "After an owner or document changes in the same official process, an orphaned per-thread relay is restored using host-generation route evidence even when the current registry and renderer pins are empty. Draft adoption records its already configured endpoint before commit. A prior official process or unrelated thread cannot supply current route evidence; route state contains no credentials. Treat an explicit saved-selection restore in progress as unconfirmed. A blocked route with an actual preparation failure remains an issue.",
-        "Native packaged startup keeps the official package runtime and applies the verified thread_unload_delay_secs=0 setting only when multi-account routing is qualified and no user override exists. A saved child-account selection still requires a confirmed per-thread route. Disabled or uninstalled Code-Codex removes only its exact managed setting; malformed config, a different user value, active turns and unknown host capability must not be overwritten or described as a successful fast switch. Measure real first-switch unload timing separately from static capability evidence.",
+        "Native packaged startup keeps the official package runtime and applies the verified thread_unload_delay_secs=0 setting only when multi-account routing is qualified and no user override exists. A saved child-account selection still requires a confirmed per-thread route. Disabled or uninstalled Code-Codex removes only its exact managed setting; malformed config, a different user value, active turns and unknown host capability must not be overwritten or described as a successful fast switch. Check activation and launch with a missing plugin cache, preserve unknown preferences, and verify the recovered package. Measure first-switch unload timing and loaded/list count separately. A valid matching idle route skips history reads and unsubscribe. Never resume while loaded.",
         "Internal primary handoff: qualified launch-owned control, native-only chatgptAuthTokens login, exact native getAuthStatus credential match without a duplicate network account/read, request-driven refresh, complete managed persistence, definite rejection restores only credential stores, unknown receipt never replays. Cached idle avoids thread/read; missing frontend state uses one native status read; active/unknown/malformed status blocks. Old connection without primarySwitch capability changes no credential and opens no browser. Fixtures and isolated synthetic official backend do not prove real service/desktop acceptance. New UI uses primary.promote so a retained pre-upgrade account core cannot silently open browser OAuth; legacy primary.start on the new core aliases the internal path.",
         "After a successful Codex read, an unrelated premium update must not change displayed quota, assets, freshness, retry deadlines or pending reads. Accept Codex and legacy updates. Keep the timestamp first during refresh and genuine read failures.",
         "An authenticated connection revoked during account/rateLimits/read must immediately show the red card, dot and sign-in action. Keep pending sign-in green, exclude network failures, and restore the same connection after verified OAuth without polling.",
@@ -604,7 +608,8 @@
         "crates/launcher/src/process_preflight.rs",
         "crates/launcher/src/main.rs",
         "crates/launcher/src/bin/code-codex-uninstall.rs",
-        "crates/launcher/src/gui_support.rs"
+        "crates/launcher/src/gui_support.rs",
+        "packages/explorer-ui/src/runtime-information.ts"
       ],
       "tests": [
         "scripts/test-application-menu.mjs",
@@ -615,7 +620,8 @@
         "crates/launcher/src/feedback/panel.rs",
         "crates/launcher/src/menu_restart.rs",
         "scripts/test-host-update-probes.mjs",
-        "crates/launcher/src/host_updates/validation_tests.rs"
+        "crates/launcher/src/host_updates/validation_tests.rs",
+        "scripts/test-runtime-information.mjs"
       ],
       "tokens": [
         "radix-menubar",
@@ -647,7 +653,8 @@
         "restart: keep the progress row visible through preparation, confirmation and focus loss. Confirm only after the scheduled state is rendered in the requesting document. Reject a wrong operation, stale document or absent confirmation without closing. Recheck the pinned process and unique direct dual-stack loopback owner, using the full ancestry check when direct ownership is unavailable. Keep duplicate and failure handling. Verify graceful exit, managed relaunch and Bridge in an isolated session.",
         "uninstall: keep the progress row until the owned wizard confirms Shown. A focus transfer, staging process spawn or legacy opened-only receipt cannot close the menu. Reject duplicate clicks, allow explicit dismissal, restore on failure, and verify wizard cancellation preserves files/settings in a disposable install.",
         "Sweep ordinary and submenu rows with the menu open. The native popover branch keeps pointer entry free of placement reads and DOM visibility/ARIA attribute rewrites, links the trigger to the submenu, and exposes browser-managed expanded state. Verify placement on open, resize, scroll and label change and keyboard behavior on the capability fallback.",
-        "Once language indicators exist, the selected and unselected icons must not paint while the submenu is closed, even though it remains measurable. Opening exposes only the selected icon. An overriding visible child is a regression on both popover and fallback paths."
+        "Once language indicators exist, the selected and unselected icons must not paint while the submenu is closed, even though it remains measurable. Opening exposes only the selected icon. An overriding visible child is a regression on both popover and fallback paths.",
+        "Reveal only the selected retained runtime log after live upgrade. Reject path input and missing logs."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -1283,18 +1290,23 @@
       "feature": "Quota-exhaustion continuation including API model and effort binding",
       "sources": [
         "packages/explorer-ui/src/features/accounts/auto-continue.ts",
-        "packages/explorer-ui/src/features/accounts/native-adapter.ts"
+        "packages/explorer-ui/src/features/accounts/native-adapter.ts",
+        "packages/explorer-ui/src/features/accounts/quota.ts"
       ],
       "tests": [
         "scripts/test-account-auto-cycle.mjs",
-        "scripts/test-account-auto-adapter.mjs"
+        "scripts/test-account-auto-adapter.mjs",
+        "scripts/test-account-native-routing.mjs"
       ],
       "tokens": [
         "usageLimitExceeded",
         "codexErrorInfo",
         "turn/completed",
         "reasoningEffort",
-        "model/list"
+        "model/list",
+        "windowDurationMins",
+        "resetsAt",
+        "usedPercent"
       ],
       "paths": [],
       "checks": [
@@ -1302,7 +1314,8 @@
         "Exact model/effort inheritance or saved default/medium, native settings confirmation before dispatch.",
         "Duplicate terminal events, cancelled task, transient throttling/network/permission errors and active turn do not trigger duplicate continuation.",
         "When a manual send finds confirmed exhaustion, reuse each targeted quota observation for both eligibility and paid-credit admission; a candidate route already prepared in that operation must not prepare the exhausted route first.",
-        "Independently qualify genuine exhaustion, HTTP 429 transient throttling, disconnect, stop and duplicate terminal delivery. A selected API candidate uses its exact saved model catalog, skips official quota and starts at most one continuation."
+        "Independently qualify genuine exhaustion, HTTP 429 transient throttling, disconnect, stop and duplicate terminal delivery. A selected API candidate uses its exact saved model catalog, skips official quota and starts at most one continuation.",
+        "With quota-resume disabled, all-exhausted continuation ends once. With it enabled and official reset timestamps available, show the waiting state, wake at the earliest account recovery after all blocking windows reset, re-read the existing quota store and continue the same conversation without replaying the original input. Stop on user cancellation, owner change, missing reset time or unverified outcome."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -1677,7 +1690,10 @@
         "packages/explorer-ui/src/features/accounts/error-presentation.ts",
         "packages/explorer-ui/src/features/accounts/plan-badge.ts",
         "packages/explorer-ui/src/features/accounts/legacy-handoff.ts",
-        "crates/launcher/src/accounts/host.rs"
+        "crates/launcher/src/accounts/host.rs",
+        "packages/explorer-ui/src/features/accounts/quota.ts",
+        "packages/explorer-ui/src/features/accounts/auto-continue.ts",
+        "packages/explorer-ui/src/host-update-feature-inspection.ts"
       ],
       "tests": [
         "scripts/test-host-update-probes.mjs",
@@ -1691,7 +1707,8 @@
         "scripts/test-account-check-feedback.mjs",
         "scripts/test-global-language.mjs",
         "scripts/test-account-error-presentation.mjs",
-        "scripts/test-account-host-read.mjs"
+        "scripts/test-account-host-read.mjs",
+        "scripts/test-auto-continue-panel.mjs"
       ],
       "tokens": [
         "data-composer-trailing-controls",
@@ -1700,9 +1717,9 @@
         "sendRequest",
         "account/read",
         "thread/read",
-        "account/usage/read",
         "CodexRequest",
-        "/wham/rate-limit-reset-credits/consume"
+        "/wham/rate-limit-reset-credits/consume",
+        "account/rateLimits/read"
       ],
       "paths": [],
       "checks": [
@@ -1731,7 +1748,9 @@
         "With simulated account services only, validate expiration, empty state, confirmation and cancellation, duplicate clicks, quota refresh, identity mismatch, uncertain outcome and terminal receipts.",
         "Simulate terminal quota exhaustion on a routed turn; a duplicate terminal notification must not submit a second continuation. A compact-only failure must retry compaction without a new user turn.",
         "In an isolated voice composer remount, retain a single selector and restore the exhaustion card on disable.",
-        "Stream generated HTTP send and compact bodies through the production uploader to a loopback receiver, observe upstream 413 and subsequent success, and roundtrip a WebSocket tool pair."
+        "Stream generated HTTP send and compact bodies through the production uploader to a loopback receiver, observe upstream 413 and subsequent success, and roundtrip a WebSocket tool pair.",
+        "Check the prewarm switch without toggling it. Only fresh 300-minute zero-use responses with remaining weekly allowance and ordinary usage allowed can queue isolated ephemeral turns. Verify serial dispatch, per-account reset deduplication, active-account skip, disabled and API negatives separately. Display the latest valid official reset even at zero use, never a local dispatch time. A rolling deadline alone does not prove prewarm. Suppress repeated fixed windows and stale queued deadlines.",
+        "Advanced settings starts collapsed. Check keyboard expansion, five switches, opt-in dependency and cancellation."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -1768,7 +1787,8 @@
         "Confirm a freshly routed and an existing disposable conversation with authorized accounts, then compare the intended request counts and restored native connection.",
         "Read each official account in the existing panel if permission and connection permit. Use disposable accounts for actual sign-in, promotion, removal, credits and reset consumption.",
         "Check the primary and a child account, confirm refreshed quota and stable unrelated controls, then open the primary reset panel and verify the in-panel confirmation. Actual redemption needs an explicitly authorized card.",
-        "Use disposable conversations and authorized credentials to verify one provider response for each identity path. Record only route kind and request outcome."
+        "Use disposable conversations and authorized credentials to verify one provider response for each identity path. Record only route kind and request outcome.",
+        "Use a disposable conversation and controlled official quota reset evidence to verify disabled and enabled quota-resume paths. Do not send a real overnight task unless explicitly authorized."
       ],
       "area": "Accounts, execution and connections / Tools"
     },
@@ -1916,8 +1936,9 @@
         "Footer manual recheck, no-change/ahead/available/error feedback, Later and focus restoration.",
         "Menu and footer share the update dialog. Check download percentage, package verification, single progress surface, and keep the dialog open when setup is visible. Exercise stale notifications, an early installer exit and an unconfirmed window.",
         "The original version dialog advances from installation to hot activation and remains visible through renderer replacement. The normal setup finish page shows file installation completion. In the original dialog, only a visible target-version tree with a working Bridge confirms completion; distinguish timeout or loss of the target. Verify the native listener fast path on the original window and retain the full compatibility check for ambiguous listeners. Check Windows 10 and 11 with a legacy updater and a pinned initiating port. Reject stale identities, unrelated ports and ambiguous roots. Record the activation stage on early exit. Verify a background window reports a ready tree before the installer deadline without waiting for its periodic log timer.",
-        "A confirmed stable release upgrade initiated by the footer opens its bundled release notes once after target renderer readiness. Legacy upgrade handoffs without entry metadata retain this behavior; explicit menu, failed, same-version and plugin-only operations remain silent. Check the committed but unconfirmed state, late activation, and first-look seeding from the previous public release when market history is absent. Manual notes opening remains independent and localized.",
-        "Verify the initiating loopback listener independently of unrelated processes, preserve verified legacy discovery and return activation details from Windows PowerShell 5.1."
+        "A confirmed stable release upgrade initiated by the menu or footer opens its bundled release notes once after target renderer readiness. Legacy handoffs, including menu requests with showReleaseNotes=false, retain this behavior. Failed, same-version and plugin-only operations remain silent. Check the committed but unconfirmed state, late activation, and first-look seeding from the previous public release when market history is absent. Manual notes opening remains independent and localized.",
+        "Verify the initiating loopback listener independently of unrelated processes, preserve verified legacy discovery and return activation details from Windows PowerShell 5.1.",
+        "Verify fresh activation logs without querying proxy StartTime, reject stale workers and retain failure stage, PID and script line."
       ],
       "automatedChecks": [
         "host.tree-version-control",

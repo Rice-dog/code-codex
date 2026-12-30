@@ -1,5 +1,5 @@
 import {buildSync} from '../packages/explorer-ui/node_modules/esbuild/lib/main.js';
-import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+import {writeFileSync,mkdirSync} from 'node:fs';
 import {spawn} from 'node:child_process';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -13,6 +13,7 @@ const events=[];window.savedEvents=events;window.copied='';Object.defineProperty
 const current='1790900000000-1',old='1790800000000-2';
 RuntimeTest.connectRuntimeInformation(async(method,params)=>{
  if(method==='explorer.runtime.append'){if(window.rejectLogs)throw Error('Temporary connection failure');if(new TextEncoder().encode(JSON.stringify(params)).length>96*1024)throw Error('Binding payload too large');events.push(...params.events);return {accepted:params.events.length};}
+ if(method==='explorer.runtime.open'){window.revealed=params.id;return {opened:true};}
  if(method==='explorer.runtime.list')return {currentRun:current,runs:[{id:current,current:true,bytes:100},{id:old,current:false,bytes:100}]};
  if(method==='explorer.runtime.read'){const e=params.id===current?events:[{source:'launcher',action:'previous launch',outcome:'failed',details:{supportCode:'CC-START-CDP-014',accessToken:'SENTINEL_OLD_TOKEN',reason:'Error at C:\\\\Users\\\\SENTINEL_OLD_PATH\\\\file',content:'SENTINEL_OLD_CHAT'}}];return {text:JSON.stringify({version:'0.3.87',droppedEvents:0})+'\\n'+e.map((e,i)=>JSON.stringify({sequence:i+1,elapsedMs:i*100,...e})).join('\\n')+'\\n'};}
  throw Error(method);
@@ -49,8 +50,8 @@ try {
  await evaluate(`var s=document.querySelector('dialog').firstElementChild.shadowRoot;s.querySelector('select').value='1790800000000-2';s.querySelector('select').dispatchEvent(new Event('change'))`);await new Promise(r=>setTimeout(r,100));assert.ok(await evaluate(`document.querySelector('dialog').firstElementChild.shadowRoot.querySelector('.events').textContent.includes('previous launch')`));
  await evaluate(`var s=document.querySelector('dialog').firstElementChild.shadowRoot;s.querySelector('input').value='absent';s.querySelector('input').dispatchEvent(new Event('input'))`);assert.equal(await evaluate(`document.querySelector('dialog').firstElementChild.shadowRoot.querySelector('.events').textContent`),'No matching events.');
  await evaluate(`document.querySelector('dialog').firstElementChild.shadowRoot.querySelector('.copy').click()`);await new Promise(r=>setTimeout(r,100));assert.equal(await evaluate(`copied.includes('SENTINEL')`),false);assert.equal(await evaluate(`copied.includes('CC-START-CDP-014')`),true);
- await cmd('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:dir});await evaluate(`document.querySelector('dialog').firstElementChild.shadowRoot.querySelector('.export').click()`);await new Promise(r=>setTimeout(r,300));const exported=readFileSync(join(dir,'CodeCodex-runtime-1790800000000-2.jsonl'),'utf8');assert.ok(exported.includes('previous launch'));assert.ok(!exported.includes('SENTINEL'));assert.ok(exported.includes('CC-START-CDP-014'));
+ await evaluate(`document.querySelector('dialog').firstElementChild.shadowRoot.querySelector('.reveal').click()`);assert.equal(await evaluate('window.revealed'),'1790800000000-2');
  await cmd('Emulation.setDeviceMetricsOverride',{width:500,height:760,deviceScaleFactor:1,mobile:false},session);assert.ok(await evaluate(`(()=>{const r=document.querySelector('dialog').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight})()`));
  await evaluate(`document.querySelector('dialog').firstElementChild.shadowRoot.querySelector('.close').click()`);await new Promise(r=>setTimeout(r,80));assert.equal(await evaluate(`!!document.querySelector('dialog')`),false);assert.deepEqual(await evaluate('errors'),[]);
- console.log('Runtime information: English menu after localized native menus, top-layer dialog, plugin events, native page observation, current/history selection, filter, full copy, export, responsive bounds, close passed.');
+ console.log('Runtime information: English menu after localized native menus, top-layer dialog, plugin events, native page observation, current/history selection, filter, full copy, reveal, responsive bounds, close passed.');
 } finally {await cmd('Browser.close').catch(()=>{});ws.close();}

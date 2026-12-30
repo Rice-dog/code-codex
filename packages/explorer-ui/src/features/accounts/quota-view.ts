@@ -4,7 +4,7 @@ import type {AccountUsageStore} from './quota';
 import {accountFailureMessage} from './error-presentation';
 export function quotaElement(id:string,showReset=false):HTMLSpanElement {const e=document.createElement('span');e.className='account-quota';e.dataset.accountQuota=id;if(showReset)e.dataset.quotaResets='';return e;}
 export function resetTimeLabel(reset:number|null,remaining:number|null,now=Date.now()):string {
- if(remaining===100)return t('accounts.quotaFull');
+ if(remaining===100&&!reset)return t('accounts.quotaFull');
  if(!reset||reset*1000<=now)return t('accounts.resetUnknown');
  const date=new Date(reset*1000),today=new Date(now),locale=getLocale();
  const time=new Intl.DateTimeFormat(locale,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);

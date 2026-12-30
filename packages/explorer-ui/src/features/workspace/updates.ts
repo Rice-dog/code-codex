@@ -26,8 +26,9 @@ export interface UpdatesControllerPorts {
   readonly showReleaseNotes?: () => boolean;
 }
 const updateHandoffKey = Symbol.for("code-codex:update-popover:v1");
-type UpdateEntry = "menu" | "footer";
-type UpdateHandoff = { candidate: UpdateCheckResult; message: string; stage: number; showReleaseNotes?: boolean };
+
+type UpdateHandoff = { candidate: UpdateCheckResult; message: string; stage: number };
+const isUpgrade = (candidate: UpdateCheckResult) => candidate.status === "updateAvailable" && candidate.currentVersion !== candidate.latestVersion;
 type UpdateDocument = { [updateHandoffKey]?: UpdateHandoff };
 
 export function incomingUpdateVersion(version: string, updateDocument: UpdateDocument = window as Window & UpdateDocument): string | undefined {
@@ -55,11 +56,11 @@ async checkStartupVersion(): Promise<void> {
   startupUpdateStarted=false;
   updateCheckOperation=0;
   #checkTask: Promise<void> | undefined;
-  #manualCheckRequested: UpdateEntry | undefined;
+  #manualCheckRequested=false;
   #updateFinished = false;
   #installStage = 0;
   #handoff: UpdateHandoff | undefined;
-  #updateEntry: UpdateEntry = "menu";
+
 
   restoreInstallProgress(version = __CODE_CODEX_VERSION__): void {
     const handoff = this.updateDocument[updateHandoffKey];
@@ -78,7 +79,7 @@ async checkStartupVersion(): Promise<void> {
     if (!visible || !handoff || handoff.candidate.latestVersion !== version
       || !this.host.bridge?.available
       || !["ready", "empty", "no-project"].includes(this.host.state)) return;
-    const showReleaseNotes = handoff.showReleaseNotes !== false && handoff.candidate.currentVersion !== version
+    const showReleaseNotes = isUpgrade(handoff.candidate)
       && this.updateDocument[updateHandoffKey] === handoff;
     this.#finishInstall(`Code-Codex v${version} is installed and running.`, true);
     if (showReleaseNotes) {
@@ -92,7 +93,7 @@ async checkStartupVersion(): Promise<void> {
     this.host.versionFeedback.cancel();
     this.updateCheckOperation+=1;
     this.#checkTask=undefined;
-    this.#manualCheckRequested=undefined;
+    this.#manualCheckRequested=false;
     this.updateCheckPending=false;
     this.updateInstallPending=false;
     this.updateCandidate=undefined;
@@ -104,16 +105,16 @@ async checkStartupVersion(): Promise<void> {
       if(!this.host.actionNotice.hidden&&this.host.actionNotice.dataset.tone==="progress") this.host.hideActionNotice();
     }
   }
-  async checkForUpdates(automatic=false, entry: UpdateEntry = "menu"): Promise<void> {
+  async checkForUpdates(automatic=false): Promise<void> {
     if(this.updateInstallPending) return;
     const versionVisible=this.host.state==="ready"||this.host.state==="empty"||this.host.state==="no-project";
     if(!automatic&&!versionVisible) return;
-    if(!automatic)this.#manualCheckRequested=entry;
+    if(!automatic)this.#manualCheckRequested=true;
     if(this.#checkTask)return this.#checkTask;
     const task=this.#runUpdateCheck(automatic);
     this.#checkTask=task;
     try{await task;}finally{
-      if(this.#checkTask===task){this.#checkTask=undefined;this.#manualCheckRequested=undefined;}
+      if(this.#checkTask===task){this.#checkTask=undefined;this.#manualCheckRequested=false;}
     }
   }
 
@@ -147,7 +148,7 @@ async checkStartupVersion(): Promise<void> {
         this.updateCheckSummary=`Code-Codex v${result.latestVersion} is available. You are using v${result.currentVersion}.`;
         this.updateCandidate=result;
         if(!this.#manualCheckRequested) this.host.versionFeedback.show("update",result.latestVersion);
-        else { this.host.hideActionNotice(); this.openUpdateDialog(result,this.#manualCheckRequested); }
+        else { this.host.hideActionNotice(); this.openUpdateDialog(result); }
       } else if(result.status==="ahead") {
         this.updateCheckSummary=`This build (v${result.currentVersion}) is newer than GitHub’s latest published release (v${result.latestVersion}).`;
         if(this.#manualCheckRequested) this.host.showActionNotice(this.updateCheckSummary);
@@ -172,10 +173,10 @@ async checkStartupVersion(): Promise<void> {
       }
     }
   }
-  openUpdateDialog(result: UpdateCheckResult, entry: UpdateEntry = "menu"): void {
+  openUpdateDialog(result: UpdateCheckResult): void {
     this.host.closePreviewMarket(false);
     this.updateCandidate=result;
-    this.#updateEntry=entry;
+
     const committed = this.#handoff?.stage === 5 && this.#handoff.candidate.latestVersion === result.latestVersion;
     this.#updateFinished=committed;
     this.updateDialogOpen=true;
@@ -227,7 +228,7 @@ async checkStartupVersion(): Promise<void> {
       "installer window unconfirmed":"Setup started, but its window has not been confirmed. Please wait; do not start another update.",
     };
     if (phase === "activation ready") {
-      if (this.#handoff?.showReleaseNotes) {
+      if (this.#handoff && isUpgrade(this.#handoff.candidate)) {
         if (value.latestVersion === __CODE_CODEX_VERSION__) return;
         // The old renderer can report success, but the target renderer owns the notes.
         this.#handoff = undefined;
@@ -289,11 +290,7 @@ async checkStartupVersion(): Promise<void> {
     this.updateInstallPending=true;
     this.#installStage = 0;
     this.#updateFinished = false;
-    this.#handoff = {
-      candidate, message: "", stage: 0,
-      showReleaseNotes: this.#updateEntry === "footer" && candidate.status === "updateAvailable"
-        && candidate.currentVersion !== candidate.latestVersion,
-    };
+    this.#handoff = {candidate, message: "", stage: 0};
     this.updateDocument[updateHandoffKey] = this.#handoff;
     this.host.hideActionNotice();
     this.renderUpdateDialog();

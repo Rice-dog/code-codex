@@ -2604,12 +2604,12 @@
         "name": "Multi-account Tasks",
         "category": "developer-tools",
         "api": 1,
-        "version": "1.0.146",
-        "releaseTag": "plugin-assets-2026-12-28",
-        "asset": "CodeCodex-plugin-multi-account-1.0.146.js",
-        "relativePath": "CodeCodex-plugin-multi-account-1.0.146.js",
-        "size": 250218,
-        "sha256": "4935f284333363ca431ec00c96fce1382ab817517cde9f740782aadd20b992da",
+        "version": "1.0.155",
+        "releaseTag": "plugin-assets-2026-12-30",
+        "asset": "CodeCodex-plugin-multi-account-1.0.155.js",
+        "relativePath": "CodeCodex-plugin-multi-account-1.0.155.js",
+        "size": 255301,
+        "sha256": "ad61497c09e85ab85d804df721051c92703e22671926f006fa0c55f04e0061e9",
         "resources": [],
         "capabilities": [
           "developer-tools"
@@ -2629,16 +2629,16 @@
         "src/features/accounts/plan-badge.ts": "0696b240d6962eb24156ba089383842ce2b2b60f1bc86810f0fd404ea52766e2",
         "src/features/accounts/assets-model.ts": "ff13257647873e1699b83ca512e2ca5733542c72c9f7935c4bf307e11e147e79",
         "src/features/accounts/asset-controls.ts": "bbbf00461964afe1f84be3ce01b54bc1aa4fbac5fcd00079345dc633b580f6f3",
-        "src/features/accounts/quota-view.ts": "ac7ec13234fdf96b98c2cb4cd0a0cc4602e3462fc4bd7400fb7cc781dd182895",
+        "src/features/accounts/quota-view.ts": "74ac46902301aae55b85c9c3ed8f56f89e9c07e53da25c557f6b790e724a9992",
         "src/features/accounts/appearance.ts": "2a2ffec4880f2b14eb5259125a0e73d9c6b4c9ceac166713842465bb57a8d87d",
         "src/features/accounts/account-list.ts": "1f19498d176a3a3a624a6730c53b1026fcb14169df2d2393491606a9ab9028bd",
         "src/core/document-capability-owner.ts": "d55b4910643c6bb0fd5a3d719bff9bf720bfdde0010d4dd42eebc97d74f835e5",
         "src/features/accounts/transport.ts": "6928c2fc5ec99263cb5f1eb37aeb4ea3971b58bfc652391c9ca080e8a7cbbdec",
-        "src/host/bridge/accounts.ts": "406bece803285bf21babe8651bf6f593d10543a6298b9ac4922ae65dc8f5eb5a",
+        "src/host/bridge/accounts.ts": "cf24b151c268755fff6d24b2af1a94d6cd4d317761caef0ab653c3e14dec1c9a",
         "src/features/accounts/native-model-menu.ts": "c0bfe36243e4e6303cec1f0a77d1b1fa4b52696c974121df43766d5eefad5d88",
         "src/features/accounts/model-selector.ts": "a472d55f06e4cf5dd647d23ff552928749877adabfd3042c170d2df26c103b29",
         "src/features/accounts/native-composer-quota.ts": "4bf1fc1af09a048d0eaf2ce0b556db718c283af3b698c9fc54b15f400723315a",
-        "src/features/accounts/contracts.ts": "da255bf469ef508565e65a47558d17dd5047535b5e5ac43dec44a47a19527350",
+        "src/features/accounts/contracts.ts": "da7f2d73874f5c874e3238e9af7e460d74780261b0001ce2cc964f92518c25a3",
         "src/components/menu-check.ts": "e5c7298d8edb995affb67c0fbcd791d6ac50b8b0fe82e358393f5bc2ce8db0fa",
         "src/adapters/codex-26.715.ts": "e745377d9353cf5e04b08cc188dc1d2bac16599fb4a037ab036750c01bd68e03",
         "src/features/accounts/composer-selector.ts": "0a32e1198607905f0b53d9ab61611165339a7c3d50d997b2784874b3d3a08345",
@@ -2653,15 +2653,15 @@
         "src/home-view.ts": "146f4f42a5c6306136196321e55ed0322128461dea2e60ab04b8fc9b50c71f59",
         "src/native-structure-changes.ts": "433e5192521edbbda84f3581b3347bc9f7e19ea218236c61473952ea934e0e69",
         "src/active-thread.ts": "242bce229c9ed5fadb2dc20e3c93e493a3e75507de81c19f9688365104675429",
-        "src/features/accounts/quota.ts": "a12fa29218b3c3769149b538dfbe19da7d27a9fadfbcb38902446e5d4eab93b9",
+        "src/features/accounts/quota.ts": "6197f4d3b34ce6835583def007d6da370aaebdf201951df252c675f36c0865b4",
         "src/features/accounts/session-guard.ts": "7c37e0265566e820e3095fb948db5f04f61de3410ed31a02c0de9ac1d5466b0d",
         "src/features/accounts/permissions.ts": "35f59a5766a1bc025ced59cf642e4bdaf45ecd0aa1d85cb1a8404fb6c243c8a3",
-        "src/features/accounts/auto-continue.ts": "23e0524f0b72bd7468d47c412475974f15ca6372ec42518e21cd15ee4a3073dc",
+        "src/features/accounts/auto-continue.ts": "af922be78e8d18fc9d2a5d42162d7dc50db5b9e3216a4fd558ccc7e645fca9b5",
         "src/features/accounts/draft-routing.ts": "23ba2afc6d0b0db6d6e36ec969df895cc456e7c5a48d4854282a99ed667fb5bd",
-        "src/features/accounts/native-adapter.ts": "63ddfd1b17616a6df01b5c6f40534fbc9b73bb7068ba1eb15c669ae37a66b0cd",
+        "src/features/accounts/native-adapter.ts": "0c06fabb78e9e6f3851f38178c488505bf29b456fa3b5c3474ab693615216dc7",
         "src/features/accounts/primary-status.ts": "c3596b21eaa077626459f836668d48263616bd1d7b4d81388c5e464ec8bbc764",
         "src/features/accounts/avatar-color-wheel.ts": "6c31f5d6c20d09f66e68dbe2f490898130ffbe0fefcf09a53e4cfc99483fa80d",
-        "src/multi-account-runtime.ts": "5adfcc90bd61f97dbd32744e6c308886d31dade60b96f1743baafe0335419845",
+        "src/multi-account-runtime.ts": "6824d224c6646de2c10cd03c5f7075c42e1406c4583138e66db0f3d3b0936aba",
         "scripts/utility-packages.mjs": "5b318ea5f2ccdb7e2747ef9818d6df79aab739652ba9d185a0eaade8c1096a4c",
         "scripts/build.mjs": "9fd94f2b13e355bb05022114f4ab964cc4d50e609d069dab9416280635af5f19",
         "scripts/rebuild-plugins.mjs": "17df9ad40e35aaa2458cb35a678b799fb3c00c2244bf746f51d4a09ba4e268ff",
@@ -2672,7 +2672,7 @@
       },
       "inputFormat": "lf-v1",
       "buildMetadata": {
-        "definition": "0d84428142b9b828a6aacd63efa1c2d25bd65d378fbd7cd9ee6ce0230c91cec2",
+        "definition": "02160258099a57fb56a515386076486a15530741b100492c0b908f64213a4dd1",
         "compiler": "0.25.12"
       },
       "artifactRoot": "releases/plugins/developer-tools/multi-account"
@@ -3008,10 +3008,10 @@
   "pendingPublicationAssets": [
     {
       "id": "multi-account",
-      "tag": "plugin-assets-2026-12-28",
-      "name": "CodeCodex-plugin-multi-account-1.0.146.js",
-      "size": 250218,
-      "sha256": "4935f284333363ca431ec00c96fce1382ab817517cde9f740782aadd20b992da"
+      "tag": "plugin-assets-2026-12-30",
+      "name": "CodeCodex-plugin-multi-account-1.0.155.js",
+      "size": 255301,
+      "sha256": "ad61497c09e85ab85d804df721051c92703e22671926f006fa0c55f04e0061e9"
     }
   ]
 }

@@ -92,7 +92,7 @@ async fn native(endpoint: CdpEndpoint, params: Value) -> Result<Value> {
             ),
         ));
     }
-    operation.finish("confirmed",json!({"stage":"native-route-result","ready":value["ready"],"routed":value["routed"],"inProgress":value["inProgress"],"diagnostics":value["diagnostics"],"taskSent":false}));
+    operation.finish("confirmed",json!({"stage":"native-route-result","reused":value["reusedNativeExecution"],"ready":value["ready"],"routed":value["routed"],"inProgress":value["inProgress"],"diagnostics":value["diagnostics"],"taskSent":false}));
     super::startup::observe_transition(endpoint,&params,&value).await?;
     Ok(value)
 }

@@ -417,7 +417,10 @@ fn safe_component(value: &str) -> bool {
 }
 fn verify_directory(directory: &Path) -> Result<(), BridgeError> {
     let meta =
-        std::fs::symlink_metadata(directory).map_err(|e| cache_io("Plugin directory", &e))?;
+        std::fs::symlink_metadata(directory).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => error("PLUGIN_NOT_INSTALLED", "Required plugin directory is missing."),
+            _ => cache_io("Plugin directory", &e),
+        })?;
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;

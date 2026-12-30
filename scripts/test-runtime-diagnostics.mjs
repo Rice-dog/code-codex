@@ -13,9 +13,9 @@ const catalog=[{id:'surface-opacity',category:'appearance',version:'1.0.0',api:1
 const bundle=buildSync({entryPoints:[entry],bundle:true,write:false,format:'iife',globalName:'Diag',define:{__CODE_CODEX_PLUGIN_CATALOG__:JSON.stringify(catalog)}}).outputFiles[0].text;
 const server=createServer((req,res)=>{res.setHeader('content-type','text/html');res.end(`<!doctype html><html><head><meta charset="utf-8"></head><body><script>
 window.legacyTicks=0;let legacySend=async()=>({});const legacy={syncError:'',timer:setInterval(()=>legacyTicks++,1)};
-const oldDispatcher=(method,params)=>['explorer.runtime.list','explorer.runtime.read','explorer.runtime.append'].includes(method)?legacySend(method,params):Promise.reject(new Error('The shared logging connection only supports runtime information.'));
+const oldDispatcher=(method,params)=>['explorer.runtime.list','explorer.runtime.read','explorer.runtime.append','explorer.runtime.check'].includes(method)?legacySend(method,params):Promise.reject(new Error('The shared logging connection only supports runtime information.'));
 Object.defineProperty(legacy,'request',{configurable:false,get:()=>legacySend?oldDispatcher:undefined,set:next=>legacySend=next});
-window[Symbol.for('code-codex:runtime-log-connection:v1')]=legacy;
+window[Symbol.for('code-codex:runtime-log-connection:v2')]=legacy;
 </script><script>${bundle}</script><script>
 window.savedEvents=[];window.copied='';Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copied=text}});
 window.__codeCodex={request:async({id,method,params})=>{
@@ -34,8 +34,8 @@ try{
  browser=await launchFixture(`http://127.0.0.1:${server.address().port}`);const e=s=>browser.evaluate(s);
  for(let retry=0;retry<100&&!(await e(`typeof bridge!=='undefined'`));retry++)await delay(20);
  assert.equal(await e(`typeof bridge!=='undefined'`),true);
- assert.equal(await e(`window[Symbol.for('code-codex:runtime-log-connection:v1')].request===undefined && window[Symbol.for('code-codex:runtime-log-connection:v1')].timer===undefined`),true);checks.push('Live upgrade retires the old non-configurable three-method dispatcher and its pump');
- assert.ok(await e(`window[Symbol.for('code-codex:runtime-log-connection:v2')].request('explorer.preview',{relativePath:'private'}).then(()=>false,error=>error.message.includes('only supports runtime information'))`));checks.push('Shared logging dispatcher cannot invoke filesystem or other general Bridge methods');
+ assert.equal(await e(`window[Symbol.for('code-codex:runtime-log-connection:v2')].request===undefined && window[Symbol.for('code-codex:runtime-log-connection:v2')].timer===undefined`),true);checks.push('Live upgrade retires the old non-configurable four-method dispatcher and its pump');
+ assert.ok(await e(`window[Symbol.for('code-codex:runtime-log-connection:v3')].request('explorer.preview',{relativePath:'private'}).then(()=>false,error=>error.message.includes('only supports runtime information'))`));checks.push('Shared logging dispatcher cannot invoke filesystem or other general Bridge methods');
  await e(`bridge.request('explorer.list',{relativePath:'SENTINEL_PRIVATE',threadId:'SENTINEL_TASK'})`);
  let events=await e(`events()`);let pair=events.filter(x=>x.action==='explorer.list');assert.equal(pair.length,2);assert.equal(pair[0].details.requestRef,pair[1].details.requestRef);assert.equal(pair[1].details.resultSummary.entriesCount,1);assert.ok(!JSON.stringify(pair).includes('SENTINEL'));checks.push('Bridge success correlation, duration and safe result summary');
  await e(`bridge.request('fixture.reject').catch(()=>{})`);await e(`bridge.request('fixture.timeout',{},25).catch(()=>{})`);await e(`bridge.request('fixture.chunk').catch(()=>{})`);

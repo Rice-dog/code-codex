@@ -93,7 +93,7 @@ export function offerLiveDotCheck(report:string):void {
     const method='explorer.host.updates.observe';
     const params={scope:'live-dot',report};
     const plan=await slot.request(method,params);
-    if(plan.status!=='ready'||!ownsDocument()){finish('skipped');return;}
+    if(plan.status!=='ready'||!ownsDocument()){finish(plan.status==='unchanged'?'skipped':'unsaved');return;}
     const batch=await runLiveWindowChecks(plan.ids,plan.document);
     // A route change can replace the transport. Only the completed receipt crosses it.
     if(lifetime.signal.aborted||Reflect.get(window,liveQueueKey)!==lifetime){finish('unsaved');return;}
@@ -104,7 +104,8 @@ export function offerLiveDotCheck(report:string):void {
     if(result.liveOutcome===undefined){
      finish('unsaved');return;
     }
-    finish(!liveChecked?'skipped':liveOutcome==='passed'?'complete':liveOutcome==='issue'?'error':'pending',liveChecked,liveTotal);
+    const pending=batch.checks.find(c=>c.status==='manual' && plan.ids.includes(c.id));
+    finish(liveOutcome==='passed'?'complete':liveOutcome==='issue'?'error':'pending',liveChecked,liveTotal,batch.reason ?? pending?.id ?? (!liveChecked?'focus':undefined));
    }catch(error){
     finish('error');
     console.warn('Code-Codex live compatibility check failed.',error);
@@ -350,7 +351,46 @@ function sameDocument(expected:ReturnType<typeof documentObservation>){
 }
 
 export async function runLiveWindowChecks(ids:readonly string[],expected?:ReturnType<typeof documentObservation>){
- if(expected && !sameDocument(expected))return {document:documentObservation(),checks:[]};
+ const owner=Reflect.get(window,documentOwnerKey);
+ const checks:Check[]=[];
+ const batch=(reason?:string)=>({document:documentObservation(),checks,reason});
+ if(expected && !sameDocument(expected))return batch('changed');
+ if(!isNativeDotView() || ids.every(id=>id==='host.dot-tree-visibility'))return runWorkspaceChecks(ids);
+ const dot=document.querySelector<HTMLElement>(DOT_DESTINATION+'[aria-current="page"]')!;
+ const destination=dot.dataset.sidebarDestination;
+ const currentDot=()=>activePageElements<HTMLElement>(document,DOT_DESTINATION).find(n=>n.dataset.sidebarDestination===destination && visibleNative(n));
+ const onDot=()=>currentDot()?.ariaCurrent==='page';
+ const blocked=(reason:string)=>{
+  for(const id of ids) checks.push({id,status:'manual',scope:'actual-host-confirmed-action',detail:'Dot workspace check pending: '+reason});
+  return batch(reason);
+ };
+ if(!document.hasFocus() || document.querySelector('dialog:modal'))return blocked('focus');
+ if(hasUnboundDraft(''))return blocked('draft');
+ const rows=nativeThreadRows().filter(n=>n.dataset.appActionSidebarThreadId?.startsWith('local:') && nativeThreadAction(n));
+ const previous=[...document.querySelectorAll<HTMLElement>(COMPOSER_THREAD_SELECTOR)]
+  .map(n=>rows.find(row=>row.dataset.appActionSidebarThreadId==='local:'+n.dataset.aboveComposerConversationId)).find(Boolean);
+ const row=previous??rows[0];
+ if(!row)return blocked('thread');
+ const thread=row.dataset.appActionSidebarThreadId;
+ try {
+  nativeThreadAction(row)!.click();
+  if(!await afterNativeMount(()=>!isNativeDotView() && activeNativeThread()?.dataset.appActionSidebarThreadId===thread && !!mountedExplorer()))
+   return blocked('workspace');
+  checks.push(...(await runWorkspaceChecks(ids)).checks);
+ } finally {
+  if(!onDot()){
+   if(Reflect.get(window,documentOwnerKey)===owner && activeNativeThread()?.dataset.appActionSidebarThreadId===thread && !hasUnboundDraft(thread!))currentDot()?.click();
+   if(!await afterNativeMount(onDot)){
+    const id=ids[0]!;
+    const existing=checks.find(c=>c.id===id);
+    const failure:Check={id,status:'issue',scope:'actual-host-confirmed-action',detail:'Could not restore the original Dot page.'};
+    if(existing)Object.assign(existing,failure);else checks.push(failure);
+   }
+  }
+ }
+ return batch();
+}
+async function runWorkspaceChecks(ids:readonly string[]){
  const owner=Reflect.get(window,documentOwnerKey);
  const allowed=()=>owner&&!owner.pending&&Reflect.get(window,documentOwnerKey)===owner&&document.hasFocus()
   &&!document.querySelector('dialog:modal');
@@ -509,12 +549,17 @@ export async function runLiveWindowChecks(ids:readonly string[],expected?:Return
   check.detail+=` Elapsed ${Math.round(end-start)}ms, overlapping long task max ${longest===null?'unavailable':Math.round(longest)+'ms'}, ResizeObserver loops ${resizeLoops}. Overlap does not establish cause.`;
  }
  updateCompatibilityProgress('compatibility.progressSaving');
- return {document:documentObservation(),checks};
+ return {document:documentObservation(),checks,reason:undefined};
 }
 export function inspectCompanionDock(tree:HTMLElement|undefined):Pick<Check,'status'|'detail'> {
+ if (!tree && isNativeDotView()) {
+  const hosts=document.querySelectorAll<HTMLElement>('[data-code-codex-owned="true"][data-placement]');
+  if(hosts.length===1) tree=hosts[0];
+ }
  const choices=[...tree?.shadowRoot?.querySelectorAll<HTMLElement>('[data-pixel-character]')??[]];
  const partners=activePageElements<HTMLElement>(document,'[data-pixel-companion]').filter(visibleNative);
  if (!partners.length) return {status:'manual',detail:'No pixel companion is visible on the current composer.'};
+ if (!choices.length) return {status:'manual',detail:'The companion selection controls are unavailable.'};
  const selected=new Set(choices.filter(n=>n.getAttribute('aria-pressed')==='true').map(n=>n.dataset.pixelCharacter));
  const surfaces=activePageElements<HTMLElement>(document,'[data-codex-composer-root] :is([data-composer-surface-variant],[data-composer-radius-variant])').filter(visibleNative);
  if (surfaces.length!==1) return {status:'manual',detail:'The active composer edge is not unique.'};
@@ -920,9 +965,15 @@ export async function probeHostUpdate(manifest:any, options?:{version:string;bac
   const ports={current:()=>true,available:()=>true,quota:async()=>{reads++;return raw;},prepare:async()=>{prepared++;},resume:async()=>{sent++;},phase:()=>{},event:()=>{}};
   assert(await continueAfterQuota(first,ports)==='continued');assert(reads===1&&prepared===1&&sent===1);
   assert(second.next()==='b');first.cancel();assert(await continueAfterQuota(first,ports)==='cancelled');assert(sent===1);
+  const usage=new AccountUsageStore(async()=>raw,()=>{},()=>now);
+  usage.observe('a',raw);assert(usage.recoveryAt('a')===undefined);
+  const later=Math.floor(now/1000)+86400;
+  usage.observe('a',{rateLimits:{primary:window(100,300),secondary:{...window(100,10080),resetsAt:later}}});
+  assert(usage.recoveryAt('a')===later);usage.dispose();
+  second.retry('a');assert(second.next()==='a'&&second.next()===undefined);
   const cancelled=new AccountContinuationCycle(['a','b'],'a');
   assert(await continueAfterQuota(cancelled,{...ports,prepare:async()=>{cancelled.cancel();}})==='cancelled');assert(sent===1);
-  add('regression.account-behavior','passed','Production quota unknown/zero/window mapping, terminal classification, independent cycles, one continuation and cancellation exercised with local ports only. Live routing/provider acceptance remain separate.','controlled-production-regression');
+  add('regression.account-behavior','passed','Production quota unknown/zero/window mapping, terminal classification, independent cycles, latest blocking reset and recovered account, one continuation and cancellation exercised with local ports only. Live routing/provider acceptance remain separate.','controlled-production-regression');
  }catch{add('regression.account-behavior','issue','A controlled quota/continuation behavior regression failed.','controlled-production-regression');}
  const controlled='controlled-production-regression';
  async function regression(id:string,detail:string,run:()=>unknown){
