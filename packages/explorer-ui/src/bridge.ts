@@ -179,7 +179,7 @@ export class ExplorerBridge extends EventTarget {
     const serial = sequenceHost[sequenceKey] = (sequenceHost[sequenceKey] ?? 0) + 1;
     const requestRef = `cle-${Date.now().toString(36)}-${serial.toString(36)}`;
     const started = performance.now();
-    const observed=!method.startsWith('explorer.runtime.') && method!=='explorer.plugins.status'
+    const observed=!method.startsWith('explorer.runtime.') && method!=='explorer.plugins.status' && method!=='explorer.pulse.read'
       && !method.endsWith('.chunk');
     const complete=(outcome:string,extra:Record<string,unknown>={})=>{if(observed || (outcome!=='passed' && !method.startsWith('explorer.runtime.')))runtimeEvent('renderer-bridge',method,outcome,{requestRef,timeoutMs,durationMs:Math.round(performance.now()-started),...extra});};
     if(observed)runtimeEvent('renderer-bridge',method,'started',{requestRef,timeoutMs,hasRelativeEntry:'relativePath' in params,hasTaskSelection:'threadId' in params,hasPagination:'cursor' in params});
@@ -231,6 +231,14 @@ export class ExplorerBridge extends EventTarget {
   subscribe(listener: NotificationListener): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
+  }
+
+  /** One-way final notification on this connection only. No pending RPC or timer. */
+  retire(): void {
+    const binding = this.#binding();
+    if (binding && !this.#disposed) {
+      this.#send(binding, {id: "cle-retire", token: this.#capabilityToken, method: "explorer.runtime.retire", params: {}});
+    }
   }
 
   dispose(): void {

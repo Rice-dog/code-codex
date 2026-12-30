@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 192,
+  "revision": 250,
   "rules": [
     {
       "id": "plugin-background-hover-preview",
@@ -32,15 +32,17 @@
       ],
       "paths": [],
       "checks": [
-        "On an already visible market observe a unique, scoped hover preview. Do not open the market, move the pointer, or start the decoder in the automatic probe.",
+        "On an already visible market observe a unique, scoped hover preview. Do not open the market, move the pointer, or start the decoder in the automatic probe. Preview first-look clouds only for the selected card across categories and close without saving seen IDs.",
         "Actual playback appears only on the icon of a verified downloaded background with a bundled preview. Custom Background does not request media. The overlay is centered just above the target card, with an adjacent in-viewport fallback for insufficient vertical space. Moving off, scrolling, closing, replacing the document, or receiving late bytes must not leave a playing preview. Hover performs no package install, import or enable.",
-        "Record the current mounted market observation when a pending report sees it open; preserve recorded scenes and never open the user interface for verification."
+        "Record the current mounted market observation when a pending report sees it open; preserve recorded scenes and never open the user interface for verification.",
+        "After confirmation hover an installed background icon, verify a visible decoded video frame and release the player on exit."
       ],
       "automatedChecks": [
         "host.background-hover-preview",
-        "host.plugin-package-registration"
+        "host.plugin-package-registration",
+        "host.background-hover-playback"
       ],
-      "manualReason": "The host read-only probe does not move the pointer or play media. Real playback and the overlay position require the signed-in market.",
+      "manualReason": "One confirmed installed icon verifies frame delivery and disposal. Placement, other categories, and touch interaction still require separate observations.",
       "manualSteps": [
         "Hover the icon of an installed but disabled background and confirm playback immediately above its card. Verify the Cloud Train and Spectral Drape previews show their normal scenes. In the Particle Image preview, the default image and moving particles must be visible from the first frame of the five-second clip. Hover the name, Custom Background, an uninstalled background or a tool and confirm no preview. Scroll and close to verify immediate cleanup."
       ]
@@ -57,10 +59,12 @@
         "packages/explorer-ui/src/adapters/codex-26.715.ts",
         "packages/explorer-ui/src/inject.ts",
         "packages/explorer-ui/src/active-thread.ts",
+        "packages/explorer-ui/src/components/compatibility-progress.ts",
         "packages/explorer-ui/src/host-update-probes.ts",
         "packages/explorer-ui/src/components/styles/status-and-market.ts",
         "packages/explorer-ui/src/native-structure-changes.ts",
         "packages/explorer-ui/src/features/workspace/tree-interaction.ts",
+        "packages/explorer-ui/src/components/styles/tree.ts",
         "packages/explorer-ui/src/core/localization/owned-ui.ts",
         "packages/explorer-ui/src/background-package-market.ts",
         "packages/explorer-ui/src/components/plugin-shortcuts.ts",
@@ -85,12 +89,16 @@
         "packages/explorer-ui/src/components/styles/main-preview.ts",
         "packages/explorer-ui/src/host/native-preview-titlebar.ts",
         "packages/explorer-ui/src/features/workspace/directory-jobs.ts",
-        "crates/launcher/src/bridge/routes/workspace.rs"
+        "crates/launcher/src/bridge/routes/workspace.rs",
+        "packages/explorer-ui/src/session-state.ts",
+        "packages/explorer-ui/src/app/composition.ts"
       ],
       "tests": [
         "scripts/test-codex-home-view.mjs",
         "scripts/test-codex-layout.mjs",
+        "scripts/test-background-surfaces.mjs",
         "scripts/test-codex-current-ui.mjs",
+        "scripts/test-file-preview-packages.mjs",
         "scripts/test-preview-native-header.mjs",
         "scripts/test-account-selector.mjs",
         "scripts/test-account-thread-identity.mjs",
@@ -101,10 +109,12 @@
         "scripts/test-first-run-welcome.mjs",
         "scripts/test-application-menu.mjs",
         "scripts/test-plugin-shortcuts.mjs",
-        "scripts/test-context-menu-language.mjs"
+        "scripts/test-context-menu-language.mjs",
+        "scripts/test-menu-session.mjs"
       ],
       "tokens": [
         "app-shell-sidebar",
+        "--color-background-secondary-ghost-hover",
         "data-sidebar-destination",
         "data-app-shell-workspace",
         "MainContentClip",
@@ -115,6 +125,10 @@
         "data-thread-scroll-footer",
         "data-app-shell-main-surface",
         "data-app-action-sidebar-thread-active",
+        "data-app-action-sidebar-thread-id",
+        "data-interactive-row-button",
+        "data-interactive-row-link",
+        "data-sidebar-thread-actions-disabled",
         "aria-hidden",
         "inert",
         "data-app-shell-workspace-layout",
@@ -122,6 +136,7 @@
         "MainContentFrame",
         "builtin:home",
         "builtin:orbit:",
+        "sidebar-navigation",
         "data-app-startup-loading",
         "data-app-navigation-rail",
         "data-app-shell-sidebar-trigger",
@@ -132,11 +147,13 @@
       ],
       "paths": [],
       "checks": [
+        "Compare hover, selected and menu rows with sidebar ghost hover in light and dark themes, with and without backgrounds. Missing token uses a translucent ink fallback. Preserve the drop indicator.",
+        "Check the active thread return target on legacy inner controls and button rows, excluding disabled or ambiguous rows. Manual checks start without waiting for idle input. Confirm in the foreground with an active turn, draft and attachment. Exercise preview and market before navigation. Exercise Dot and Settings with a thread-bound draft and attachment. Preserve the task and draft, skip navigation for unbound drafts or ambiguous return targets and reject stale documents. Distinguish zero receipts from partial checks. Concurrent passive market publication must retain completed actions and their original denominator. Hold success for 5 seconds and incomplete results for 9 seconds. Exercise the Dot Activity region and popover, lazy profile menu, both Settings backings and exact thread restoration across delayed frames. Verify tree placement during a task switch. Close the panel through its matching expanded control after avatar remount, never a different panel. Include Markdown in the visible text-file sample and ignore cached previews. Prefer the unique expanded-state Dot sidebar or legacy activity button, verify docked and floating Dot sidebar paint without requiring a dialog ancestor and close only the opened panel. Save the confirmed action even if a passive observation resolves the last pending item first. Reject changed identities and documents. Wait for local preview package loading before reporting unsupported content. Check shared local frames alongside cached pages in either order.",
         "Managed renderer qualification and inline placement accept the native history-swipe MAIN with a direct contents wrapper, including a nested workspace. The signed-out desktop column holds a unique semantic login surface, heading and controls without a workspace. Reject a missing marker, wrong wrapper, duplicate rails and wrong order. In split view, the semantic main focus-area identifies the frame without the retired CSS module name.",
         "An already qualified document may briefly lose its supported layout during a host transition. In the native CDP fixture, pause dispatch until the same document passes the unchanged probe, then deliver a queued primary promotion once without reloading its UI. A persistently invalid layout or navigation must never dispatch the old document's queued write. Confirm real account switching separately. A second compatible window must not replace the managed document or terminate Codex. Block dispatch on ambiguous initial selection until a unique target remains.",
         "Existing/new/unknown composer layouts, missing and ambiguous anchors, navigation and disposal.",
         "During the inactive-page gap between a conversation and New Chat, retain the existing wide inline tree beside the same visible, unique native rail, then reconcile to the next qualified surface. Verify frame geometry and preserve narrow, forced and initial drawer behavior.",
-        "When the native Dot sidebar cycle item is selected, its Home rail can still be active. Assert that there is no visible file tree or collapsed rail on Dot. Verify ordinary chat and return preserve the prior tree state, and ignore unselected or inert cached Dot rows. Passive observation never navigates. The confirmed probe uses the native interactive row control to restore the original conversation, and reuses Dot paint inspections when the live surfaces are present.",
+        "When the native Dot sidebar cycle item is selected, its Home rail can still be active. Assert that there is no visible file tree or collapsed rail on Dot. Verify ordinary chat and return preserve the prior tree state, and ignore unselected or inert cached Dot rows. Passive observation never navigates. The confirmed probe uses the native interactive row control to restore the original conversation, and reuses Dot paint inspections when the live surfaces are present. Qualify the scoped orbit destination even without the optional cycle attribute; reject hidden or ambiguous actions.",
         "Collapsed inert/aria-hidden sidebar rows do not compete with the active thread; A/B retain independent saved connections, true multiple active IDs remain ambiguous, and New Chat keeps draft selection.",
         "Native right split with expanded/collapsed file tree and narrow/wide panes keeps the main transcript and composer inside its actual viewport; single-pane/full-width and tree removal restore native sizing.",
         "Compare the mounted inline tree with its owning workspace's top edge. The former fixed 8 CSS px inset must report an issue; preserve the native conversation inset and use the same check for collapsed and expanded trees. Drawer and unmounted states remain manual.",
@@ -155,12 +172,17 @@
         "Collapse, expand, drag the separator and use its keyboard controls. Hide until conversation selection and restore from menu. Verify no extra native header displacement after dismissal.",
         "Pin and unpin in the market and reorder through supported preferences. Verify open-only shortcut behavior, overflow menu keyboard navigation and focus return when the window narrows.",
         "Verify workspace follow, retained tab/selection, no-project and deleted-project states, cached-directory updates and watcher recovery.",
+        "After retained-document reconnect, verify active thread and root before restoring the watcher. On NO_CONTEXT retry only a current preview or list once. Reject a changed root, stale tab or thread, and never replay writes.",
         "Switch between two conversations with the same native workspace identity: keep expanded rows, filter and watcher, do not reread the root, and invalidate old context operations. Compare with a different root, an unbound conversation, a delayed reply and a legacy bridge.",
-        "Enter the official Dot conversation, verify the file tree is hidden, and restore the original conversation."
+        "Start on Dot with hidden tree and selected companions. Use the previous local thread or a visible local workspace, verify the batch and restore the same Dot. Preserve drafts and report unavailable targets. Verify missing package directories remain pending and corrupt assets fail.",
+        "Enter the official Dot conversation, verify the file tree is hidden, and restore the original conversation.",
+        "After confirmation scroll the real appearance list, verify displacement, restore it and close the test market.",
+        "Restore a detached workspace on focus/visibility or native reconnect through its current owner. Respect dismissal, collapse and non-workspace routes. Do not replay writes or recreate a healthy tree."
       ],
       "automatedChecks": [
         "package.inventory",
         "host.layout",
+        "host.thread-return",
         "host.tree-top-alignment",
         "host.dot-tree-visibility",
         "host.composer",
@@ -181,7 +203,8 @@
         "host.tree-dismiss",
         "host.tree-filter",
         "host.tree-edit",
-        "host.tree-resize"
+        "host.tree-resize",
+        "host.market-scroll-action"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
@@ -199,6 +222,8 @@
       "id": "accounts",
       "feature": "Account routing, identity and quotas",
       "sources": [
+        "crates/launcher/src/accounts/startup.rs",
+        "crates/launcher/src/app/runtime.rs",
         "resources/account-host-capabilities.js",
         "crates/launcher/src/bootstrap.rs",
         "crates/launcher/src/host_updates/validation.rs",
@@ -238,9 +263,15 @@
         "packages/explorer-ui/src/features/accounts/asset-controls.ts",
         "packages/explorer-ui/src/features/accounts/host-assets.ts",
         "packages/explorer-ui/src/features/accounts/account-list.ts",
-        "packages/explorer-ui/src/features/accounts/composer-selector.ts"
+        "packages/explorer-ui/src/features/accounts/composer-selector.ts",
+        "crates/launcher/src/accounts/presentation.rs",
+        "packages/explorer-ui/src/features/accounts/contracts.ts",
+        "packages/explorer-ui/src/adapters/codex-26.715.ts",
+        "packages/explorer-ui/src/features/accounts/native-usage-banner.ts",
+        "crates/launcher/src/accounts/relay.rs"
       ],
       "tests": [
+        "scripts/test-native-route-subscription.mjs",
         "scripts/test-host-capabilities.mjs",
         "scripts/test-account-native-routing.mjs",
         "crates/launcher/src/accounts/credentials.rs",
@@ -263,7 +294,12 @@
         "scripts/test-account-lease-handoff.mjs",
         "crates/launcher/src/bootstrap.rs",
         "crates/launcher/src/host_updates/tests.rs",
-        "scripts/test-host-account-acceptance.mjs"
+        "scripts/test-host-account-acceptance.mjs",
+        "scripts/test-account-quota.mjs",
+        "scripts/test-account-asset-cache.mjs",
+        "scripts/test-account-card-order.mjs",
+        "scripts/test-account-composer-continuity.mjs",
+        "crates/launcher/src/accounts/managed_credential_tests.rs"
       ],
       "tokens": [
         "appServerManagers",
@@ -283,7 +319,9 @@
         "account/login/completed",
         "chatgptAuthTokens",
         "account/chatgptAuthTokens/refresh",
-        "thread/read"
+        "thread/read",
+        "account/rateLimits/updated",
+        "data-app-shell-focus-area"
       ],
       "paths": [
         "resources/app.asar!/webview/index.html",
@@ -301,9 +339,14 @@
         "Failed/interrupted primary setup must release ordinary route switching and disable; explicit cancel distinguishes canceled, notFound and missing loginId. Pre-dispatch failures do not claim OAuth started. A real pending login retains existing admission. No OAuth write replay or new polling.",
         "Quota presentation distinguishes explicit connection failure, response deadline, incomplete data and generic unavailable. ACCOUNT_BACKEND/ACCOUNT_STREAM_UNCLASSIFIED alone must not imply offline or expired login. Preserve cached percentages and original diagnostic code. Current-thread terminal connection errors use existing notice, never automatic replay or extra RPC; isolated browser fixture does not certify real provider delivery.",
         "Local native.status/shared.status snapshots reuse an already-held owner lease and current document without official account/read; unknown/ended/retired sessions cannot leak another owner, and snapshot results never replace native.ensure/send/mutation admission. Reselecting a committed connection uses native.ensure, with stale-route repair and original busy/cancellation behavior.",
-        "After an owner or document changes in the same official process, an orphaned per-thread relay is restored using host-generation route evidence even when the current registry and renderer pins are empty. Draft adoption records its already configured endpoint before commit. A prior official process or unrelated thread cannot supply current route evidence; route state contains no credentials.",
-        "Native packaged startup keeps the official package runtime and applies the verified thread_unload_delay_secs=0 setting only when multi-account routing is qualified and no user override exists. A saved child-account selection still requires a confirmed per-thread route. Disabled or uninstalled Code-Codex removes only its exact managed setting; malformed config, a different user value, active turns and unknown host capability must not be overwritten or described as a successful fast switch. Measure real first-switch unload timing separately from static capability evidence.",
-        "Internal primary handoff: qualified launch-owned control, native-only chatgptAuthTokens login, exact native getAuthStatus credential match without a duplicate network account/read, request-driven refresh, complete managed persistence, definite rejection restores only credential stores, unknown receipt never replays. Cached idle avoids thread/read; missing frontend state uses one native status read; active/unknown/malformed status blocks. Old connection without primarySwitch capability changes no credential and opens no browser. Fixtures and isolated synthetic official backend do not prove real service/desktop acceptance. New UI uses primary.promote so a retained pre-upgrade account core cannot silently open browser OAuth; legacy primary.start on the new core aliases the internal path."
+        "After an owner or document changes in the same official process, an orphaned per-thread relay is restored using host-generation route evidence even when the current registry and renderer pins are empty. Draft adoption records its already configured endpoint before commit. A prior official process or unrelated thread cannot supply current route evidence; route state contains no credentials. Treat an explicit saved-selection restore in progress as unconfirmed. A blocked route with an actual preparation failure remains an issue.",
+        "Native packaged startup keeps the official package runtime and applies the verified thread_unload_delay_secs=0 setting only when multi-account routing is qualified and no user override exists. A saved child-account selection still requires a confirmed per-thread route. Disabled or uninstalled Code-Codex removes only its exact managed setting; malformed config, a different user value, active turns and unknown host capability must not be overwritten or described as a successful fast switch. Check activation and launch with a missing plugin cache, preserve unknown preferences, and verify the recovered package. Measure first-switch unload timing and loaded/list count separately. A valid matching idle route skips history reads and unsubscribe. Never resume while loaded.",
+        "Internal primary handoff: qualified launch-owned control, native-only chatgptAuthTokens login, exact native getAuthStatus credential match without a duplicate network account/read, request-driven refresh, complete managed persistence, definite rejection restores only credential stores, unknown receipt never replays. Cached idle avoids thread/read; missing frontend state uses one native status read; active/unknown/malformed status blocks. Old connection without primarySwitch capability changes no credential and opens no browser. Fixtures and isolated synthetic official backend do not prove real service/desktop acceptance. New UI uses primary.promote so a retained pre-upgrade account core cannot silently open browser OAuth; legacy primary.start on the new core aliases the internal path.",
+        "After a successful Codex read, an unrelated premium update must not change displayed quota, assets, freshness, retry deadlines or pending reads. Accept Codex and legacy updates. Keep the timestamp first during refresh and genuine read failures.",
+        "An authenticated connection revoked during account/rateLimits/read must immediately show the red card, dot and sign-in action. Keep pending sign-in green, exclude network failures, and restore the same connection after verified OAuth without polling.",
+        "Open /side, focus, hide, reopen and close side chat. Keep one main account selector and its menu, quota and draft. Do not bind the right-panel composer. Retain legacy single-composer support and reject ambiguous main anchors.",
+        "Manual send with failed quota refresh must retain the selected route when credit permission is satisfied. Verify queued admission, revoked authorization and disabled paid credits separately.",
+        "Managed authentication failures must not prompt a host refresh. Preserve upstream status in diagnostics, coalesce concurrent native refreshes per worker and leave open streams intact."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -320,7 +363,8 @@
         "host.account-continuation-receipt",
         "host.account-compaction-receipt",
         "host.account-reset-receipt",
-        "regression.account-route"
+        "regression.account-route",
+        "regression.credential-selection"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
@@ -415,7 +459,8 @@
         "packages/explorer-ui/plugins/appearance/lunar-earthrise/original/components/ui/crystal-palace-3d.ts",
         "packages/explorer-ui/src/effects/lunar-earthrise/model.ts",
         "packages/explorer-ui/src/components/styles/git-history.ts",
-        "packages/explorer-ui/src/features/plugin-settings/lunar-earthrise.ts"
+        "packages/explorer-ui/src/features/plugin-settings/lunar-earthrise.ts",
+        "scripts/build-host-update-probes.mjs"
       ],
       "tests": [
         "scripts/test-appearance-adapter.mjs",
@@ -459,6 +504,8 @@
         "transcriptBackdrop",
         "composer-wrap",
         "data-orbit-profile-trigger",
+        "data-dot-sidebar",
+        "data-dot-activity-header-control",
         "group/orbit-profile",
         "group/edit-appearance",
         "data-orbit-profile",
@@ -467,7 +514,12 @@
         "dynamic-isle",
         "data-app-shell-frame",
         "--app-shell-sidebar-docked-background",
-        "group/turn-diff-file-row"
+        "group/turn-diff-file-row",
+        "data-dot-copy",
+        "data-dot-computer-preview",
+        "dot-connector-title",
+        "dot-notifications-title",
+        "orbit-introduction-title"
       ],
       "paths": [],
       "checks": [
@@ -490,7 +542,8 @@
         "One native-style isolated document checks footer backdrop, side panel and collapsed rail paint against supported opacity settings. It must not mark an absent live official surface as passed or leave nodes behind.",
         "The UI Surface Opacity card has an independent result. In an active conversation the official top edge-scroll decoration must add no fill or gradient over the shared mask at 0, mid, or full opacity. Detect residual paint even when the main backdrop already passes. Preserve unrelated controls and native paint when opacity is inactive. Check the main pane without legacy layout markers, including unknown broad pointer-transparent gradients and shadows at its top.",
         "Inspect the native page-frame backing and turn-diff file rows independently. The outer docked-sidebar gradient must not dim the whole background when Surface Opacity is active; zero change alpha must also leave the card and non-hovered file rows transparent. Preserve the native state outside the owned surfaces.",
-        "Liquid ASCII uses the shared background lease, mutual exclusion and settings panel. Verify a real Canvas2D Worker first frame, pointer interaction, opening replay, pause/reduced-motion/hidden suspension, independent startup copy and disposal; unknown host or unavailable worker leaves normal UI available."
+        "Liquid ASCII uses the shared background lease, mutual exclusion and settings panel. Verify a real Canvas2D Worker first frame, pointer interaction, opening replay, pause/reduced-motion/hidden suspension, independent startup copy and disposal; unknown host or unavailable worker leaves normal UI available.",
+        "Dot setup: inspect the outer backing and visible setup page including connector, computer and introduction footer. No setup action, login or permission change."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -510,7 +563,10 @@
         "background.conversation-top-paint",
         "host.page-frame-paint",
         "host.turn-change-paint",
-        "regression.lunar-brightness-settings"
+        "regression.lunar-brightness-settings",
+        "source.lunar-sampling",
+        "source.spectral-ndc",
+        "host.dot-onboarding-paint"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
@@ -524,7 +580,11 @@
       "id": "menu",
       "feature": "Application menu and desktop integration",
       "sources": [
+        "packages/explorer-ui/src/components/developer-scenes.ts",
         "packages/explorer-ui/src/application-menu.ts",
+        "packages/explorer-ui/src/features/startup/login-startup.ts",
+        "crates/launcher/src/login_startup.rs",
+        "crates/launcher/src/bridge/routes/login_startup.rs",
         "packages/explorer-ui/src/problem-feedback.ts",
         "packages/explorer-ui/src/components/application-dialog.ts",
         "packages/explorer-ui/src/quick-tour.ts",
@@ -548,21 +608,26 @@
         "crates/launcher/src/process_preflight.rs",
         "crates/launcher/src/main.rs",
         "crates/launcher/src/bin/code-codex-uninstall.rs",
-        "crates/launcher/src/gui_support.rs"
+        "crates/launcher/src/gui_support.rs",
+        "packages/explorer-ui/src/runtime-information.ts"
       ],
       "tests": [
         "scripts/test-application-menu.mjs",
+        "crates/launcher/src/login_startup.rs",
+        "scripts/test-login-startup-installer.ps1",
         "scripts/test-first-run-welcome.mjs",
         "crates/launcher/src/feedback.rs",
         "crates/launcher/src/feedback/panel.rs",
         "crates/launcher/src/menu_restart.rs",
         "scripts/test-host-update-probes.mjs",
-        "crates/launcher/src/host_updates/validation_tests.rs"
+        "crates/launcher/src/host_updates/validation_tests.rs",
+        "scripts/test-runtime-information.mjs"
       ],
       "tokens": [
         "radix-menubar",
         "application-menu",
-        "appActions"
+        "appActions",
+        "windows.startupTask"
       ],
       "paths": [],
       "checks": [
@@ -578,17 +643,18 @@
         "installation-folder: reveal the active install directory by its resolved local path.",
         "compatibility: open the submenu with pointer and Arrow keys; Escape returns to the parent.",
         "compatibility-report: open the current report with the actual report and rules fingerprint.",
-        "compatibility-recheck: run the explicit check once and keep the historical report.",
+        "compatibility-recheck: run the explicit check once and keep the historical report. On the same item, three consecutive secondary clicks open the five developer scenes without a scan. Verify disabled recheck, cancellation, theme and no welcome or update consumption.",
         "language: open the shared submenu, keep checked state and restore focus on Escape.",
         "language-zh-CN: apply Chinese to owned current and lazily loaded content, retain the selected locale.",
         "language-en: apply English and verify icons, accessible names and labels in the native menu.",
         "check-updates: keep the original row visible while the shared release check resolves. Join an in-flight startup check without repeating it. Close on installer dialog handoff and verify no-update, errors and explicit dismissal.",
         "repository: open the fixed project repository URL through the normal native external-link action.",
-        "login-startup: toggle registration in an isolated install without duplicating startup entries.",
+        "login-startup: inspect the packaged App startup task and CodeCodexLogin without writing. In isolation verify one launcher on enable, both off on disable, cancel, policy denial and unknown states. Never authorize a queued launch from the packaged task alone.",
         "restart: keep the progress row visible through preparation, confirmation and focus loss. Confirm only after the scheduled state is rendered in the requesting document. Reject a wrong operation, stale document or absent confirmation without closing. Recheck the pinned process and unique direct dual-stack loopback owner, using the full ancestry check when direct ownership is unavailable. Keep duplicate and failure handling. Verify graceful exit, managed relaunch and Bridge in an isolated session.",
         "uninstall: keep the progress row until the owned wizard confirms Shown. A focus transfer, staging process spawn or legacy opened-only receipt cannot close the menu. Reject duplicate clicks, allow explicit dismissal, restore on failure, and verify wizard cancellation preserves files/settings in a disposable install.",
         "Sweep ordinary and submenu rows with the menu open. The native popover branch keeps pointer entry free of placement reads and DOM visibility/ARIA attribute rewrites, links the trigger to the submenu, and exposes browser-managed expanded state. Verify placement on open, resize, scroll and label change and keyboard behavior on the capability fallback.",
-        "Once language indicators exist, the selected and unselected icons must not paint while the submenu is closed, even though it remains measurable. Opening exposes only the selected icon. An overriding visible child is a regression on both popover and fallback paths."
+        "Once language indicators exist, the selected and unselected icons must not paint while the submenu is closed, even though it remains measurable. Opening exposes only the selected icon. An overriding visible child is a regression on both popover and fallback paths.",
+        "Reveal only the selected retained runtime log after live upgrade. Reject path input and missing logs."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -636,7 +702,8 @@
         "packages/explorer-ui/src/core/layout/plugin-panel.ts",
         "packages/explorer-ui/src/runtime-health.ts",
         "packages/explorer-ui/src/runtime-information.ts",
-        "packages/explorer-ui/src/native-structure-changes.ts"
+        "packages/explorer-ui/src/native-structure-changes.ts",
+        "scripts/build-host-update-probes.mjs"
       ],
       "tests": [
         "scripts/test-host-capabilities.mjs",
@@ -662,7 +729,8 @@
         "package.inventory",
         "host.interfaces",
         "host.ownership",
-        "regression.interfaces"
+        "regression.interfaces",
+        "source.health-events"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
@@ -714,6 +782,7 @@
       "id": "desktop",
       "feature": "Official executable, launch and package identity",
       "sources": [
+        "crates/launcher/src/app/runtime.rs",
         "crates/launcher/src/host_updates/validation.rs",
         "crates/launcher/src/discovery.rs",
         "crates/launcher/src/process_guard.rs",
@@ -729,7 +798,8 @@
         "crates/launcher/src/startup_conflict.rs",
         "crates/launcher/src/startup_conflict.ps1",
         "crates/launcher/src/startup_conflict_windows.rs",
-        "crates/launcher/src/process_preflight.rs"
+        "crates/launcher/src/process_preflight.rs",
+        "scripts/build-host-update-probes.mjs"
       ],
       "tests": [
         "crates/launcher/src/host_updates/validation_tests.rs",
@@ -763,6 +833,7 @@
       ],
       "checks": [
         "Trusted package identity, native launch ownership, old/new/unknown versions and uninstall cleanup.",
+        "After verified Quit including Restart Manager 351, release the retained handle before native post-exit validation. Ignore stale exited records, block a live replacement and never close it.",
         "Activation helper is compiled and embedded at build time, loaded from memory without runtime Add-Type or TEMP DLL output. Verify ASCII/Chinese/Arabic/emoji TEMP load and open-stdin supervision; real packaged activation/identity/armed termination remain separate acceptance.",
         "Official update installUpdate entry retains native confirmation/deployment; only a verified newer package after retained original process exit triggers handoff. New window must have one working tree and Bridge. Cancel/failed/same-version/ordinary close must not relaunch. Real update acceptance is separate from static matching.",
         "PackageUpdating subscription precedes readiness; matching newer same-family terminal completion gates discovery after original exit; unrelated/progress/error and completion-before-exit cases retain explicit boundaries.",
@@ -781,7 +852,9 @@
         "host.official-update-hook",
         "regression.official-update-handoff",
         "host.active-primary-runtime",
-        "package.compatibility-anchor"
+        "package.compatibility-anchor",
+        "source.restart-handoff",
+        "source.activation-helper"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
@@ -830,7 +903,13 @@
         "packages/explorer-ui/src/official-update-service.ts",
         "crates/launcher/src/official_update_registration.rs",
         "crates/launcher/src/accounts/mod.rs",
-        "packages/explorer-ui/src/host-update-feature-inspection.ts"
+        "packages/explorer-ui/src/host-update-feature-inspection.ts",
+        "crates/launcher/src/accounts/retention.rs",
+        "crates/launcher/src/accounts/session.rs",
+        "crates/launcher/src/accounts/queries.rs",
+        "crates/launcher/src/accounts/model_catalog.rs",
+        "crates/launcher/src/accounts/api.rs",
+        "scripts/build-host-update-probes.mjs"
       ],
       "tests": [
         "crates/launcher/src/accounts/primary_transport.rs",
@@ -855,7 +934,10 @@
         "scripts/test-account-api-routing.mjs",
         "scripts/test-host-update-probes.mjs",
         "crates/launcher/src/host_updates/validation_tests.rs",
-        "crates/launcher/src/host_updates/browser_observation.rs"
+        "crates/launcher/src/host_updates/browser_observation.rs",
+        "crates/launcher/src/accounts/retention.rs",
+        "crates/launcher/src/accounts/session.rs",
+        "crates/launcher/src/accounts/queries.rs"
       ],
       "tokens": [
         "openai_base_url",
@@ -920,7 +1002,8 @@
         "Cold restart with routing enabled: retain independent saved official child and API preferences per existing conversation, rebuild both actual routes when visited, and verify the first request goes to the intended provider exactly once. Keep a third official-primary conversation unchanged.",
         "Missing credentials/provider or unresolved conversation identity must not route a saved child/API message to primary. Preserve the draft, report the reason, and allow an explicit account change. Verify navigation and disabled startup independently.",
         "After a hot update compare the committed document binding with the account capability. An explicitly retained executor can finish existing work; when idle verify the account endpoint also moved before marking account compatibility complete.",
-        "A retained native endpoint reporting ACCOUNT_RUNTIME_RETIRED at post-release-observation must finish handoff only after the candidate verifies its own exclusive lease and idle execution. Never repeat old release or retire hooks on a busy, active or cancelled candidate."
+        "A retained native endpoint reporting ACCOUNT_RUNTIME_RETIRED at post-release-observation must finish handoff only after the candidate verifies its own exclusive lease and idle execution. Never repeat old release or retire hooks on a busy, active or cancelled candidate.",
+        "Switch primary and back: authorized additions and removals follow the local pool, excluding the current primary and unfinished logins. Keep original credential homes, owner-local selections and logout policy. Live promotion and vault use require separate acceptance."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -938,7 +1021,13 @@
         "host.edge-connection-evidence",
         "host.edge-call-observation",
         "host.account-hot-handoff",
-        "regression.account-selector"
+        "regression.account-selector",
+        "source.executor-stdio",
+        "source.mcp-cwd",
+        "source.shared-routes",
+        "source.route-close",
+        "source.descriptor-reuse",
+        "source.activation-helper"
       ],
       "manualReason": "Full behavioral acceptance needs a different mounted page, a lifecycle transition, deliberate credentials/provider use or an isolated test installation; read-only contracts do not execute those operations in the active conversation.",
       "manualSteps": [
@@ -990,6 +1079,7 @@
       "checks": [
         "Official to API to official history, provider-scoped opaque state, original archive preservation and bounded readable handoff.",
         "Duplicate/missing call_id, incomplete compaction, cancelled/unknown outcome and compressed/oversized body refusals.",
+        "Verify GET /models with the native client_version on a committed official route, reject POST, bodies, extra query parameters and API routes. No task counter, inference or context projection.",
         "Native HTTP requests that do not require a context rewrite stream unchanged on /responses and /responses/compact above 128 MiB. Verify the first chunk reaches the upstream before the complete body, preserve an upstream 413, and retain the projection, WebSocket and API buffer limits. On a terminal quota error, verify native compact resumes compact, and ordinary turns continue normally.",
         "HTTP/SSE completion and errors; real provider tools and multi-turn behavior require separate explicit acceptance.",
         "Return from API restores the latest original official compaction checkpoint plus readable progress without rewriting the archive or summarizing native history. Foreign reasoning is isolated; repeated provider cycles and live official stream state before archive flush preserve provenance.",
@@ -1028,6 +1118,8 @@
       "feature": "Native composer quota subscriptions and switch-controlled usage banners",
       "sources": [
         "packages/explorer-ui/src/features/accounts/native-composer-quota.ts",
+        "packages/explorer-ui/src/features/accounts/composer-selector.ts",
+        "packages/explorer-ui/src/host-update-probes.ts",
         "packages/explorer-ui/src/features/accounts/native-usage-banner.ts",
         "packages/explorer-ui/src/multi-account-runtime.ts"
       ],
@@ -1038,7 +1130,13 @@
         "scripts/test-native-composer-quota.mjs"
       ],
       "tokens": [
+        "sendBlockReasons",
+        "submitBlockReason",
+        "historyBlocksSubmit",
+        "usage-limit",
+        "reserve-limit",
         "octane.signal-binding-read",
+        "octane.signal-handle",
         "hardBlocked",
         "luna_reserve",
         "rate_limit_upsell",
@@ -1057,6 +1155,9 @@
       ],
       "paths": [],
       "checks": [
+        "Resolve unique native quota families from direct and wrapped derived subscriptions, reject absent or ambiguous candidates and verify combined or separate subscriptions on the active composer.",
+        "On home preparation and temporary modal hide, retain the verified draft selection. Compare committed quota with native Send reasons, log only reason codes on disabled pointer and Enter, and leave independent upload, model and policy blocks intact.",
+        "After an inactive-page transition or account preparation, a reused signal handle with a stale React quota value must resynchronize on the active composer. Verify click and Enter with attachments, no replay, and no forced enabling during upload, permissions, model loading or route mismatch. The read-only probe flags divergence without changing the subscription.",
         "Exhausted primary with usable child/API: native send subscription reflects selected identity; permissions/auth remain owned by host.",
         "When the plugin is enabled, hide the native exhaustion card for any selected account in New Chat and existing conversations, including native voice input without a model control and remounted cards. Disable the plugin to restore native display and actions. Preserve image generation limits, unrelated upsells, and the real send gates.",
         "Distinguish a single exported native quota snapshot family from additional keyword-only helpers. Qualify native getter exports and earlier direct references with the same uniqueness checks. Two structural families are ambiguous, and zero structural families remain unavailable. The read-only probe waits on existing mount readiness, uses the same role discovery as Send, and reports a rejected mounted quota contract as an issue.",
@@ -1172,7 +1273,12 @@
         "All five companions occasionally play their awake-idle pose, including while the current turn is running. A local turn start wakes a sleeping companion and suppresses sleep until that turn ends. A terminal notification restarts the idle countdown; only success celebrates. Unrelated or stale turns do not reset the current countdown. Reduced motion skips awake-idle playback. Sleep alternates two faint Z positions over the same pose.",
         "Appearance has independent localized cards for CCat, Crab, Blue Whale, White Dragon and Naiwa. Language changes preserve selection. Verify five 2500ms celebrations. Naiwa lands on the same composer edge after its leftward jump and wave, shows a horizontal eyelid while blinking or asleep, and stops the sleep loop on activity. Under reduced motion it makes no jump translation and shows one frame for the same celebration duration. White Dragon changes only expression, wing tips and feet while held; release or cancellation stops its loop."
       ],
-      "automatedChecks": ["host.companion-dock", "package.inventory", "host.composer", "host.plugin-white-cat-companion"],
+      "automatedChecks": [
+        "host.companion-dock",
+        "package.inventory",
+        "host.composer",
+        "host.plugin-white-cat-companion"
+      ],
       "manualReason": "A real successful task requires an active signed-in conversation and deliberately submitting a task.",
       "manualSteps": [
         "Select the portraits in Appearance, verify positioning, drag one horizontally while a callout is visible, dismiss the callout and verify the composer edge. Verify Naiwa jumps and holds its wave after landing, and verify celebrations from a real successful task."
@@ -1184,18 +1290,23 @@
       "feature": "Quota-exhaustion continuation including API model and effort binding",
       "sources": [
         "packages/explorer-ui/src/features/accounts/auto-continue.ts",
-        "packages/explorer-ui/src/features/accounts/native-adapter.ts"
+        "packages/explorer-ui/src/features/accounts/native-adapter.ts",
+        "packages/explorer-ui/src/features/accounts/quota.ts"
       ],
       "tests": [
         "scripts/test-account-auto-cycle.mjs",
-        "scripts/test-account-auto-adapter.mjs"
+        "scripts/test-account-auto-adapter.mjs",
+        "scripts/test-account-native-routing.mjs"
       ],
       "tokens": [
         "usageLimitExceeded",
         "codexErrorInfo",
         "turn/completed",
         "reasoningEffort",
-        "model/list"
+        "model/list",
+        "windowDurationMins",
+        "resetsAt",
+        "usedPercent"
       ],
       "paths": [],
       "checks": [
@@ -1203,7 +1314,8 @@
         "Exact model/effort inheritance or saved default/medium, native settings confirmation before dispatch.",
         "Duplicate terminal events, cancelled task, transient throttling/network/permission errors and active turn do not trigger duplicate continuation.",
         "When a manual send finds confirmed exhaustion, reuse each targeted quota observation for both eligibility and paid-credit admission; a candidate route already prepared in that operation must not prepare the exhausted route first.",
-        "Independently qualify genuine exhaustion, HTTP 429 transient throttling, disconnect, stop and duplicate terminal delivery. A selected API candidate uses its exact saved model catalog, skips official quota and starts at most one continuation."
+        "Independently qualify genuine exhaustion, HTTP 429 transient throttling, disconnect, stop and duplicate terminal delivery. A selected API candidate uses its exact saved model catalog, skips official quota and starts at most one continuation.",
+        "With quota-resume disabled, all-exhausted continuation ends once. With it enabled and official reset timestamps available, show the waiting state, wake at the earliest account recovery after all blocking windows reset, re-read the existing quota store and continue the same conversation without replaying the original input. Stop on user cancellation, owner change, missing reset time or unverified outcome."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -1279,6 +1391,14 @@
       "sources": [
         "packages/explorer-ui/src/host-file-preview-acceptance.ts",
         "packages/explorer-ui/src/host-update-feature-inspection.ts",
+        "packages/explorer-ui/src/core/configuration/ui-identity.ts",
+        "packages/explorer-ui/src/core/preview/configuration.ts",
+        "packages/explorer-ui/src/inject.ts",
+        "packages/explorer-ui/src/app/explorer-element.ts",
+        "packages/explorer-ui/src/file-preview/markdown-preview.ts",
+        "packages/explorer-ui/src/features/workspace/preview-workspace.ts",
+        "packages/explorer-ui/src/host/appearance/appearance-actions.ts",
+        "resources/account-host-capabilities.js",
         "resources/plugin-definitions.json",
         "packages/explorer-ui/src/app/main-preview-element.ts",
         "packages/explorer-ui/src/background-package-market.ts",
@@ -1290,6 +1410,7 @@
         "scripts/test-categorized-plugin-market.mjs"
       ],
       "tokens": [
+        "openIn",
         "data-preview-extension",
         "data-preview-market-section",
         "app-shell-focus-area",
@@ -1301,9 +1422,11 @@
       "checks": [
         "In an isolated updated installation, restore verified packages for saved appearance, startup-source, preview and tool preferences while keeping user parameter bytes. Verify five in flight, queued cancellation, automatic promotion, cached reuse, and cold inactive cards. Never perform downloads or mutate saved state on a live host compatibility probe.",
         "Check every mounted format card and action independently using the known preview package IDs. Run the existing production viewer fixtures for actual format decoding and errors. A preview card does not exercise decoding.",
+        "Same-version hot handoff: tree and main preview share a build suffix; a previously registered element must not retain an obsolete catalog or stylesheet.",
+        "Markdown links: test local drive and relative documents, web links and editor round-trip. Reject unsafe schemes and paths. Verify exactly one native openIn.open service and success/disposal on old, numbered and unknown capable hosts. Missing/ambiguous services must not launch files or affect workspace previews. Do not launch external apps during live scans.",
         "Markdown (links/render), CSV (parse/table), diagram (parse/fallback), image (view/zoom), video (play/seek), PDF (pages), audio (play/seek), Office (document/slides), notebook (cells) and 3D model (view/orbit) each use their own representative fixture and error case.",
         "Open file by tab and reuse the active viewer; distinguish loading failure, unsupported input and stale data after switching projects; release per-format resources on close.",
-        "Open one inline text file from the actual tree and verify the native titlebar clearance before closing the test tab."
+        "Open one inline text file from the actual tree and verify the native titlebar clearance before closing the test tab. During task changes select an accessible current row only after workspace readiness. Ignore discarded directory requests from prior generations. Verify a matching tab and close only that tab."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -1336,6 +1459,10 @@
         "resources/plugin-definitions.json",
         "packages/explorer-ui/src/components/styles/background-surfaces.ts",
         "packages/explorer-ui/src/native-background-surfaces.ts",
+        "packages/explorer-ui/src/inject.ts",
+        "packages/explorer-ui/src/host-paint-inspection.ts",
+        "packages/explorer-ui/src/host-navigation-inspection.ts",
+        "packages/explorer-ui/src/host-update-background.ts",
         "packages/explorer-ui/src/native-workspace-background.ts",
         "packages/explorer-ui/src/core/appearance/background-actions.ts",
         "packages/explorer-ui/src/plugin-host/backgrounds/managed.ts",
@@ -1343,6 +1470,7 @@
         "crates/launcher/src/runtime_log.rs",
         "crates/launcher/src/plugin_store.rs",
         "crates/launcher/src/host_updates/background_acceptance.rs",
+        "packages/explorer-ui/plugins/appearance/shallow-ocean/source/water-seabed.js",
         "packages/explorer-ui/src/host-background-acceptance.ts"
       ],
       "tests": [
@@ -1354,16 +1482,19 @@
       ],
       "tokens": [
         "app.appearance.set",
+        "data-app-shell-shared-local-frame",
         "data-app-shell-surface-backing",
+        "data-app-shell-page-surface",
+        "data-app-shell-active-page",
         "data-app-shell-main-surface"
       ],
       "paths": [],
       "checks": [
-        "Verify that each background package has a market action, the shared workspace backing lets an active background show through, and the original native paint returns when the background stops.",
-        "Opt-in acceptance loads each verified startup preview renderer in one separate headless browser with generated image fixtures. It checks readiness, actual rendering surface and disposal during active foreground use. Missing verified packages and renderer failures remain explicit.",
+        "Verify that each background package has a market action, the shared workspace backing lets an active background show through, and the original native paint returns when the background stops. Measure first frame and opening failures separately. Shallow Ocean runs with its low graphics budget and full opening at 240x135 in SwiftShader.",
+        "Opt-in acceptance loads each verified startup preview renderer in one separate headless browser with generated image fixtures. It checks readiness, actual rendering surface and disposal during active foreground use. Missing verified packages and renderer failures remain explicit. Check the low graphics Shallow Ocean sample in the full batch with unchanged acknowledgement and first-frame limits.",
         "For each shipped renderer select its source, enable, confirm actual draw, resize, background pause/resume and clean disable, including unavailable media and fallback.",
         "Confirm mutually exclusive background ownership, live settings (including pointer/click effects where provided), assets, custom material switch and restoration across theme changes.",
-        "Read workspace backing and conversation top paint within the existing confirmed Glow Horizon activation. Test normal background enable from light and dark, dark background handoff, first-frame delay, cancellation and rollback. Check the mounted backing before and after first paint and a fold/reopen sequence at zero opacity.",
+        "Read workspace backing and conversation top paint within the existing confirmed Glow Horizon activation. Test normal background enable from light and dark, dark background handoff, first-frame delay, cancellation and rollback. Check the mounted backing before and after first paint and a fold/reopen sequence at zero opacity. Check direct and nested page backings including ::before on Dot, Settings and secondary pages. Exclude cached inactive pages, reject ambiguous backings and restore native paint when off.",
         "Activate the installed Glow Horizon in the official window, observe its rendered layer, disable it, and verify the prior theme and saved settings."
       ],
       "automatedChecks": [
@@ -1421,11 +1552,15 @@
         "scripts/test-startup-source-settings.mjs",
         "scripts/test-startup-early-basic.mjs",
         "scripts/test-startup-early-navigation.mjs",
+        "scripts/test-native-login-startup.mjs",
         "scripts/test-initial-startup-overlay.mjs",
         "scripts/test-startup-retirement.ps1",
         "scripts/test-host-startup-acceptance.mjs"
       ],
       "tokens": [
+        "sidebar-navigation",
+        "data-desktop-starting",
+        "startup-page-reveal",
         "data-app-startup-loading",
         "data-app-shell-main-surface",
         "dom-ready",
@@ -1434,16 +1569,17 @@
       ],
       "paths": [],
       "checks": [
-        "Verify a unique startup animation entry and exercise production image/media source selection, skip, reduced motion, and overlay teardown on detached fixtures.",
+        "Verify a unique startup animation entry and exercise production image/media source selection, skip, reduced motion, and overlay teardown on detached fixtures. Measure content-to-fade with no minimum in the isolated player. Verify a translucent sidebar blocks exit and inspect cold-start content, stability resets and fade separately.",
         "Select downloaded Liquid ASCII and Lunar Earthrise in the shared startup background selector. Verify each saved ID survives reload and the verified cached factory draws a first frame in preview and early playback, without enabling the desktop background. Verify cancellation removes the copy, and a missing cached package leaves normal Codex startup available.",
         "For Lunar Earthrise check the opaque original opening frame, early native readiness before the configured six-second opening ends, the prepared Earth and Moon reveal, and only then the outer fade. Verify cancellation and reduced motion; sources without an opening completion signal use their existing exit timing. In startup settings, verify that Lunar Earthrise stays blank until its first opening frame, preserves the full-size opening, and reveals the scene only after the opening completes. Check that changing sources or closing the panel cancels the pending preview.",
+        "Keep the managed player opaque above the native root during its crossfade and loader removal without interrupting playback. An expanded sidebar at partial opacity must reset readiness until stable. A collapsed or absent sidebar must not delay a ready shell or sign-in.",
         "Desktop launch animation: qualify the official main renderer or restore-last-route bootstrap and keep the native window held while the trimmed video frame or background is painted. Join the verified startup logo's parent surface when available, and retain the same player when that surface is removed. Match it to the native client size and sample its persistent lower-right compositor marker before starting playback and releasing the native window. Reject a maximized window with a restored-size animation surface. Verify that the visible playback minimum overlaps native loading and that an expired player never covers the normal window.",
         "Desktop startup video: import, validate, select, order and remove videos. Confirm the selected ID is written to native preference storage before the card confirms selection, survives reopening and cold launch, and never silently switches on a temporarily unreadable file.",
         "Actual video requests metadata, seeks to the trim start, applies rate/brightness/fit and finishes its clip with the configured fade or returns on media error.",
         "Video trim drag and preview: confirm handles stay in bounds, short clip defaults, minimum visible time, repeat playback and per-video settings persistence.",
         "Startup interruption: verify skip, reduced motion, native sign-in, late attachment, navigation during playback, owner replacement and cleanup of the copied media surface.",
         "After renderer validation, grade the window hold, decoded media, client-size compositor sample and release in order. Earlier upper-left-only receipts remain pending. Missing or interrupted compositor evidence remains pending, and a late or lost window hold remains an issue.",
-        "In the isolated update-compatibility browser, exercise the production video with missing and expired media, trimmed paused first frame, restored-size rejection, full viewport with all four corners covered, video playback, fade and complete overlay removal."
+        "In the isolated update-compatibility browser, exercise the production video with missing and expired media, trimmed paused first frame, restored-size rejection, full viewport with all four corners covered, video playback, fade and complete overlay removal. At clip end loop only while loading. During exit hold the final frame. A cancelled play after disposal must not emit a false failure."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -1468,7 +1604,8 @@
         "resources/plugin-definitions.json",
         "packages/explorer-ui/src/transparent-background-runtime.ts",
         "packages/explorer-ui/src/host/native-surfaces/native-window-background.ts",
-        "packages/explorer-ui/src/native-workspace-background.ts"
+        "packages/explorer-ui/src/native-workspace-background.ts",
+        "scripts/build-host-update-probes.mjs"
       ],
       "tests": [
         "scripts/test-host-update-probes.mjs",
@@ -1486,7 +1623,8 @@
       ],
       "automatedChecks": [
         "package.inventory",
-        "host.plugin-transparent-background"
+        "host.plugin-transparent-background",
+        "source.window-alpha"
       ],
       "manualReason": "Actual window compositor transparency and restoration require the native desktop window.",
       "manualSteps": [
@@ -1550,7 +1688,12 @@
         "packages/explorer-ui/src/core/localization/owned-ui.ts",
         "packages/explorer-ui/src/core/localization/runtime.ts",
         "packages/explorer-ui/src/features/accounts/error-presentation.ts",
-        "packages/explorer-ui/src/features/accounts/plan-badge.ts"
+        "packages/explorer-ui/src/features/accounts/plan-badge.ts",
+        "packages/explorer-ui/src/features/accounts/legacy-handoff.ts",
+        "crates/launcher/src/accounts/host.rs",
+        "packages/explorer-ui/src/features/accounts/quota.ts",
+        "packages/explorer-ui/src/features/accounts/auto-continue.ts",
+        "packages/explorer-ui/src/host-update-feature-inspection.ts"
       ],
       "tests": [
         "scripts/test-host-update-probes.mjs",
@@ -1563,7 +1706,9 @@
         "scripts/test-account-assets.mjs",
         "scripts/test-account-check-feedback.mjs",
         "scripts/test-global-language.mjs",
-        "scripts/test-account-error-presentation.mjs"
+        "scripts/test-account-error-presentation.mjs",
+        "scripts/test-account-host-read.mjs",
+        "scripts/test-auto-continue-panel.mjs"
       ],
       "tokens": [
         "data-composer-trailing-controls",
@@ -1572,15 +1717,15 @@
         "sendRequest",
         "account/read",
         "thread/read",
-        "account/usage/read",
         "CodexRequest",
-        "/wham/rate-limit-reset-credits/consume"
+        "/wham/rate-limit-reset-credits/consume",
+        "account/rateLimits/read"
       ],
       "paths": [],
       "checks": [
         "At normal and narrow widths, the inline account selector is a sibling of the native model measuring group, with no overlap or trailing row horizontal overflow. Preserve older inline mounts and reattach after native toolbar replacement.",
         "Verify the account plugin entry independently, native account/selector boundaries and controlled quota behavior. One-click primary promotion uses the existing local app server lifecycle when available and verifies the resulting identity. Verify live project/sidebar, local conversation history, profile settings and account persistence separately.",
-        "Read native owner and thread metadata through the local RPC manager when present. Keep dispatcher-only legacy hosts compatible, reject unready or ambiguous managers, and never replay a timed out read across transports.",
+        "Read native owner and thread metadata through the local RPC manager when present. Keep dispatcher-only legacy hosts compatible, reject unready or ambiguous managers, and never replay a timed out read across transports. Distinguish manager open, manager request and legacy response timeouts. Preserve enable intent on owner timeout and retry on settings reopen without changing credentials or replaying tasks.",
         "Recognize a duplicate quota scope only when a unique candidate store is used by the mounted composer subscriptions. Reject missing or ambiguous usage and keep legacy single-scope support.",
         "Qualify the loaded renderer's numbered RPC manager (dup, open, subscribe) and dispatcher, or the supported legacy manager and dispatcher. Missing or ambiguous roles cannot qualify the account channel; independent workspace checks still execute.",
         "Routing disabled: opening settings shows real two-window quota and assets for the signed-in primary and connected official children while leaving account routing and inference off; closing stops queued panel reads.",
@@ -1603,7 +1748,9 @@
         "With simulated account services only, validate expiration, empty state, confirmation and cancellation, duplicate clicks, quota refresh, identity mismatch, uncertain outcome and terminal receipts.",
         "Simulate terminal quota exhaustion on a routed turn; a duplicate terminal notification must not submit a second continuation. A compact-only failure must retry compaction without a new user turn.",
         "In an isolated voice composer remount, retain a single selector and restore the exhaustion card on disable.",
-        "Stream generated HTTP send and compact bodies through the production uploader to a loopback receiver, observe upstream 413 and subsequent success, and roundtrip a WebSocket tool pair."
+        "Stream generated HTTP send and compact bodies through the production uploader to a loopback receiver, observe upstream 413 and subsequent success, and roundtrip a WebSocket tool pair.",
+        "Check the prewarm switch without toggling it. Only fresh 300-minute zero-use responses with remaining weekly allowance and ordinary usage allowed can queue isolated ephemeral turns. Verify serial dispatch, per-account reset deduplication, active-account skip, disabled and API negatives separately. Display the latest valid official reset even at zero use, never a local dispatch time. A rolling deadline alone does not prove prewarm. Suppress repeated fixed windows and stale queued deadlines.",
+        "Advanced settings starts collapsed. Check keyboard expansion, five switches, opt-in dependency and cancellation."
       ],
       "automatedChecks": [
         "package.inventory",
@@ -1640,9 +1787,63 @@
         "Confirm a freshly routed and an existing disposable conversation with authorized accounts, then compare the intended request counts and restored native connection.",
         "Read each official account in the existing panel if permission and connection permit. Use disposable accounts for actual sign-in, promotion, removal, credits and reset consumption.",
         "Check the primary and a child account, confirm refreshed quota and stable unrelated controls, then open the primary reset panel and verify the in-panel confirmation. Actual redemption needs an explicitly authorized card.",
-        "Use disposable conversations and authorized credentials to verify one provider response for each identity path. Record only route kind and request outcome."
+        "Use disposable conversations and authorized credentials to verify one provider response for each identity path. Record only route kind and request outcome.",
+        "Use a disposable conversation and controlled official quota reset evidence to verify disabled and enabled quota-resume paths. Do not send a real overnight task unless explicitly authorized."
       ],
       "area": "Accounts, execution and connections / Tools"
+    },
+    {
+      "id": "plugin-pulse",
+      "feature": "Developer Tools / X News",
+      "sources": [
+        "packages/explorer-ui/src/features/pulse.ts",
+        "packages/explorer-ui/src/components/first-enable-guide.ts",
+        "packages/explorer-ui/src/components/styles/plugin-cards.ts",
+        "packages/explorer-ui/src/app/explorer-element.ts",
+        "packages/explorer-ui/src/plugin-runtime.ts",
+        "packages/explorer-ui/src/background-package-market.ts",
+        "packages/explorer-ui/src/host/pulse-anchor.ts",
+        "packages/explorer-ui/src/pulse-runtime.ts",
+        "packages/explorer-ui/src/pulse-feed.ts",
+        "packages/explorer-ui/src/pulse-order.ts",
+        "packages/explorer-ui/src/pulse-style.ts",
+        "packages/explorer-ui/src/pulse-language.ts",
+        "packages/explorer-ui/src/i18n.ts",
+        "crates/launcher/src/bridge/router.rs",
+        "packages/explorer-ui/src/host-update-probes.ts",
+        "crates/launcher/src/pulse.rs",
+        "crates/launcher/src/pulse/reader.rs",
+        "crates/launcher/src/pulse/webview.rs",
+        "crates/launcher/src/pulse/timeline.json",
+        "crates/launcher/src/pulse/detail.json",
+        "crates/launcher/src/system_browser.rs"
+      ],
+      "tests": [
+        "scripts/test-pulse.mjs",
+        "scripts/test-pulse-order.mjs"
+      ],
+      "tokens": [
+        "data-app-shell-header-toolbar",
+        "share-button",
+        "data-control-group"
+      ],
+      "paths": [],
+      "checks": [
+        "Verify the localized X News title in the market, toolbar and feed. Check avatar progress during profile and image loading, successful display without new posts and fallback on failure. Restore enabled cached Pulse before market inventory completes. Mount once before Share, including late toolbar insertion. Skip missing or ambiguous anchors. Verify disable, disposal and missing-package recovery. Check hold versus click, horizontal edge scrolling, cancellation, saved order and switching translated details back to the original without a new read. Verify last query time on restore and after a quiet minute without another request, alert or list rebuild. Show the first-enable hint once after market close and visible toolbar attachment. Check hover pause, dismissal, six-second lifetime and silent restore. Preview the latest cached post as new without writing unread state or querying the network. Replay the guide without touching first-use storage. Check empty cache and disabled plugin. Test a stale Translator rejecting with UnknownError across accounts, one shared recreation and no duplicate reads. Check gesture-required creation, unavailable language, cache and original text on failure. Opening the feed from the toolbar clears all existing unread indicators across accounts. Automatic alerts and previews must not clear them. Subsequent posts must light the badge again."
+      ],
+      "automatedChecks": [
+        "package.inventory",
+        "host.plugin-pulse",
+        "host.pulse-anchor"
+      ],
+      "manualReason": "The host scan cannot create a genuine post on a subscribed public X profile.",
+      "manualSteps": [
+        "Verify native Translator creation from a click, language pair reuse, unavailable model fallback and disposal. Open a populated feed without an entrance delay. Check Chinese and English post, quote and notification text, cached translations, skipping completed histories and retrying incomplete translations, failure fallback and a language change during translation.",
+        "Verify an isolated WebView2 page, up to four concurrent reads on one guest page, out-of-order replies, cold start with the bundled public query, invalidation after a failed batch and rediscovery on the next poll without storing guest credentials, SSR and dynamic timelines, wrong author and HTTP failures, browser fallback without WebView2, one browser per batch, idle exit, guest cleanup only after browser exit including delayed shutdown, bounded cross-day script cache reuse, cache reset on engine change, healthy profile first, quiet polls without feed writes, one-minute deduplication, 72-hour retention, quiet first sync and hover without live account credentials.",
+        "Check recent self-replies every ten seconds for five minutes without extra profile polls. Verify same-author ancestry, nested replies, ID deduplication, quiet initial sync, teardown and idle release. Exclude unrelated comments and handle detail errors independently. Enable Pulse, add a public handle and confirm silent first sync. Compare a new public post after the next poll and verify subsequent polls do not notify again.",
+        "Check the notification stays while hovered, dismisses on leave and opens only that post on click."
+      ],
+      "area": "File previews and tools / Tools"
     },
     {
       "id": "plugin-lan-remote",
@@ -1651,7 +1852,8 @@
         "packages/explorer-ui/src/host-update-feature-inspection.ts",
         "resources/plugin-definitions.json",
         "packages/explorer-ui/src/lan-remote.ts",
-        "packages/explorer-ui/src/lan-remote-runtime.ts"
+        "packages/explorer-ui/src/lan-remote-runtime.ts",
+        "crates/launcher/src/host_updates/validation.rs"
       ],
       "tests": [
         "scripts/test-host-update-probes.mjs",
@@ -1672,7 +1874,10 @@
       ],
       "automatedChecks": [
         "package.inventory",
-        "host.plugin-lan-remote"
+        "host.plugin-lan-remote",
+        "regression.lan-address",
+        "regression.lan-decision",
+        "regression.lan-lifecycle"
       ],
       "manualReason": "Physical connection requires a second consenting device.",
       "manualSteps": [
@@ -1684,6 +1889,7 @@
       "id": "app-release-update",
       "feature": "Code-Codex footer version, release check and installation",
       "sources": [
+        "packages/explorer-ui/src/runtime-information.ts",
         "packages/explorer-ui/src/app/explorer-element.ts",
         "packages/explorer-ui/src/features/workspace/updates.ts",
         "packages/explorer-ui/src/components/application-dialog.ts",
@@ -1696,6 +1902,13 @@
         "crates/launcher/src/services/updates.rs",
         "crates/launcher/src/bridge/routes/updates.rs",
         "crates/launcher/src/bin/code-codex-setup.rs",
+        "crates/launcher/src/discovery.rs",
+        "crates/launcher/src/bridge.rs",
+        "crates/launcher/src/bridge/router.rs",
+        "crates/launcher/src/accounts/mod.rs",
+        "packages/explorer-ui/src/app/composition.ts",
+        "packages/explorer-ui/src/bridge.ts",
+        "packages/explorer-ui/src/core/document-capability-owner.ts",
         "crates/launcher/src/gui_support.rs",
         "crates/launcher/src/app/runtime.rs",
         "crates/launcher/src/app/endpoints.rs",
@@ -1706,6 +1919,9 @@
       "tests": [
         "scripts/test-version-feedback.mjs",
         "scripts/test-update-handoff.mjs",
+        "crates/launcher/src/services/updates.rs",
+        "crates/launcher/src/process_guard.rs",
+        "scripts/test-document-retired-binding.mjs",
         "scripts/test-activation-observer.ps1",
         "scripts/test-same-version-install.ps1"
       ],
@@ -1715,11 +1931,14 @@
       ],
       "paths": [],
       "checks": [
+        "Hot-activate twice in one live document. Preserve executing turns, the original Windows job and the current binding. Retire superseded UI-only workers immediately and the execution owner only after idle release. Failed probes and same-binding reconnects must not retire the owner. Verify unrelated sibling renames while the stage and ancestors cannot move.",
         "Startup version number, checking indicator, latest and update-available feedback, failure, reduced motion and collapsed-tree feedback deferral. With intact controls, workspace loading defers the version assertion; a wrong running version after readiness or missing required controls is an issue.",
         "Footer manual recheck, no-change/ahead/available/error feedback, Later and focus restoration.",
         "Menu and footer share the update dialog. Check download percentage, package verification, single progress surface, and keep the dialog open when setup is visible. Exercise stale notifications, an early installer exit and an unconfirmed window.",
-        "The original version dialog advances from installation to hot activation and remains visible through renderer replacement. The normal setup finish page shows file installation completion. In the original dialog, only a visible target-version tree with a working Bridge confirms completion; distinguish timeout or loss of the target. Verify the native listener fast path on the original window and retain the full compatibility check for ambiguous listeners.",
-        "A confirmed stable release upgrade initiated by the footer opens its bundled release notes once after target renderer readiness. Legacy upgrade handoffs without entry metadata retain this behavior; explicit menu, failed, same-version and plugin-only operations remain silent. Check the committed but unconfirmed state, late activation, and first-look seeding from the previous public release when market history is absent. Manual notes opening remains independent and localized."
+        "The original version dialog advances from installation to hot activation and remains visible through renderer replacement. The normal setup finish page shows file installation completion. In the original dialog, only a visible target-version tree with a working Bridge confirms completion; distinguish timeout or loss of the target. Verify the native listener fast path on the original window and retain the full compatibility check for ambiguous listeners. Check Windows 10 and 11 with a legacy updater and a pinned initiating port. Reject stale identities, unrelated ports and ambiguous roots. Record the activation stage on early exit. Verify a background window reports a ready tree before the installer deadline without waiting for its periodic log timer.",
+        "A confirmed stable release upgrade initiated by the footer opens its bundled release notes once after target renderer readiness. Legacy upgrade handoffs without entry metadata retain this behavior; explicit menu, failed, same-version and plugin-only operations remain silent. Check the committed but unconfirmed state, late activation, and first-look seeding from the previous public release when market history is absent. Manual notes opening remains independent and localized.",
+        "Verify the initiating loopback listener independently of unrelated processes, preserve verified legacy discovery and return activation details from Windows PowerShell 5.1.",
+        "Verify fresh activation logs without querying proxy StartTime, reject stale workers and retain failure stage, PID and script line."
       ],
       "automatedChecks": [
         "host.tree-version-control",
@@ -1747,7 +1966,9 @@
         "packages/explorer-ui/src/inject.ts",
         "packages/explorer-ui/src/host-navigation-inspection.ts",
         "packages/explorer-ui/src/host-paint-inspection.ts",
-        "packages/explorer-ui/src/host-update-background.ts"
+        "packages/explorer-ui/src/host-update-background.ts",
+        "packages/explorer-ui/src/native-structure-changes.ts",
+        "crates/launcher/src/bridge/router.rs"
       ],
       "tests": [
         "scripts/test-codex-home-view.mjs",
@@ -1790,7 +2011,7 @@
         "background.surface-transitions"
       ],
       "checks": [
-        "Home and workspace navigation restore the same opened conversation, focused surface and file tree.",
+        "Home and workspace navigation restore the same opened conversation, focused surface and file tree. Observe mounted secondary destinations again on navigation and retain any detected paint failure.",
         "Space and Customize Plugins/Skills keep search, tabs and actions usable and layer the sticky header once. Check both new search headers and legacy collapsible headers. Inspect the native shell fade and broad paint even without a main-content-layout wrapper.",
         "Scheduled and other default/full-bleed pages with no sticky heading keep the top edge clear, including the empty Scheduled state. Include the visible main-pane focus backing. Accept Sites and Tasks in the expanded sidebar overflow only when the trigger and menu reference each other.",
         "Code Review and Sites maintain foreground content while the decorative backing releases in background mode. A redirect or an account-dependent page requires separate acceptance. Include the main-pane setup page with its direct canvas and provider buttons, preserving foreground paint.",
@@ -1824,7 +2045,8 @@
         "data-summary-panel-variant",
         "data-summary-panel-density",
         "data-app-shell-focus-area",
-        "data-new-tab-scroll-root"
+        "data-new-tab-scroll-root",
+        "bg-surface-elevated-secondary"
       ],
       "paths": [],
       "automatedChecks": [
@@ -1843,7 +2065,7 @@
         "Share has a distinct horizontal hit area and an unstacked toolbar backing. Open the native dialog with an eligible disposable conversation and verify geometry, cancellation and focus without creating a public link.",
         "Pinned summary opens and closes, follows utility opacity 0/50/100, and keeps content, toolbar and focus usable at narrow widths.",
         "Show tabs and Hide tabs keep the native toolbar and pane controls fitting. Check split and full-width transitions, wide and narrow viewports, and file tree collapsed/expanded.",
-        "Tabs and summary panels each follow the utility surface independently with a single backing. Web content, terminal, media and interactive buttons keep native rendering.",
+        "Tabs and summary panels each follow the utility surface independently with a single backing. Web content, terminal, media and interactive buttons keep native rendering. Include sticky group headers and their generated paint, leaving controls and media untouched.",
         "Exercise split and summary open/close, panel opacity 100%, 50% and 0%, and measured conversation bounds in an isolated mounted layout."
       ],
       "manualReason": "Share may expose or publish conversation content. Panels may not be mounted in the current conversation; read-only validation checks visible controls and paint only.",
@@ -1887,38 +2109,116 @@
     }
   ],
   "scenarioEvidence": {
-    "a97097df61c9b5844a011271cd4a229227bec477bbd871854cdf5a824a594b85": ["regression.context-recovery", "regression.context-fingerprints"],
-    "ecd2c44bc9e38e491d4d4a75f1b4e9dd24f59d4beee1d501ab029240335e07ec": ["host.account-compaction-receipt", "regression.context-checkpoint"],
-    "9e9d66f8df9e1f0c758b6994e0ba0bacabb2412bc1625ebd23ce7e52fd62c1ba": ["regression.account-composer"],
-    "f86cbf7500adf03fd9143a005eb69020b977c360e1e8fd72989c7ab66b1a7a3b": ["isolated.host.plugin-white-cat-companion.complete"],
-    "18b9796d5332b9c87a29196585a25e2d85dc9c4d2efcc6673d20f34a60bf1200": ["isolated.host.plugin-white-cat-companion.held", "host.companion-dock"],
-    "6638fe316b20ecbc28fe6f7b9f14509d82823be39f2dc4ddca7e12c27a3fcd50": ["isolated.host.plugin-white-cat-companion.click"],
-    "6bac8a77aa619cc18f0089ad0d7db2bcfec2798593b0ec5d01d20a676117174a": ["isolated.host.plugin-white-cat-companion.awake"],
-    "cdb7499d6e83f1e61c1025f2303b5c682da7f3f5a31880f709de8910233c6eea": ["regression.tree-route-mount"],
-    "5aaf0b31fa513e1c44fa9afd5520bd303138b1b4255dca567f4b0ebbba90e56b": ["host.menu-actions", "host.menu-closed-indicators"],
-    "dddde44f10f0b46a41cf44fb1bd827c867f333860db33b385a4c9f182ff87c45": ["menu.release-notes"],
-    "6be3b1566ed802674cb70336a43a0aba9f9abc792e41085f6bc03bec757a363d": ["menu.release-notes", "host.update-hot-activation"],
-    "46c886ac1da5280ca305e5a9be33613a1d8006966a5909b6dae13f673c520162": ["package.inventory", "package.compatibility-anchor"],
-    "1b3b4d0e61580b597f8a31d39814df6e4ed88a36644337cd857b0470c96cd038": ["isolated.host.startup-first-visible-frame", "host.startup-first-visible-frame", "host.startup-playback-acceptance"],
-    "fc991c61a0ba0f1fd98c02defacfd472b1e7b29948b7989e96a8ff2aac596053": ["regression.startup-video-selection"],
+    "4c2a16db9f8c24e14436291ebcb1800a4110c1a76561fda78c6ebbcf4e260cb2": [
+      "host.thread-return",
+      "regression.layout"
+    ],
+    "1c5d5a3ecc031fbf7eea752b216c4610003f708baeeb2793abf6f93cc4ad5933": [
+      "source.restart-handoff",
+      "regression.official-update-handoff"
+    ],
+    "86155e8790f19675234a91e9d7ec35222e996478a7c22ba1334dbf9f1c7ab7e8": [
+      "host.startup-playback-acceptance"
+    ],
+    "6c6dbb242b40e31176762cad332ed8ab2157bc0f85bf432c71dfadcbff9c4448": {
+      "checks": [
+        "host.plugin-pulse",
+        "host.pulse-anchor"
+      ],
+      "complete": false
+    },
+    "d67a7ad050497055e3a52be7492d1041a91852ec84df2b5c9c7cad30774eaea8": [
+      "regression.account-saved-selection"
+    ],
+    "a97097df61c9b5844a011271cd4a229227bec477bbd871854cdf5a824a594b85": [
+      "regression.context-recovery",
+      "regression.context-fingerprints"
+    ],
+    "ecd2c44bc9e38e491d4d4a75f1b4e9dd24f59d4beee1d501ab029240335e07ec": [
+      "host.account-compaction-receipt",
+      "regression.context-checkpoint"
+    ],
+    "9e9d66f8df9e1f0c758b6994e0ba0bacabb2412bc1625ebd23ce7e52fd62c1ba": [
+      "regression.account-composer"
+    ],
+    "f86cbf7500adf03fd9143a005eb69020b977c360e1e8fd72989c7ab66b1a7a3b": [
+      "isolated.host.plugin-white-cat-companion.complete"
+    ],
+    "18b9796d5332b9c87a29196585a25e2d85dc9c4d2efcc6673d20f34a60bf1200": [
+      "isolated.host.plugin-white-cat-companion.held",
+      "host.companion-dock"
+    ],
+    "6638fe316b20ecbc28fe6f7b9f14509d82823be39f2dc4ddca7e12c27a3fcd50": [
+      "isolated.host.plugin-white-cat-companion.click"
+    ],
+    "6bac8a77aa619cc18f0089ad0d7db2bcfec2798593b0ec5d01d20a676117174a": [
+      "isolated.host.plugin-white-cat-companion.awake"
+    ],
+    "cdb7499d6e83f1e61c1025f2303b5c682da7f3f5a31880f709de8910233c6eea": [
+      "regression.tree-route-mount"
+    ],
+    "5aaf0b31fa513e1c44fa9afd5520bd303138b1b4255dca567f4b0ebbba90e56b": [
+      "host.menu-actions",
+      "host.menu-closed-indicators"
+    ],
+    "dddde44f10f0b46a41cf44fb1bd827c867f333860db33b385a4c9f182ff87c45": [
+      "menu.release-notes"
+    ],
+    "6be3b1566ed802674cb70336a43a0aba9f9abc792e41085f6bc03bec757a363d": [
+      "menu.release-notes",
+      "host.update-hot-activation"
+    ],
+    "46c886ac1da5280ca305e5a9be33613a1d8006966a5909b6dae13f673c520162": [
+      "package.inventory",
+      "package.compatibility-anchor"
+    ],
+    "1b3b4d0e61580b597f8a31d39814df6e4ed88a36644337cd857b0470c96cd038": [
+      "isolated.host.startup-first-visible-frame",
+      "host.startup-first-visible-frame",
+      "host.startup-playback-acceptance"
+    ],
+    "fc991c61a0ba0f1fd98c02defacfd472b1e7b29948b7989e96a8ff2aac596053": [
+      "regression.startup-video-selection"
+    ],
     "9c405f04b3dbade8c2b7a0b41a6a2a2a76379582e2b56e3ccad73fcfe22115a5": [
       "host.quota",
       "regression.account-composer"
     ],
-    "44bc18da7895e1ae35311127060434a02d9a03702a3c27650e6137730297032c": ["host.account-hot-handoff", "host.account-execution-owner"],
-    "d41dea6e5e20e7e05d4d83327f1c03bb52cda2d85a0ce8804d30e7ee3ebb9560": ["host.quota"],
-    "c74cf0d32449c9f8e8c7d53128e6e923e0859e1586302485ed845e4b5621fee2": ["host.account-native-channel"],
+    "44bc18da7895e1ae35311127060434a02d9a03702a3c27650e6137730297032c": [
+      "host.account-hot-handoff",
+      "host.account-execution-owner"
+    ],
+    "d41dea6e5e20e7e05d4d83327f1c03bb52cda2d85a0ce8804d30e7ee3ebb9560": [
+      "host.quota"
+    ],
+    "827fe70451083e4b580ed12a8f0b7b3314022666a294d2e706d004eb5fe8fa89": [
+      "host.account-native-channel"
+    ],
     "dd93c4ecdc97d37184b1b38c7b91b42a4dadb402f446a35bf1c084c2f99c950f": [
       "regression.account-relay-payload",
       "regression.account-relay-stream"
     ],
-    "58f79a2cfadff3a2de3d3903d8f599389a71b8aeeccbeba186cbd2366c24b923": ["host.companion-dock"],
-    "fe051bb8f7c3261321899a943eb1b3f68454b9604a07344512e0dad6ec15b4db": ["host.companion-dock"],
-    "20adc5056eeaddef661e8cc9fe4efee8e98065aa50914a54944883b9c437243a": ["host.companion-dock", "host.plugin-white-cat-companion"],
-    "2e20ec46447be4cfaa39a2e80a44113f725c5bc223bcf1b8ee75a216d6406e08": ["background.surface-transitions", "background.side-panel-paint"],
-    "4ea89e29f4cf05b7b68edd035e301670550f77a35b1a8513ac35a963c9a713f2": ["host.plugin-white-cat-companion"],
+    "58f79a2cfadff3a2de3d3903d8f599389a71b8aeeccbeba186cbd2366c24b923": [
+      "host.companion-dock"
+    ],
+    "fe051bb8f7c3261321899a943eb1b3f68454b9604a07344512e0dad6ec15b4db": [
+      "host.companion-dock"
+    ],
+    "20adc5056eeaddef661e8cc9fe4efee8e98065aa50914a54944883b9c437243a": [
+      "host.companion-dock",
+      "host.plugin-white-cat-companion"
+    ],
+    "2e20ec46447be4cfaa39a2e80a44113f725c5bc223bcf1b8ee75a216d6406e08": [
+      "background.surface-transitions",
+      "background.side-panel-paint"
+    ],
+    "4ea89e29f4cf05b7b68edd035e301670550f77a35b1a8513ac35a963c9a713f2": [
+      "host.plugin-white-cat-companion"
+    ],
     "b09e2773e0af55396b15f4e33931ded05df19214b3aead94aa6f4a083216901a": {
-      "checks": ["background.market-first-look"],
+      "checks": [
+        "background.market-first-look"
+      ],
       "complete": true
     },
     "03294cc3fc1dfe6e76a3e683cccdd294afbfac573411032f5214336b04e58e1f": {
@@ -1940,7 +2240,7 @@
       ],
       "complete": false
     },
-    "f101f0e0409f6057da44ef35bcfb2ba9849a17bf947cbb269c642b7d366e8078": [
+    "c28e7bc008f5700986d5c4d858258911fd580693d279633cb276d238695fe7c2": [
       "host.background-hover-preview"
     ],
     "6b007319b7a897afe57792616fbe346b0180284c7ef97deb287270246c90f197": {
@@ -2000,7 +2300,7 @@
     "b5c14d9b909e0a6bb6f9152dfff5fe21ee2fb6d28a95e51bf88c92d4a3d9ff56": [
       "regression.tree-version-install"
     ],
-    "d8fefb377b68654da123b6c6574c612739ac1c84579a422098c3192d4b54ad75": [
+    "22b9138c324b3e4393c318b97413954d1b101d2b82f835463c0334111945b6d0": [
       "host.update-hot-activation",
       "regression.tree-version-install"
     ],
@@ -2013,12 +2313,6 @@
       ],
       "complete": false
     },
-    "209122cbd8ed29ed0455aafe4edd825f15a7a5e3cd15f85827c661300a2d5f51": [
-      "isolated.host.toolbar-tabs-paint",
-      "isolated.host.toolbar-summary-paint",
-      "host.toolbar-tabs-paint",
-      "host.toolbar-summary-paint"
-    ],
     "b75b2148cf6b819f5a31fa5d455da24666debc61a1a7c80b0a395e83390c7899": {
       "checks": [
         "host.plugin-phase-observation",
@@ -2057,10 +2351,6 @@
       ],
       "complete": false
     },
-    "3138297298d43c9badfeb3817f199de255da65f53b6a8ff09ec662eea5ea8ab2": [
-      "host.dot-tree-visibility",
-      "isolated.host.dot-tree-visibility"
-    ],
     "057e4ff24c21f401ea13dd63cadaa686f3356f2b06f7765f67eba018b1c34313": [
       "host.welcome-surface"
     ],
@@ -2095,10 +2385,6 @@
     ],
     "92a78152ec06dc681009c5f2661738cf394cc2a35d58b9484f3bfdff8147a272": [
       "host.account-composer-layout"
-    ],
-    "ecdb22bce9dad3dab5ea0c0ccbbe3b5966891660973a8f7c0657070d67a95564": [
-      "host.nav-home",
-      "host.layout"
     ],
     "e726cc638d482cf2b2114f7bc88167c0ddc3968f8fe244caf10e19f54a61ee0f": {
       "checks": [
@@ -2191,7 +2477,7 @@
     "e3344cd04ad5bdf8eb8d1dea91676a8fcca6feba32385ee4d90e4877cc17dda2": [
       "menu.repository"
     ],
-    "53d16f912a375ffe9e1639bcaa6240a3c6ea3c209c9318b062ce78c0fd8c48fc": [
+    "14a13d1e33da19e16680ee5a4b0e71c3bff8e4417c6c0eb38f70515a2cde8950": [
       "menu.login-startup"
     ],
     "bc6bd1a02e41651cf432fbde358cd8fb1c9feb6c389a140e4d312362a9c998dc": [
@@ -2237,7 +2523,7 @@
       ],
       "complete": false
     },
-    "0fb7e8e8683a3dfa5cbb91a18d98b612032a1b483a0f94fca06101e344454ccc": {
+    "7e7103cd0525c5f23af312db40a273359e24eb09b7b2ca13453fe592728824a9": {
       "checks": [
         "host.plugin-backgrounds",
         "host.workspace-backing-paint",
@@ -2246,10 +2532,10 @@
       ],
       "complete": false
     },
-    "9a4b6803c423e9e0425171ce77a230a3c35b9264f4b79643587bfe6bf2b2db1d": [
+    "a39169cd8517de45ee8959b16f58cd60f6006dd8f802abe44cb0f4f9a224cbb4": [
       "host.background-preview-acceptance"
     ],
-    "2c085ed01b4f1b3f8ac36fb552e934c7d736c6ecb696bb819a845338cbc7c903": [
+    "a2b121afef924d7a510e0da78437412bef07b0dde495465d778ecaf98bc28e6e": [
       "host.live-background-switch",
       "host.workspace-backing-paint",
       "host.conversation-top-paint",
@@ -2264,7 +2550,7 @@
       "background.nav-page-paint",
       "background.side-panel-paint"
     ],
-    "55dff757291c8773097c8c1889a5373585f12c07eadd911e4a57d53d01564021": [
+    "07535d17743094433a0515884d3d0904ec094a9d9ab52efacd61a7d69a69cce1": [
       "host.plugin-codex-startup-transition",
       "regression.startup-video-selection"
     ],
@@ -2371,7 +2657,7 @@
       "complete": true,
       "requiredScope": "actual-host-confirmed-action"
     },
-    "3ccaf26d5dceba5179d4bd0c4f9d913a4abbf9ff892fa2fc24a930d1987347ae": {
+    "15ce07e922410071a83784b62977edb54c477e05890e4de883379a25a3fdd6d3": {
       "checks": [
         "host.preview-titlebar-clearance"
       ],
@@ -2398,7 +2684,7 @@
     "7f452dc819393fc8d04923746ee03325fc1ef3c62f9aac263901ab3956d954ff": [
       "menu.compatibility-report"
     ],
-    "afcc677f372347f91c213cde391c7ab199d83578c7aa13910ef0e0b6c970a361": [
+    "4a7f6c8eda0b56232fb91fb7a35a4b9b1fa7bc67032796f78678fac048e097e9": [
       "menu.compatibility-recheck"
     ],
     "97ff3ba500267557cd2cfe54c612b5fe8923f0fbe5c98db39b9289f3fe84ae76": [
@@ -2724,7 +3010,7 @@
       "background.nav-page-paint",
       "background.surface-transitions"
     ],
-    "4f6a03958f02a31fc16503d4b95b3b7c792e85ff8f3d3bda76cc0f0e4b85ec66": [
+    "f66a42f6fd8668c3417f420fea24e4b4642db7e6ce1ecc6ed345020a86ae7aae": [
       "host.startup-playback-acceptance"
     ],
     "09c41711014acfc1798e73f6b77a3b587a501f6acfe9577b47b147ec0cb3ea31": {
@@ -2738,7 +3024,8 @@
     },
     "758d1c8c54c394b0914687a94d50fdacf43fa2c22e3a37b4db7caf079674a148": {
       "checks": [
-        "host.background-hover-preview"
+        "host.background-hover-preview",
+        "host.background-hover-playback"
       ],
       "complete": false
     },
@@ -2917,7 +3204,7 @@
     "e7e27bd00329be17604780c236c9f4aa48f80f12927e94d4adafcd1968fb6694": [
       "regression.account-primary"
     ],
-    "56a8622e66861caa788dd91709aa79cec7b22ba09c95f022e4f9434d05ce85a5": [
+    "ad84be78410d79dc753165a166ffc134beb961a5287b35666d7fef5cee43d021": [
       "regression.account-reset-errors"
     ],
     "1e3a45948755b9e2d116fbd5dcc0ed50696b8c74916f48fa48391dd8c5544afd": [
@@ -2971,6 +3258,125 @@
       ],
       "complete": true,
       "requiredScope": "local-loopback"
+    },
+    "4698f0923bffdf7ca829f74ffe427f040834ee2b8c167c786f40bdff60412b74": {
+      "checks": [
+        "regression.credential-selection"
+      ],
+      "complete": false
+    },
+    "599b3e14a53a10be6089891bae5e56a4ba2e775660e0c85a2a87210729430070": {
+      "checks": [
+        "source.lunar-sampling"
+      ],
+      "complete": false
+    },
+    "ec2d2dc4dc961337ad5f318cef370455f0c17e0a6eadabf0ace11bacf563c7da": {
+      "checks": [
+        "source.spectral-ndc"
+      ],
+      "complete": false
+    },
+    "1e25a1c5ef8914d4882e0a35ca48d062f50471c13d0b01cfb3d1414fb63f45cd": {
+      "checks": [
+        "source.health-events"
+      ],
+      "complete": false
+    },
+    "3f0f50c58cc6ce31315e3136b15eec725f9eb14406cafa03052b905a1e364478": {
+      "checks": [
+        "source.activation-helper"
+      ],
+      "complete": false
+    },
+    "94362cee7f69834bd77ec53b6814932f3e7ce6f7241c05f17976732c27ec9a8b": {
+      "checks": [
+        "source.executor-stdio"
+      ],
+      "complete": false
+    },
+    "f7cec02383a1784b7e3ca0e165dab4747ef1464b29c7c9e3fe993f041c87e769": {
+      "checks": [
+        "source.mcp-cwd"
+      ],
+      "complete": false
+    },
+    "02ddbbccd8e77b15361ea5b94a814ed08c4ed73e5aa2c670e75198cc81586df3": {
+      "checks": [
+        "source.shared-routes"
+      ],
+      "complete": false
+    },
+    "78ab155360a5ab6dcc8a5806500fed5a89360a509144375a2f5e5dec3510aa29": {
+      "checks": [
+        "source.route-close"
+      ],
+      "complete": false
+    },
+    "dcd5e3a3267112f2a527c8301f5738b1d3d24fa270ded1b397ffe62b5ad36acc": {
+      "checks": [
+        "source.descriptor-reuse"
+      ],
+      "complete": false
+    },
+    "a9e122a8a7c0cb63251846e23f9856c689da71f17431f90534c79e257754ce8b": {
+      "checks": [
+        "source.window-alpha"
+      ],
+      "complete": false
+    },
+    "05a651922431471be007850dfa21ffbb2566cdaf7d54a537db6ebbb04035ee85": {
+      "checks": [
+        "regression.lan-address"
+      ],
+      "complete": false
+    },
+    "8fbed4631b348e604c591533e9514fa7033f49d436752fbec302343d292ba5c1": {
+      "checks": [
+        "regression.lan-decision"
+      ],
+      "complete": false
+    },
+    "b870e05619ac37e889c8c50e53de4a5f338b1d7c04c20109d2b5ebf79c104c0e": {
+      "checks": [
+        "regression.lan-lifecycle"
+      ],
+      "complete": false
+    },
+    "4558f00417f7610923a064411fcda3507e6573b9c3edf9fbd1efc10e75e6021e": [
+      "host.dot-tree-visibility",
+      "isolated.host.dot-tree-visibility"
+    ],
+    "512be2b8b22470eff19bc0335df49470cf8bf277db32ed23ca2f5ee3be253d1d": [
+      "isolated.host.toolbar-tabs-paint",
+      "isolated.host.toolbar-summary-paint",
+      "host.toolbar-tabs-paint",
+      "host.toolbar-summary-paint"
+    ],
+    "068ef0870adaad18eded2909790be3393d37161c5599b96edb0049477985a119": [
+      "host.nav-home",
+      "host.layout"
+    ],
+    "9a632120f935d709eb65818eeabef93c8b4ecfad24955ecfc589eb8bcba1541a": {
+      "checks": [
+        "host.dot-onboarding-paint",
+        "isolated.host.dot-onboarding-paint"
+      ],
+      "complete": false
+    },
+    "c10e9d36053ac902188888559ca36ed317d730682cef6885acbe2cc4d4f5b487": {
+      "checks": [
+        "host.market-scroll-action"
+      ],
+      "complete": true,
+      "requiredScope": "actual-host-confirmed-action"
+    },
+    "72a0869ae8ca838927df01c71ddbed1f357285e8c4936e8e5999c374d8c6dd8c": {
+      "checks": [
+        "host.background-hover-playback"
+      ],
+      "complete": true,
+      "requiredScope": "actual-host-confirmed-action"
     }
   }
 }

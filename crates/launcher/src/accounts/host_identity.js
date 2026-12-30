@@ -12,7 +12,10 @@
  try{
  for(;;){
   attempts++;const response=await channel.read('account/read',{refreshToken:false},Math.max(1,deadline-Date.now()),budget);
-  if(response.timeout||Date.now()>deadline)return failure('ACCOUNT_HOST_TIMEOUT','official-read-timeout');
+  if(response.timeout||Date.now()>deadline){
+   steps.push({attempt:attempts,phase:response.phase??'late-response',elapsedMs:Date.now()-started});
+   return failure('ACCOUNT_HOST_TIMEOUT','official-read-timeout');
+  }
   if(response.transport)return failure('ACCOUNT_HOST_IDENTITY','official-read-transport');
   const message=response.message,error=message.error;
   if(error){

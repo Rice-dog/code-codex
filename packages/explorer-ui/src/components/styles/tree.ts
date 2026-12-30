@@ -121,7 +121,7 @@ export const style2 = String.raw`  .tree-shell {
     height: var(--cle-row);
     padding: 0 8px 0 calc(8px + (var(--depth) - 1) * 18px);
     color: var(--cle-ink);
-    border-radius: 7px;
+    border-radius: calc(var(--cle-row) / 3);
     font-size: 13px;
     font-weight: 400;
     line-height: 18px;
@@ -138,23 +138,15 @@ export const style2 = String.raw`  .tree-shell {
     pointer-events: none;
   }
   .tree-row[aria-level="1"]::before { display: none; }
-  .tree-row:hover { background: var(--cle-hover); }
-  .tree-row[aria-selected="true"] { background: var(--cle-hover); }
-  .tree-row[data-selected="true"] { background: var(--cle-hover); }
-  .tree-row[data-context-target="true"] { background: var(--cle-hover); }
+  .tree-row:is(:hover, [aria-selected="true"], [data-selected="true"], [data-context-target="true"]) {
+    background: var(--color-background-secondary-ghost-hover, color-mix(in srgb, var(--cle-ink) 7%, transparent));
+  }
   .tree-row[data-drag-source="true"] {
     opacity: .55;
   }
   .tree-row[data-drop-target="true"] {
     background: var(--cle-selected);
     box-shadow: inset 0 0 0 2px var(--cle-focus);
-  }
-  .tree-row:hover,
-  .tree-row[aria-selected="true"],
-  .tree-row[data-selected="true"],
-  .tree-row[data-context-target="true"],
-  .tree-row[data-drop-target="true"] {
-    border-radius: 0;
   }
   .tree-row[data-change="deleted"] {
     opacity: .72;

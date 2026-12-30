@@ -66,6 +66,7 @@ async checkStartupVersion(): Promise<void> {
     if (!handoff || this.updateInstallPending || handoff.candidate.latestVersion !== version) return;
     this.openUpdateDialog(handoff.candidate);
     this.#handoff = handoff;
+    this.#updateFinished = false;
     this.#installStage = handoff.stage;
     this.updateInstallPending = true;
     this.#showInstallProgress(handoff.message);
@@ -198,6 +199,10 @@ async checkStartupVersion(): Promise<void> {
     if(restoreFocus&&this.host.statusCode.isConnected) this.host.statusCode.focus();
   }
   renderUpdateDialog(): void {
+    const title = this.host.updatePopover.querySelector("h3");
+    if (title) title.textContent = this.#updateFinished
+      ? (this.#handoff ? "Installation complete" : "Update complete")
+      : this.updateInstallPending ? "Updating Code-Codex…" : "Code-Codex update available";
     this.host.updateLaterButton.disabled=this.updateInstallPending;
     this.host.updateInstallButton.disabled=this.updateInstallPending;
     this.host.updateInstallButton.textContent="Update";
@@ -232,7 +237,8 @@ async checkStartupVersion(): Promise<void> {
     }
     if (phase === "activation unconfirmed") {
       this.#installStage = 5;
-      this.#finishInstall("Installation completed. The running version could not be confirmed. Check Runtime Information.", "committed");
+      const code = typeof details?.code === "string" && /^CC-INSTALL-ACTIVATE-\d{3}$/.test(details.code) ? details.code : "";
+      this.#finishInstall("Installation completed. The running version could not be confirmed. Check Runtime Information." + (code ? " " + code : ""), "committed");
       return;
     }
     if (phase === "installation failed") {

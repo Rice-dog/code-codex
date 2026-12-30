@@ -114,9 +114,6 @@ pub(super) fn guard(root:&Path,owner:&host::Owner,action:&str)->Result<()> {
 async fn official(endpoint:CdpEndpoint,params:Value)->Result<Value>{
  response(official_value(endpoint,params).await?)
 }
-pub(crate) async fn official_threads_idle(endpoint:CdpEndpoint)->bool{
- official(endpoint,json!({"mode":"check"})).await.is_ok_and(|value|value["idle"]==true)
-}
 async fn official_value(endpoint:CdpEndpoint,params:Value)->Result<Value>{
  let source=include_str!("primary_host.js").replace("__PROFILE__",&host::profile().to_string()).replace("__PARAMS__",&params.to_string());
  host::evaluate_budget(endpoint,&source,Duration::from_secs(20)).await
@@ -209,8 +206,9 @@ pub(super) async fn request(service:&AccountService,endpoint:CdpEndpoint,owner:&
  let verified=credentials::managed(&backup,&owner.label).await;backup.stop_checked().await?;
  if verified.is_err(){let _=credentials::delete(&backup_home);return Err(AccountError::new("ACCOUNT_PRIMARY_BACKUP","The former primary authorization could not be verified. The current login was not changed."))}
  let former=Connection{id:backup_id.clone(),label:owner.label.clone(),email:Some(owner.label.clone()),plan:owner.plan.clone(),api:None};
- let remembered={let all=service.state.lock().await;let state=all.get(&owner.id).filter(|s|s.generation==generation&&s.registry.connections.iter().any(|c|c.id==id&&c.email==selected.email)).ok_or_else(||AccountError::new("ACCOUNT_PRIMARY_STALE","The primary-account target changed during verification. No authorization was requested."))?;let mut values=state.registry.connections.clone();values.push(former);values};
- retention::remember(&root,&remembered)?;
+ {let all=service.state.lock().await;all.get(&owner.id).filter(|s|s.generation==generation&&s.registry.connections.iter().any(|c|c.id==id&&c.email==selected.email)).ok_or_else(||AccountError::new("ACCOUNT_PRIMARY_STALE","The primary-account target changed during verification. No authorization was requested."))?;
+  retention::remember(&root,&[former])?;
+ }
  saved.former_primary_preserved=true;
 
  // Save a pending fence before an official authorization can complete quickly.

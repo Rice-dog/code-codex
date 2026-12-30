@@ -13,6 +13,7 @@ import { beginRuntimeOperation,recordCaughtRuntimeError,runtimeErrorDetails } fr
 import { ModelPreviewSourceError,inspectModelPreviewSource } from "../preview/model-source";
 import { mediaPreviewError,normalizeMediaChunk,normalizeMediaInfo,normalizePreview } from "../preview/responses";
 export interface PreviewRequestsControllerPorts {
+  readonly recoverWorkspace: () => Promise<boolean>;
   readonly session: Readonly<WorkspaceSession<WorkspaceBridge>>;
   readonly previewTabs: readonly PreviewTab[];
   readonly enabledPreviewers: ReadonlySet<string>;
@@ -52,9 +53,16 @@ export class PreviewRequestsController {
       const canContinue=(): boolean =>
         (!mediaRoute||this.host.enabledPreviewers.has(mediaRoute.previewerId))&&
         this.canApplyPreview(tab,bridge,context,mainPreview,generation,sessionRevision,instanceId,revision);
-      const preview=mediaRoute
+      const read=async()=>mediaRoute
         ? await this.requestMediaPreview(tab.path,bridge,mediaRoute,canContinue)
         :normalizePreview(await bridge.request<unknown>("explorer.preview",{ relativePath: tab.path }));
+      let preview;
+      try { preview=await read(); }
+      catch(error) {
+        if(errorCode(error)!=="NO_CONTEXT"||!canContinue()||!await this.host.recoverWorkspace()) throw error;
+        if(!canContinue()) return;
+        preview=await read();
+      }
       if(!preview||!canContinue()) return;
       tab.view=this.host.previewView(tab,preview);
       this.host.syncMainPreview();

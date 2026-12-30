@@ -13,6 +13,7 @@ interface ApplicationMenuActions extends LoginStartupActions {
   isExplorerVisible(): boolean;
   toggleExplorer(): void;
   openPreviewMarket(): void;
+  openDeveloperScenes(dialog: ApplicationDialog): void;
   openQuickTour(): void;
   openReleaseNotes(): void;
   openProblemFeedback(): void;
@@ -433,7 +434,9 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
     for(const button of languageOptions){const checked=button.dataset.locale===getLocale();button.setAttribute('aria-checked',String(checked));const label=document.createElement('span');label.textContent=button.dataset.languageLabel!;const check=document.createElement('span');check.dataset.codeCodexMenuCheck='true';check.setAttribute('aria-hidden','true');check.innerHTML=nativeMenuCheckSvg;button.replaceChildren(label,check);}
   };
   const unsubscribe=subscribeLanguage(()=>{updateText();position();});
+  let rightClicks = 0, lastRightClick = 0;
   const closeSub = (returnFocus = false) => {
+    rightClicks = 0;
     if (!activeSubmenu) return;
     const { item, setOpen } = activeSubmenu;
     activeSubmenu = undefined;
@@ -681,7 +684,19 @@ function createMenu(mount: MenuMount, actions: ApplicationMenuActions): MenuStat
       renderCompatibility();
     }
   }, { signal });
+  compatibility.panel.addEventListener('contextmenu', event => {
+    if (!event.composedPath().includes(retryUpdatesItem) || event.button !== 2) return;
+    event.preventDefault();
+    event.stopPropagation();
+    rightClicks = event.timeStamp - lastRightClick < 800 ? rightClicks + 1 : 1;
+    lastRightClick = event.timeStamp;
+    if (rightClicks === 3) {
+      close(true);
+      actions.openDeveloperScenes(compatibilityDialog);
+    }
+  }, { signal });
   retryUpdatesItem.addEventListener('click',()=>{
+    rightClicks = 0;
     if(retryUpdatesItem.disabled||!actions.retryHostUpdates)return;
     retryingCompatibility = true;
     renderCompatibility();

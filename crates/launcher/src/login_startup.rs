@@ -6,6 +6,8 @@ use std::{io, path::Path};
 pub(crate) const VALUE_NAME: &str = "CodeCodexLogin";
 #[cfg(windows)]
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+#[cfg(windows)]
+const CODEX_TASK: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\OpenAI.Codex_2p2nqsd0c76g0\App";
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -69,12 +71,16 @@ trait EntryStore {
     fn remove(&self) -> io::Result<()>;
 }
 
-fn change(store: &impl EntryStore, command: Option<&str>, enabled: bool) -> io::Result<()> {
+// Returns true only for a new registration, so a failed handoff can undo it.
+fn change(store: &impl EntryStore, command: Option<&str>, enabled: bool) -> io::Result<bool> {
     if enabled {
         let command = command.ok_or_else(|| {
             io::Error::other("Login startup requires a supported installed launcher")
         })?;
-        if store.read()?.as_deref().is_some_and(|old| old != command) {
+        if let Some(old) = store.read()? {
+            if old == command {
+                return Ok(false);
+            }
             return Err(io::Error::other(
                 "Existing Code-Codex login entry differs; disable it before enabling this installation",
             ));
@@ -91,7 +97,7 @@ fn change(store: &impl EntryStore, command: Option<&str>, enabled: bool) -> io::
             return Err(io::Error::other("Login startup permission was not removed"));
         }
     }
-    Ok(())
+    Ok(enabled)
 }
 
 #[cfg(windows)]
@@ -142,6 +148,75 @@ impl EntryStore for RegistryEntry<'_> {
     }
 }
 
+// The packaged client's App startup task defaults to off. Never create a
+// registration, grant startup permission, or change a policy-controlled state.
+#[cfg(windows)]
+fn codex_task(hive: &winreg::RegKey, path: &str, disable: bool) -> io::Result<bool> {
+    use winreg::enums::{KEY_QUERY_VALUE, KEY_SET_VALUE};
+    let state = match hive
+        .open_subkey(path)
+        .and_then(|k| k.get_value::<u32, _>("State"))
+    {
+        Ok(state) => state,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    // Windows.ApplicationModel.StartupTaskState
+    match state {
+        0 | 1 | 3 => Ok(false),
+        2 | 4 if !disable => Ok(true),
+        2 => {
+            let key = hive.open_subkey_with_flags(path, KEY_QUERY_VALUE | KEY_SET_VALUE)?;
+            key.set_value("State", &1u32)?;
+            if key.get_value::<u32, _>("State")? != 1 {
+                return Err(io::Error::other("Codex startup could not be disabled"));
+            }
+            Ok(false)
+        }
+        4 => Err(io::Error::other(
+            "Codex startup is enforced by Windows policy",
+        )),
+        _ => Err(io::Error::other("Unknown Codex startup task state")),
+    }
+}
+
+// Only the menu represents both entries. The queued launcher and CLI must
+// still check CodeCodexLogin alone before accepting a login launch.
+pub(crate) fn menu_status() -> io::Result<Status> {
+    let state = status()?;
+    #[cfg(windows)]
+    if !state.enabled
+        && codex_task(
+            &winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER),
+            CODEX_TASK,
+            false,
+        )?
+    {
+        return Ok(Status {
+            enabled: true,
+            ..state
+        });
+    }
+    Ok(state)
+}
+
+#[cfg(windows)]
+fn change_linked(
+    store: &RegistryEntry<'_>,
+    task: &str,
+    command: Option<&str>,
+    enabled: bool,
+) -> io::Result<()> {
+    let newly_registered = change(store, command, enabled)?;
+    if let Err(error) = codex_task(store.hive, task, true) {
+        if newly_registered {
+            change(store, None, false)?;
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
 pub(crate) fn status() -> io::Result<Status> {
     #[cfg(not(windows))]
     {
@@ -177,9 +252,17 @@ pub(crate) fn status() -> io::Result<Status> {
 }
 
 pub(crate) fn set(enabled: bool) -> io::Result<Status> {
+    set_startup(enabled, false)
+}
+
+pub(crate) fn set_from_menu(enabled: bool) -> io::Result<Status> {
+    set_startup(enabled, true)
+}
+
+fn set_startup(enabled: bool, linked: bool) -> io::Result<Status> {
     #[cfg(not(windows))]
     {
-        let _ = enabled;
+        let _ = (enabled, linked);
         Err(io::Error::other(
             "Login startup is available on Windows only",
         ))
@@ -200,7 +283,11 @@ pub(crate) fn set(enabled: bool) -> io::Result<Status> {
         } else {
             None
         };
-        change(&store, command.as_deref(), enabled)?;
+        if linked {
+            change_linked(&store, CODEX_TASK, command.as_deref(), enabled)?;
+        } else {
+            change(&store, command.as_deref(), enabled)?;
+        }
         if enabled {
             status()
         } else {
@@ -308,6 +395,35 @@ mod tests {
         );
         let (key, _) = hive.create_subkey(&path).unwrap();
         key.set_value("Codex", &"official sentinel").unwrap();
+        let task = format!(r"{path}\App");
+        change_linked(&store, &task, None, false).unwrap();
+        assert!(hive.open_subkey(&task).is_err());
+        let (app, _) = hive.create_subkey(&task).unwrap();
+        for state in [0u32, 1, 2, 3, 4, 99] {
+            app.set_value("State", &state).unwrap();
+            let before = codex_task(&hive, &task, false);
+            if state > 4 {
+                assert!(before.is_err());
+            } else {
+                assert_eq!(before.unwrap(), matches!(state, 2 | 4));
+            }
+            assert_eq!(app.get_value::<u32, _>("State").unwrap(), state);
+            let result = change_linked(&store, &task, Some("fixture"), true);
+            assert_eq!(result.is_ok(), state < 4);
+            assert_eq!(store.read().unwrap().is_some(), state < 4);
+            assert_eq!(
+                app.get_value::<u32, _>("State").unwrap(),
+                if state == 2 { 1 } else { state }
+            );
+            app.set_value("State", &state).unwrap();
+            assert_eq!(change_linked(&store, &task, None, false).is_ok(), state < 4);
+            assert!(store.read().unwrap().is_none());
+            assert_eq!(
+                app.get_value::<u32, _>("State").unwrap(),
+                if state == 2 { 1 } else { state }
+            );
+        }
+        drop(app);
         change(&store, Some("fixture"), true).unwrap();
         assert_eq!(store.read().unwrap().as_deref(), Some("fixture"));
         assert!(change(&store, Some("different installation"), true).is_err());

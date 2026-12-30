@@ -48,6 +48,30 @@ for (const mode of ['available', 'missing', 'broken']) {
       JSON.stringify(packet.startup ?? packet.error));
     assert.equal(packet.results.length, 0);
     assert.ok(packet.previews.length > 0, 'Other compatibility checks must still execute.');
+    if (mode === 'available') {
+      const loop = await browser.evaluate(`(async()=>{
+        const player=window[Symbol.for('code-codex:plugin-modules:v1')].get('codex-startup-transition').exports;
+        const events=window[Symbol.for('code-codex:runtime-events:v1')].events;
+        const mount=()=>player.mountStartupTransition({target:document.body,videoSrc:'fixture',clipStart:1,clipEnd:3,minimumVisiblePercent:0,fadeDurationMs:250});
+        const ctl=mount(),video=document.querySelector('.code-codex-startup-host').shadowRoot.querySelector('video');
+        let reject,plays=0;
+        Object.defineProperties(video,{readyState:{value:HTMLMediaElement.HAVE_CURRENT_DATA},currentTime:{value:3,writable:true},play:{value:()=>{plays++;return new Promise((_,r)=>reject=r);}}});
+        video.dispatchEvent(new Event('ended'));
+        const looped=video.currentTime===1&&plays===1;
+        ctl.markRevealed();ctl.signalReady();
+        video.currentTime=3;
+        video.dispatchEvent(new Event('timeupdate'));
+        video.dispatchEvent(new Event('ended'));
+        const held=[ctl.phase,video.currentTime,plays];
+        const start=events.length;
+        ctl.dispose();
+        reject(new DOMException('Disposed','AbortError'));
+        await Promise.resolve();
+        return {looped,held,failed:events.slice(start).some(e=>e.action==='video play'&&e.outcome==='failed')};
+      })()`);
+      assert.deepEqual(loop,{looped:true,held:['exiting',3,1],failed:false});
+      console.log('PASS loading loop, exit frame and disposal');
+    }
     console.log(JSON.stringify({ mode, ...packet.startup }));
   } finally {
     clearTimeout(timeout);

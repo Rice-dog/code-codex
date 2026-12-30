@@ -26,7 +26,7 @@ async function run(sequence,{throwDispatch=false,throwSubscribe=false,native=fal
   return response.result;
  };
  const manager={dup:()=>lease('client',{sendRequest})};
- const open=host=>{assert.equal(host,'local');return lease('open',{status:'ready',manager});};
+ const open=host=>{assert.equal(host,'local');return lease('open',native==='opening'?new Promise(()=>{}):{status:'ready',manager});};
  const service=native?{dup:()=>lease('registry',{open})}:undefined;
  const job=new vm.Script(source).runInNewContext({__namespace:{dispatcher:bus},rpcManagerService:()=>service,Symbol,Date:{now:()=>now},performance:{now:()=>now},crypto:{randomUUID},setTimeout:schedule,clearTimeout:id=>timers.delete(id)});
  job.then(value=>{result=value;settled=true;},e=>{failed=e;settled=true;});
@@ -48,7 +48,7 @@ for(const text of ['Invalid authentication','Permission denied','workspace routi
  r=await run([error(text)]);assert.equal(r.requests.length,1);assert.equal(r.value.failure.code,'ACCOUNT_HOST_IDENTITY');assert.ok(!JSON.stringify(r.value).includes('private'));checks.push(`Unknown/auth/permission error is not retried or reflected: ${text.split(':')[0]}`);
 }
 r=await run([error('workspace routing discovery failed',-32602)]);assert.equal(r.requests.length,1);assert.equal(r.value.failure.rpcCode,-32602);checks.push('A different RPC error code cannot trigger a routing retry');
-r=await run([null]);assert.equal(r.requests.length,1);assert.equal(r.value.failure.code,'ACCOUNT_HOST_TIMEOUT');assert.equal(r.now,8000);checks.push('Missing response reaches the absolute deadline without retry or dangling subscription');
+r=await run([null]);assert.equal(r.requests.length,1);assert.equal(r.value.failure.code,'ACCOUNT_HOST_TIMEOUT');assert.equal(r.now,8000);assert.equal(r.value.failure.steps[0].phase,'dispatcher-response');checks.push('Missing response reaches the absolute deadline without retry or dangling subscription');
 r=await run([{...error('workspace routing discovery failed'),delay:7900}]);assert.equal(r.requests.length,1);assert.equal(r.now,7900);checks.push('A late rejection cannot exceed the total budget by starting another attempt');
 r=await run([{...error('workspace routing discovery failed'),delay:7000},null]);assert.equal(r.requests.length,2);assert.equal(r.now,8000);checks.push('The second attempt gets only the remaining budget, not a new eight seconds');
 for(const option of [{throwDispatch:true},{throwSubscribe:true}]){r=await run([],option);assert.equal(r.value.failure.reason,'official-read-transport');assert.ok(!JSON.stringify(r.value).includes('private'));}checks.push('Subscription and dispatch exceptions release resources and withhold private exception details');
@@ -63,6 +63,9 @@ for(const reply of [success,null,error('Permission denied')]){
  if(reply===success)assert.equal(r.value.observation.transport,'native-manager');
  else assert.equal(r.value.failure.code,reply?'ACCOUNT_HOST_IDENTITY':'ACCOUNT_HOST_TIMEOUT');
 }
+r=await run([null],{native:true});assert.equal(r.value.failure.steps[0].phase,'manager-request');
+r=await run([],{native:'opening'});assert.equal(r.value.failure.steps[0].phase,'manager-open');assert.equal(r.nativeReads,0);assert.equal(r.requests.length,0);assert.deepEqual(r.released,['open','registry']);
+checks.push('A blocked local manager open is distinct from a missing RPC response and releases both leases');
 checks.push('Native owner uses one manager request and releases its leases on success, timeout or error without replay on the dispatcher');
 
 const out='artifacts/account-host-read';await mkdir(out,{recursive:true});await writeFile(`${out}/result.json`,JSON.stringify({passed:true,checks,scope:'Production host identity source; deterministic dispatcher and clock, no real authentication or model turns'},null,2));console.log(`${checks.length} host account-read checks passed`);

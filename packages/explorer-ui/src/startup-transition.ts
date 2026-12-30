@@ -129,14 +129,21 @@ export function mountStartupTransition(options: StartupTransitionOptions): Start
     video.playbackRate = options.playbackRate ?? 1;
     video.setAttribute("aria-hidden", "true");
     const currentVideo = video;
+    const play = (reason: string) => {
+      void currentVideo.play().catch(error => {
+        if (phase === "complete") return;
+        runtimeEvent("startup-animation","video play","failed",{preview:!options.fullScreen,reason,error:error.name});
+        finish("disposed");
+      });
+    };
     let settled = false;
     const finishLoading = () => {
       if (settled) return;
       settled = true;
       window.clearTimeout(timeout);
-      if (currentVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      if (phase === "loading" && currentVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
         overlay.classList.add("codex-startup--has-video");
-        void currentVideo.play().catch(() => { runtimeEvent("startup-animation","video play","failed",{preview:!options.fullScreen,reason:"play promise rejected"}); finish("disposed"); });
+        play("play promise rejected");
       }
       resolve();
     };
@@ -147,11 +154,14 @@ export function mountStartupTransition(options: StartupTransitionOptions): Start
       if (clipStart > 0 && clipStart < currentVideo.duration) currentVideo.currentTime = clipStart;
     }, { once: true });
     currentVideo.addEventListener("timeupdate", () => {
-      if (phase !== "complete" && currentVideo.currentTime >= Math.min(clipEnd, currentVideo.duration)) currentVideo.currentTime = clipStart;
+      if (phase === "complete" || currentVideo.ended || currentVideo.currentTime < clipEnd) return;
+      if (phase === "loading") currentVideo.currentTime = clipStart;
+      else currentVideo.pause();
     });
     currentVideo.addEventListener("ended", () => {
-      if (phase === "complete") return;
-      currentVideo.currentTime = clipStart; void currentVideo.play().catch(() => { runtimeEvent("startup-animation","video play","failed",{preview:!options.fullScreen,reason:"loop restart rejected"}); finish("disposed"); });
+      if (phase !== "loading") return;
+      currentVideo.currentTime = clipStart;
+      play("loop restart rejected");
     });
     overlay.querySelector(".codex-startup__video")?.append(currentVideo);
     cinema=attachStartupCinema(currentVideo,overlay.querySelector<HTMLElement>(".codex-startup__video")!);

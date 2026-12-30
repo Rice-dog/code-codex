@@ -1,5 +1,5 @@
 //! Read-only account observations release the registry during backend/network waits.
-use super::{AccountError,AccountService,OwnerState,Result,Worker,host,save,text};
+use super::{AccountError,AccountService,OwnerState,Result,Worker,host,text};
 use cdp_client::CdpEndpoint;
 use serde_json::{Value,json};
 use std::{path::Path,sync::Arc,time::{Duration,Instant}};
@@ -20,9 +20,9 @@ impl Snapshot {
     }
 }
 fn update_observed_connection(connection:&mut super::Connection,account:&Value,reauthorizing:bool)->Result<()>{
- if !reauthorizing{if let Some(expected)=connection.email.as_deref(){super::identity::check(account,Some(expected))?;}}
  // An unfinished explicit login must not erase the previously saved identity.
- if account["account"].is_null(){return Ok(());}
+ if reauthorizing && account["account"].is_null(){return Ok(());}
+ super::identity::check(account,if reauthorizing{None}else{connection.email.as_deref()})?;
  connection.email=account["account"]["email"].as_str().map(str::to_owned);
  connection.plan=account["account"]["planType"].as_str().map(str::to_owned);Ok(())
 }
@@ -35,9 +35,8 @@ pub(super) async fn read(service:&AccountService,snapshot:Snapshot,root:&Path,en
     super::primary::refresh_status(endpoint,root,owner).await?;
     let worker=if verify {Some(super::credential_worker::acquire(service,root,&owner.id,snapshot.id.as_ref().ok_or_else(stale)?,&current).await?)}else{snapshot.worker.clone()};
     let result:Result<Value>=async {
-        // Checking a saved, usable account is local. Only an unfinished login,
-        // confirmed reauthorization or insufficient token claims needs refresh.
-        let account=if let Some(w)=&worker {
+        // A cached identity while the browser is open cannot confirm a new login.
+        let account=if let Some(w)=worker.as_ref().filter(|w|verify||!w.login_pending()) {
             let c=snapshot.connection.as_ref();let expected=c.and_then(|c|c.email.as_deref());
             let pending=snapshot.login.as_ref().is_some_and(|v|Some(&v.0)==snapshot.id.as_ref());
             Some(if verify&&!pending&&expected.is_some(){super::credentials::observe_managed(w,expected.unwrap(),c.and_then(|c|c.plan.as_deref()),super::presentation::reauthorization_required(root,snapshot.id.as_deref().ok_or_else(stale)?)?).await}else{w.request("account/read",json!({"refreshToken":verify})).await})
@@ -46,21 +45,35 @@ pub(super) async fn read(service:&AccountService,snapshot:Snapshot,root:&Path,en
         let mut all=tokio::time::timeout(Duration::from_secs(15),service.state.lock()).await.map_err(|_|AccountError::new("ACCOUNT_REQUEST_BUSY","The account read could not commit within the registry wait budget. Retry the read."))?;
         let state=all.get_mut(&owner.id).ok_or_else(stale)?;
         if !current() || !same_session(state,&snapshot) {return Err(stale());}
+        let mut verified_login=None;
         if let Some(id)=&snapshot.id {
             if let Some(w)=&worker {if !state.workers.get(id).is_some_and(|current|Arc::ptr_eq(current,w)){return Err(stale());}}
             if let Some(observed)=&account {
-                let expected=state.registry.connections.iter().find(|c|&c.id==id).and_then(|c|c.email.as_deref());
+                let index=state.registry.connections.iter().position(|c|&c.id==id).ok_or_else(stale)?;
+                let original=&state.registry.connections[index];
+                let expected=original.email.as_deref();
                 super::presentation::observe(root,id,observed,expected,&state.registry.connections)?;
                 let account=observed.as_ref().map_err(Clone::clone)?;
                 let reauthorizing=state.login.as_ref().is_some_and(|v|&v.0==id);
-                let connection=state.registry.connections.iter_mut().find(|c|&c.id==id).ok_or_else(stale)?;
-                update_observed_connection(connection,account,reauthorizing)?;
-                if account["account"]["type"]=="chatgpt" && state.login.as_ref().is_some_and(|v|&v.0==id){state.login=None;}
-                save(root,&state.registry)?;
+                let mut connection=original.clone();
+                update_observed_connection(&mut connection,account,reauthorizing)?;
+                if let Some(email)=connection.email.as_deref().filter(|_|&connection!=original){
+                    if email.eq_ignore_ascii_case(&owner.label)||state.registry.connections.iter().any(|c|&c.id!=id&&c.email.as_ref().is_some_and(|v|v.eq_ignore_ascii_case(email))){
+                        return Err(AccountError::new("ACCOUNT_DUPLICATE","This account is already connected."));
+                    }
+                    let mut next=state.registry.clone();
+                    next.connections[index]=connection;
+                    super::retention::save_connection(root,&state.registry,&next,id)?;
+                    state.registry=next;
+                }
+                if reauthorizing && account["account"]["type"]=="chatgpt" {
+                    state.login=None;
+                    verified_login=Some(id);
+                }
             }
         }
         if verify {let a=&account.as_ref().ok_or_else(stale)?.as_ref().map_err(Clone::clone)?["account"];Ok(json!({"signedIn":a["type"]=="chatgpt","email":a["email"],"plan":a["planType"]}))}
-        else {Ok(json!({"owner":{"id":owner.id,"label":owner.label,"plan":owner.plan},"profile":host::profile(),"connections":super::presentation::connections(root,&state.registry.connections)?,"selected":state.registry.selected,"activeConversations":state.active.keys().collect::<Vec<_>>(),"sharedConversations":state.registry.shared.keys().collect::<Vec<_>>(),"followLogout":super::retention::follows(root)?,"primarySwitch":super::primary::status(root,owner)?,"nativeRouting":true,"nativeRoutes":service.relays.owned(&owner.id).iter().map(|r|(r.thread(),r.connection())).collect::<std::collections::HashMap<_,_>>()}))}
+        else {Ok(json!({"verifiedLogin":verified_login,"owner":{"id":owner.id,"label":owner.label,"plan":owner.plan},"profile":host::profile(),"connections":super::presentation::connections(root,&state.registry.connections)?,"selected":state.registry.selected,"activeConversations":state.active.keys().collect::<Vec<_>>(),"sharedConversations":state.registry.shared.keys().collect::<Vec<_>>(),"followLogout":super::retention::follows(root)?,"primarySwitch":super::primary::status(root,owner)?,"nativeRouting":true,"nativeRoutes":service.relays.owned(&owner.id).iter().map(|r|(r.thread(),r.connection())).collect::<std::collections::HashMap<_,_>>()}))}
     }.await;
     crate::runtime_log::record("accounts","account.query",if result.is_ok(){"confirmed"}else{"failed"},json!({"action":p["action"],"stage":"read-without-registry-lock","durationMs":started.elapsed().as_millis(),"errorCode":result.as_ref().err().map(|e|e.code.as_str()),"taskSent":false}));
     result

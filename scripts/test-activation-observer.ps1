@@ -4,7 +4,8 @@ $match=[regex]::Match($source,"(?ms)^                    if \(\`$event.source -e
 if (-not $match.Success) { throw 'Production delegated activation observer not found.' }
 $test=[scriptblock]::Create('param($event,$Version,$installedCommandLine,$activation) foreach($observation in @(1)){'+$match.Value+'}; $activation.Id')
 $shell=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
-$proxy=Get-Process -Id $PID
+$proxy=[pscustomobject]@{Id=$PID;StartTime=$null}
+$activationFloor=[DateTime]::UtcNow.AddSeconds(-1)
 $worker=Start-Process -FilePath $shell -ArgumentList @('-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 15') -WindowStyle Hidden -PassThru
 try {
  $script:ActivationReport=[ordered]@{pid=$proxy.Id}
@@ -14,6 +15,10 @@ try {
  $rejected=$false
  try { & $test $event 'fixture' 'C:/not-the-installed-core.exe' $proxy | Out-Null } catch { $rejected=$_.Exception.Message -like '*CC-ACTIVATE-LIFETIME-004*' }
  if (-not $rejected) { throw 'Unexpected image was not rejected.' }
+ $activationFloor=$worker.StartTime.ToUniversalTime().AddMinutes(1)
+ $rejected=$false
+ try { & $test $event 'fixture' $shell $proxy | Out-Null } catch { $rejected=$_.Exception.Message -like '*CC-ACTIVATE-LIFETIME-004*' }
+ if (-not $rejected) { throw 'Stale delegated worker was not rejected.' }
  $wrongVersion=& $test $event 'other' $shell $proxy
  if ($wrongVersion -ne $proxy.Id) { throw 'Unrelated version changed the observed process.' }
  $matchReady=[regex]::Match($source,"(?ms)^                    if \(\`$event.source -eq 'renderer'.*?^                    }")
@@ -26,12 +31,19 @@ try {
  if ((& $check $tree 'fixture') -ne 'waiting') { throw 'Disconnected tree confirmed activation.' }
  $tree.details.bridgeAvailable=$true; $tree.details.visible=$false
  if ((& $check $tree 'fixture') -ne 'waiting') { throw 'Hidden tree confirmed activation.' }
- Write-Output '7 production installer checks passed: activation worker ownership, exact version, visible tree and live Bridge.'
+ Write-Output '8 production installer checks passed: activation worker ownership, exact version, visible tree and live Bridge.'
 } finally {
  # Only this fixture's exact retained Process object is closed; no user process.
  $worker.Refresh();if(-not $worker.HasExited){$worker.Kill()};$worker.Dispose()
 }
 
+$projection=[regex]::Match($source,'(?m)^    \$detail = .*ActivationReport.*$')
+if (!$projection.Success) { throw 'Missing activation detail projection.' }
+$script:ActivationReport=[ordered]@{code='CC-INSTALL-ACTIVATE-003';outcome='readiness-timeout';stage='renderer';elapsedMs=45000;reason='private'}
+. ([scriptblock]::Create($projection.Value))
+$receipt=$detail | ConvertTo-Json -Compress | ConvertFrom-Json
+if ($receipt.code -ne 'CC-INSTALL-ACTIVATE-003' -or $receipt.stage -ne 'renderer' -or $receipt.elapsedMs -ne 45000 -or $receipt.reason) { throw 'Invalid activation detail receipt.' }
+Write-Output 'Activation detail fields retained without private data.'
 $diagnostics=Get-Content -LiteralPath (Join-Path $PSScriptRoot '../installer/src/install/diagnostics.ps1') -Raw -Encoding UTF8
 $marker=[regex]::Match($diagnostics,'(?ms)^function Publish-CodeCodexUpdateMarker.*?^}')
 $finish=[regex]::Match($diagnostics,'(?ms)^function Publish-CodeCodexAutomaticSetupCompletion.*?^}')

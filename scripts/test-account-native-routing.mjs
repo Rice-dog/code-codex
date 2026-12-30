@@ -7,7 +7,7 @@ const root=resolve(import.meta.dirname,'..'),out=resolve(root,'artifacts/account
 await build({stdin:{contents:"export {NativeAccountAdapter} from './features/accounts/native-adapter';",resolveDir:resolve(root,'packages/explorer-ui/src'),loader:'ts'},bundle:true,platform:'node',format:'esm',outfile:resolve(out,'fixture.mjs'),plugins:[{name:'thread',setup(b){b.onResolve({filter:/active-thread$/},()=>({path:'thread',namespace:'fixture'}));b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:"export const resolveActiveThread=()=>globalThis.rpcThread??'task';"}));}}]});
 globalThis.window=new EventTarget();const preferences=new Map();globalThis.localStorage={getItem:k=>preferences.get(k)??null,setItem:(k,v)=>preferences.set(k,v)};
 const {NativeAccountAdapter}=await import(pathToFileURL(resolve(out,'fixture.mjs'))),checks=[];
-let assetMode=false,resetFault=false;const quota=n=>({...(assetMode?{ordinaryUsageAllowed:n>0,rateLimitResetCredits:{availableCount:1,credits:[{id:'fixture-card',grantedAt:1,expiresAt:null,resetType:'codexRateLimits',status:'available'}]}}:{}),rateLimits:{...(assetMode?{credits:{balance:'15',hasCredits:true,unlimited:false}}:{credits:{balance:'0',hasCredits:false,unlimited:false}}),limitId:'codex',primary:{usedPercent:100-n,windowDurationMins:300,resetsAt:Math.floor(Date.now()/1000)+3600},secondary:{usedPercent:n===0?100:20,windowDurationMins:10080,resetsAt:Math.floor(Date.now()/1000)+86400}}});
+let quotaFailure;let assetMode=false,resetFault=false;const quota=n=>({...(assetMode?{ordinaryUsageAllowed:n>0,rateLimitResetCredits:{availableCount:1,credits:[{id:'fixture-card',grantedAt:1,expiresAt:null,resetType:'codexRateLimits',status:'available'}]}}:{}),rateLimits:{...(assetMode?{credits:{balance:'15',hasCredits:true,unlimited:false}}:{credits:{balance:'0',hasCredits:false,unlimited:false}}),limitId:'codex',primary:{usedPercent:100-n,windowDurationMins:300,resetsAt:Math.floor(Date.now()/1000)+3600},secondary:{usedPercent:n===0?100:20,windowDurationMins:10080,resetsAt:Math.floor(Date.now()/1000)+86400}}});
 const wait=async f=>{for(let i=0;i<150;i++){if(f())return;await new Promise(r=>setTimeout(r,10));}throw Error('Native route fixture did not settle');};
 const state={owner:{id:'owner',label:'host@test'},profile:{initial:'./assets/app-initial-fixture.js',shared:'./assets/app-shared-fixture.js'},connections:[{id:'B',email:'b@test'},{id:'C',email:'c@test'}],selected:{task:'host'},sharedConversations:[],activeConversations:[],nativeRouting:true,nativeRoutes:{}};
 let routeQuota;const defaultModel='gpt-6.1-sol';let model=defaultModel,effort='high',modelWrites=0;let notification,admit,active=false,failPrepare=false,failEnsure=false,ensureGate;const calls=[],starts=[],compactions=[],remaining={host:84,B:0,C:0};
@@ -26,7 +26,7 @@ const CodexRequest={safeGet(){throw Error('Unexpected reset GET');},getRequestBo
  if(resetFault)throw Object.assign(Error('Fixture upstream failure'),{status:503});
  return {code:'reset'};
 }};
-const request=async p=>{calls.push(p);switch(p.action){case 'info':return structuredClone(state);case 'reset.consume':return {outcome:'reset'};case 'usage':return quota(remaining[p.connectionId]);case 'native.status':return {ready:true,connectionId:state.nativeRoutes[p.conversationId]??'host',quota:routeQuota};case 'native.detach':assert(!active);delete state.nativeRoutes[p.conversationId];state.selected[p.conversationId]='host';return {};case 'native.ensure':if(failEnsure)throw Error('ACCOUNT_RPC_STATE_UNKNOWN: fixture');if(ensureGate)await ensureGate;if(p.connectionId!=='host'&&state.nativeRoutes[p.conversationId]!==p.connectionId){assert(!active);state.nativeRoutes[p.conversationId]=p.connectionId;}return {ready:true,selected:p.connectionId,threadId:p.conversationId};case 'native.prepare':if(failPrepare)throw Error('ACCOUNT_NATIVE_ROUTE: stage=native-route-resume; fixture');assert(!active);state.selected[p.conversationId]=p.connectionId;if(p.connectionId==='host')delete state.nativeRoutes[p.conversationId];else state.nativeRoutes[p.conversationId]=p.connectionId;return {ready:true,selected:p.connectionId,threadId:p.conversationId};case 'shared.status':return {status:'none'};case 'release':return {};default:throw Error('Unexpected action '+p.action)}};
+const request=async p=>{calls.push(p);switch(p.action){case 'info':return structuredClone(state);case 'reset.consume':return {outcome:'reset'};case 'usage':if(quotaFailure)throw Error(quotaFailure);return quota(remaining[p.connectionId]);case 'native.status':return {ready:true,connectionId:state.nativeRoutes[p.conversationId]??'host',quota:routeQuota};case 'native.detach':assert(!active);delete state.nativeRoutes[p.conversationId];state.selected[p.conversationId]='host';return {};case 'native.ensure':if(failEnsure)throw Error('ACCOUNT_RPC_STATE_UNKNOWN: fixture');if(ensureGate)await ensureGate;if(p.connectionId!=='host'&&state.nativeRoutes[p.conversationId]!==p.connectionId){assert(!active);state.nativeRoutes[p.conversationId]=p.connectionId;}return {ready:true,selected:p.connectionId,threadId:p.conversationId};case 'native.prepare':if(failPrepare)throw Error('ACCOUNT_NATIVE_ROUTE: stage=native-route-resume; fixture');assert(!active);state.selected[p.conversationId]=p.connectionId;if(p.connectionId==='host')delete state.nativeRoutes[p.conversationId];else state.nativeRoutes[p.conversationId]=p.connectionId;return {ready:true,selected:p.connectionId,threadId:p.conversationId};case 'shared.status':return {status:'none'};case 'release':return {};default:throw Error('Unexpected action '+p.action)}};
 const notices=[];const adapter=new NativeAccountAdapter(request,structuredClone(state),message=>notices.push(message),async()=>({services,dispatcher,CodexRequest}));await adapter.start();
 try{
  const beforeNetwork=calls.length;
@@ -54,7 +54,14 @@ try{
  notification({method:'account/rateLimits/updated',params:quota(80)});assert.equal(adapter.usage.remaining('host').fiveHour,80);assert.equal(adapter.usage.remaining('B').fiveHour,0);checks.push('Official host quota notifications remain attributed to the host, not the selected child');
  await new Promise(r=>setTimeout(r,5));routeQuota={...quota(75),observedAtMs:Date.now(),observationRevision:100};notification({method:'turn/completed',params:{threadId:'task',turn:{id:'quota-check',status:'completed'}}});await wait(()=>adapter.usage.remaining('B').fiveHour===75);assert.equal(adapter.usage.remaining('host').fiveHour,80);checks.push('New relay quota metadata updates the routed child without polluting official host quota');
  await new Promise(r=>setTimeout(r,5));adapter.usage.observe('B',quota(65));notification({method:'turn/completed',params:{threadId:'task',turn:{id:'quota-check-two',status:'completed'}}});await new Promise(r=>setTimeout(r,20));assert.equal(adapter.usage.remaining('B').fiveHour,65);checks.push('Adapter rejects replayed old relay quota after a newer observation');routeQuota=undefined;adapter.usage.observe('B',quota(0));
- adapter.setAutoContinue(true);await wait(()=>adapter.usage.remaining('B').fiveHour===0);await adapter.prepareSend();assert.equal(adapter.status().selected,'host');assert.equal(starts.length,0);assert(calls.some(p=>p.action==='usage'&&p.connectionId==='C'));checks.push('Pre-send traversal skips exhausted B and C, prepares host and sends no inference itself');
+ adapter.setAutoContinue(true);await wait(()=>adapter.usage.remaining('B').fiveHour===0);
+ quotaFailure='ACCOUNT_USAGE_TIMEOUT';const offset=calls.length;
+ await adapter.prepareSend();await admit('task');
+ assert.equal(adapter.status().selected,'B');assert.equal(calls.slice(offset).filter(p=>p.action==='usage').length,1);
+ assert(calls.slice(offset).some(p=>p.action==='native.ensure'&&p.connectionId==='B'));
+ quotaFailure='ACCOUNT_AUTH_REQUIRED';await assert.rejects(()=>adapter.prepareSend(),/ACCOUNT_AUTH_REQUIRED/);
+ quotaFailure=undefined;checks.push('Quota timeout retains the manual route without a second read, revoked access blocks it');
+ await adapter.prepareSend();assert.equal(adapter.status().selected,'host');assert.equal(starts.length,0);assert(calls.some(p=>p.action==='usage'&&p.connectionId==='C'));checks.push('Pre-send traversal skips exhausted B and C, prepares host and sends no inference itself');
  remaining.B=70;remaining.C=60;await adapter.select('B');
  active=true;notification({method:'turn/started',params:{threadId:'task',turn:{id:'b-one'}}});assert(!adapter.canDisable());await assert.rejects(()=>adapter.useOfficialIdentity(),/ACCOUNT_TURN_ACTIVE/);assert.equal(state.nativeRoutes.task,'B');checks.push('A running child route blocks release or disable');
  active=false;notification({method:'turn/completed',params:{threadId:'task',turn:{id:'b-one',status:'failed',error:{codexErrorInfo:'usageLimitExceeded'}}}});
@@ -103,6 +110,26 @@ try{
  active=false;notification({method:'turn/completed',params:{threadId:'task',turn:{id:'automatic-3',status:'completed'}}});
  starts.pop();checks.push('An ordinary task with inline context compaction retains normal task continuation');
 
+ adapter.setAutoResume(true);
+ const saved={...remaining},clock=Date.now,now=clock();
+ let elapsed=0;
+ Date.now=()=>now+elapsed;
+ try{
+  remaining.B=remaining.C=remaining.host=0;
+  const fail=id=>{active=true;notification({method:'turn/started',params:{threadId:'task',turn:{id}}});active=false;notification({method:'turn/completed',params:{threadId:'task',turn:{id,status:'failed',error:{codexErrorInfo:'usageLimitExceeded'}}}});};
+  fail('wait-cancel');await wait(()=>adapter.autoStatus()==='waiting');
+  assert(!adapter.status().preparing);adapter.setAutoResume(false);assert.equal(adapter.autoStatus(),undefined);
+  adapter.setAutoResume(true);
+  const timer=globalThis.setTimeout;let wake;
+  try{
+   globalThis.setTimeout=(fn,ms,...args)=>{if(ms>3600000){assert(ms>86398000&&ms<=86400000);wake=fn;return 12345;}return timer(fn,ms,...args)};
+   fail('wait-resume');await wait(()=>!!wake);
+  }finally{globalThis.setTimeout=timer;}
+  assert.equal(starts.length,2);remaining.C=85;elapsed=86400001;wake();
+  await wait(()=>starts.length===3);assert.equal(starts[2].selected,'C');assert.equal(starts[2].id,'task');
+  active=false;notification({method:'turn/completed',params:{threadId:'task',turn:{id:'automatic-3',status:'completed'}}});
+  starts.pop();checks.push('Quota wait releases preparation, cancels, respects the weekly block and retries the recovered original account once');
+ }finally{Date.now=clock;Object.assign(remaining,saved);adapter.setAutoResume(false);}
  adapter.setAutoContinue(false);state.connections.push({id:'API',label:'API',api:{baseUrl:'http://localhost:1',model:'api-one',models:['api-one','api-two']}});adapter.updateInfo(structuredClone(state));
  await adapter.select('B');active=true;notification({method:'turn/started',params:{threadId:'task',turn:{id:'deferred-model'}}});
  await adapter.select('API');assert(await adapter.selectApiModel('API','api-two'));

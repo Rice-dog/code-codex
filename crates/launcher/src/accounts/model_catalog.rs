@@ -74,7 +74,7 @@ pub(super) async fn request(
     let mut all = service.state.lock().await;
     let state = all.get_mut(&owner.id).ok_or_else(|| failure("session"))?;
     let original = state.registry.connections.iter().find(|c| c.id == id).and_then(|c| c.api.as_ref()).ok_or_else(|| failure("connection"))?;
-    if !current() || state.generation != generation || serde_json::to_value(original).ok() != serde_json::to_value(&settings).ok() {
+    if !current() || state.generation != generation || original != &settings {
         return Err(failure("connection-changed"));
     }
     if !selecting {
@@ -92,7 +92,7 @@ pub(super) async fn request(
     let mut registry = state.registry.clone();
     let target = registry.connections.iter_mut().find(|c| c.id == id).and_then(|c| c.api.as_mut()).ok_or_else(|| failure("connection"))?;
     target.model = model.into();
-    super::save(&root, &registry)?;
+    super::retention::save_connection(&root, &state.registry, &registry, id)?;
     state.registry = registry;
     Ok(json!({"selected":model}))
 }

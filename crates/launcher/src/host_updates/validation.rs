@@ -516,6 +516,8 @@ fn update_activation_check(document: &Value) -> Value {
             } else {
                 check(id, "manual", "local-install-receipt", "An exact-build activation receipt is available. The current document has not confirmed that UI build.")
             },
+        Some("no-verified-running-target" | "official-process-running-without-verified-listener" | "official-package-required") if activation["inApp"] == true =>
+            check(id, "issue", "local-install-receipt", "In-app update committed files but did not recover the initiating Codex window."),
         Some("readiness-timeout" | "process-exited" | "activation-error" | "ready") =>
             check(id, "issue", "local-install-receipt", "The files were installed, but the installer did not produce a valid current-window readiness receipt."),
         _ => unmatched(),
@@ -575,13 +577,13 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
     let native_overrides = crate::accounts::startup_backend::native_server_overrides();
     let saved_selection = crate::accounts::check_saved_selection_contract();
     checks.push(check("regression.account-saved-selection", if saved_selection {"passed"} else {"issue"}, "local-synthetic-contract",
-        if saved_selection {"Production registry save/load preserved independent primary, child and API selections and the API model catalog in an isolated fixture. No live route, vault or provider was used."}
-        else {"The production registry lost or mixed a fixture account selection or API model catalog."}));
-    let native_send = native_overrides == ["-c", "thread_unload_delay_secs=0"];
+        if saved_selection {"Isolated primary changes shared additions and removals while preserving credential homes, per-owner selections and the API model catalog. No live route, vault or provider was used."}
+        else {"The isolated account pool, credential origin, selection or API catalog contract failed."}));
+    let native_send = native_overrides == ["-c", "thread_unload_delay_secs=0"] && crate::accounts::native_unload_config::check_contract();
     checks.push(check("regression.native-startup-send", if native_send {"passed"} else {"issue"}, "local-synthetic-contract", if native_send {
-        "The production native startup arguments retain the official provider and default network endpoint. Explicit selection uses the per-conversation route. No real request or login was performed."
+        "Managed retention respects preferences and user overrides. The production native startup arguments retain the official provider and default network endpoint. Explicit selection uses the per-conversation route. No real request or login was performed."
     } else {
-        "The native startup fixture found an unexpected process-wide configuration override. Verify the official send path before enabling account routing."
+        "The native startup fixture found a retention or startup configuration mismatch. Verify the official send path before enabling account routing."
     }));
     let primary_store = crate::accounts::startup_backend::primary_store_contract_ok();
     checks.push(check("regression.native-local-executor-auth", if primary_store {"passed"} else {"issue"},
@@ -596,6 +598,21 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
             "Production history, commit metadata and changed-file parsers processed valid, empty and malformed records. No workspace or Git process was used."
         } else { "The production Git history record contract failed." }));
     let fixture = |passed| if passed { "passed" } else { "issue" };
+    checks.push(check("regression.credential-selection",fixture(crate::accounts::check_credential_contract()),
+        "local-synthetic-contract","Checks valid, expiring, absent and wrong-identity claims without reading a stored credential."));
+    let accepts=|value:Value|crate::lan_remote::validate(&value).is_ok();
+    for (id,ok) in [
+        ("regression.lan-address",accepts(json!({"action":"open","code":"012345"}))
+            && accepts(json!({"action":"open","code":"012345","address":"192.0.2.1"}))
+            && !accepts(json!({"action":"open","code":"012345","address":"invalid"}))
+            && !accepts(json!({"action":"open","code":"12"}))),
+        ("regression.lan-decision",["approve","reject"].iter().all(|a|accepts(json!({"action":a,"peer":"sample-1"}))
+            && !accepts(json!({"action":a,"peer":""})))),
+        ("regression.lan-lifecycle",["files","disconnect","stop"].iter().all(|a|accepts(json!({"action":a}))
+            && !accepts(json!({"action":a,"path":"unsupported"})))),
+    ] {
+        checks.push(check(id,fixture(ok),"local-synthetic-contract","LAN command validation only. No helper, peer, permission, file transfer or remote session was used."));
+    }
     checks.push(check("regression.context-checkpoint", fixture(crate::accounts::check_context_checkpoint()),
         "local-synthetic-contract", "A temporary archive exercises production official/API checkpoint selection, readable handoff, unknown provenance and original-byte preservation."));
     checks.push(check("regression.context-recovery", fixture(crate::accounts::check_context_recovery()),
@@ -757,7 +774,7 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
             _=cancel.cancelled()=>return Ok(json!({"status":"cancelled"})),
             result=crate::accounts::check_relay_stream_contract()=>result,
         };
-        let result = super::background_acceptance::run(cancel).await;
+        let result = super::background_acceptance::run(cancel, force).await;
         if cancel.is_cancelled() {
             return Ok(json!({"status":"cancelled"}));
         }
@@ -848,15 +865,12 @@ async fn run_validation(endpoint: Option<CdpEndpoint>, force: bool, cancel: Opti
             }
         }
         let offer_dot=host_observed&&checks.iter().any(|check|check["id"].as_str().is_some_and(|id|(LIVE_WINDOW_CHECKS.contains(&id)||LIVE_WINDOW_OBSERVATIONS.contains(&id)))&&live_pending(check));
-        let published=publish(&dir,&report,&latest,identity,&checks,observed_document,host_observed)?;
+        let published=publish(&dir,&report,&latest,identity,&checks,observed_document.clone(),host_observed)?;
         drop(lock);
         if offer_dot && !cancel.is_cancelled() {
             if let (Some(endpoint),Some(path))=(endpoint,published["reportPath"].as_str()) {
-                let needs_navigation=checks.iter().any(|check| live_pending(check) &&
-                    matches!(check["id"].as_str(),Some("host.dot-tree-visibility"|"host.dot-background-paint"|
-                        "host.dot-panels-paint"|"host.live-appearance-setting"|"host.settings-paint")));
-                let expression=format!("(()=>{{{PROBE_SOURCE};codeCodexHostUpdateProbe.offerLiveDotCheck({},{});return true;}})()",
-                    json!(path),needs_navigation);
+                let expression=format!("(()=>{{{PROBE_SOURCE};codeCodexHostUpdateProbe.offerLiveDotCheck({});return true;}})()",
+                    json!(live_consent(path,&published["identity"],&observed_document)));
                 let _=crate::accounts::host::evaluate(endpoint,&expression).await;
             }
         }
@@ -880,7 +894,7 @@ const LIVE_WINDOW_CHECKS:&[&str]=&["host.dot-tree-visibility","host.preview-titl
 const LIVE_WINDOW_OBSERVATIONS:&[&str]=&[
     "host.dot-background-paint","host.dot-panels-paint","host.settings-paint",
     "host.workspace-backing-paint","host.conversation-top-paint","host.toolbar-share-paint",
-    "host.market-scroll","host.background-hover-preview",
+    "host.market-scroll-action","host.background-hover-playback",
 ];
 fn read_validation(dir: &Path, relative: &str) -> io::Result<Value> {
     let file = Path::new(relative).with_extension("json");
@@ -916,7 +930,12 @@ fn retain_live_window_results(checks: &mut [Value], prior: &Value, identity: &Va
     }
 }
 
-pub(crate) async fn observe(scope:&str, consent_report:Option<&str>)->io::Result<Value>{
+// A passive observation may rotate the original file out of the five retained reports.
+fn live_consent(path:&str, identity:&Value, document:&Value)->String {
+    format!("{path}#{}",hash(json!([identity,document]).to_string().as_bytes()))
+}
+
+pub(crate) async fn observe(scope:&str, consent_report:Option<&str>, save:bool)->io::Result<Value>{
     let Some(endpoint)=endpoint() else{return Ok(json!({"status":"unavailable"}));};
     let dir=directory()?;
     let latest=read_json(&dir.join("latest.json"))?;
@@ -928,15 +947,14 @@ pub(crate) async fn observe(scope:&str, consent_report:Option<&str>)->io::Result
     let mut previous = read_validation(&dir, relative)?;
     let requested: &[&str] = match scope {
         "account" => &["host.account-reset-cache","host.account-primary-receipt","host.account-continuation-receipt","host.account-compaction-receipt","host.account-reset-receipt","host.account-execution-owner","host.account-execution-route","host.account-hot-handoff"],
+        "surfaces" => &["host.nav-page-header","host.nav-page-edge","host.nav-page-content","host.nav-region-paint",
+            "host.toolbar-summary-paint","host.dot-onboarding-paint","host.dot-background-paint","host.dot-panels-paint"],
         "market" => &["host.market-scroll","host.background-hover-preview"],
         "live-dot" if current["deepBackgroundAcceptance"] == true => {
             let Some(consent) = consent_report else { return Ok(json!({"status":"stale_document"})); };
-            if consent != relative {
-                let authorised = read_validation(&dir, consent)?;
-                if authorised["identity"] != previous["identity"] ||
-                    authorised["observedDocument"] != previous["observedDocument"] {
-                    return Ok(json!({"status":"stale_document"}));
-                }
+            let path=consent.split_once('#').map_or("", |(path,_)|path);
+            if consent != live_consent(path,&current["identity"],&previous["observedDocument"]) {
+                return Ok(json!({"status":"stale_document"}));
             }
             LIVE_WINDOW_CHECKS
         }
@@ -945,61 +963,82 @@ pub(crate) async fn observe(scope:&str, consent_report:Option<&str>)->io::Result
     };
     let mut checks = previous["automatedChecks"].as_array().cloned().unwrap_or_default();
     let refreshable=|c:&Value| c["id"].as_str().is_some_and(|id| requested.contains(&id) || (scope=="live-dot" && LIVE_WINDOW_OBSERVATIONS.contains(&id)))
-        && (scope=="account" || c["status"]=="manual" || (scope=="live-dot" && live_pending(c)));
-    if !checks.iter().any(refreshable){
+        && (scope=="account" || scope=="surfaces" || c["status"]=="manual" || (scope=="live-dot" && live_pending(c)));
+    // A passive page sample can complete the last pending check while the confirmed action runs.
+    if !(scope=="live-dot" && save) && !checks.iter().any(refreshable){
         return Ok(json!({"status":"unchanged"}));
     }
     let latest_view=if scope=="live-dot" {
-        if !crate::accounts::official_threads_idle(endpoint).await || !super::preference().is_ok_and(|value|value.enabled) {
-            return Ok(json!({"status":"active_or_unavailable"}));
+        if !save {
+            let ids:Vec<_>=checks.iter().filter(|c|refreshable(c)).map(|c|&c["id"]).collect();
+            return Ok(json!({"status":"ready","ids":ids,"document":previous["observedDocument"]}));
         }
-        let ids:Vec<&str>=checks.iter().filter(|c|refreshable(c)).filter_map(|c|c["id"].as_str()).collect();
-        if status(&dir)?["identity"] != current["identity"] { return Ok(json!({"status":"stale_document"})); }
-        let expression=format!("(()=>{{{PROBE_SOURCE};return codeCodexHostUpdateProbe.runLiveWindowChecks({});}})()",json!(ids));
-        crate::accounts::host::evaluate_budget(endpoint,&expression,std::time::Duration::from_secs(32)).await
+        // Read the finished batch from the same document. No navigation inside a bridge request.
+        let expression=format!("window[Symbol.for('code-codex:compatibility-live-queue:v1')]?.receipt?.({})",json!(consent_report));
+        crate::accounts::host::evaluate(endpoint,&expression).await
     } else {
         let expression=format!("(()=>{{{PROBE_SOURCE};return codeCodexHostUpdateProbe.observeHostUpdate({});}})()",json!(scope));
         crate::accounts::host::evaluate(endpoint,&expression).await
     }.map_err(|error|io::Error::other(error.message))?;
     let document=&latest_view["document"];
     if document.is_null()||document!=&previous["observedDocument"] {
-        return Ok(json!({"status":"stale_document"}));
+        return Ok(json!({"status":"superseded"}));
     }
     let lock=fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join("validation.lock"))?;
-    if lock.try_lock().is_err() { return Ok(json!({"status":"busy"})); }
+    // Opening the market also publishes a passive observation. Queue the completed
+    // action behind that writer, then merge into the latest report for this page.
+    let _writer = if scope=="live-dot" {
+        tokio::task::spawn_blocking(move || -> io::Result<_> {
+            lock.lock()?;
+            Ok(lock)
+        }).await.map_err(io::Error::other)??
+    } else {
+        if lock.try_lock().is_err() { return Ok(json!({"status":"busy"})); }
+        lock
+    };
     let recent = status(&dir)?;
     if recent["reportPath"] != current["reportPath"] {
         if recent["identity"] != current["identity"] {
-            return Ok(json!({"status":"busy"}));
+            return Ok(json!({"status":"superseded"}));
         }
         let newest = read_validation(&dir, recent["reportPath"].as_str().ok_or_else(||io::Error::other("HOST_UPDATE_REPORT_PENDING"))?)?;
-        if newest["observedDocument"] != *document { return Ok(json!({"status":"stale_document"})); }
+        if newest["observedDocument"] != *document { return Ok(json!({"status":"superseded"})); }
         checks = newest["automatedChecks"].as_array().cloned().unwrap_or_default();
         previous = newest;
     }
     let mut advanced=false;
     for item in latest_view["checks"].as_array().into_iter().flatten() {
+        if scope=="surfaces" && item["status"]=="manual" {continue;}
+        if scope=="surfaces" && checks.iter().any(|c| c["id"]==item["id"] && (c["status"]=="issue" || (c["scope"]=="actual-host-confirmed-action" && c["status"]=="passed"))) {continue;}
         if item["status"]=="manual" && scope=="market" && !probe_gap(item){continue;}
-        if let Some(check)=checks.iter_mut().find(|c| c["id"]==item["id"] && refreshable(c) && *c!=item){
+        if let Some(check)=checks.iter_mut().find(|c| c["id"]==item["id"] && *c!=item &&
+            (refreshable(c) || (scope=="live-dot" && item["status"]!="manual" && c["scope"]=="actual-host-read-only" &&
+                c["id"].as_str().is_some_and(|id| LIVE_WINDOW_CHECKS.contains(&id)||LIVE_WINDOW_OBSERVATIONS.contains(&id))))){
             if check["status"]=="issue" && item["status"]=="manual" {continue;}
             *check=probe_result(item);
             advanced=true;
         }
     }
-    let live_outcome=if scope=="live-dot" {
-        let results=latest_view["checks"].as_array();
-        if results.is_some_and(|rows|rows.iter().any(|item|item["status"]=="issue")) {"issue"}
-        else if results.is_some_and(|rows| previous["automatedChecks"].as_array().into_iter().flatten()
-            .filter(|item| refreshable(item))
-            .all(|item| rows.iter().any(|row| row["id"] == item["id"] && row["status"] == "passed"))) {"passed"}
-        else {"manual"}
-    } else {"manual"};
-    if !advanced{return Ok(json!({"status":"unchanged","liveOutcome":live_outcome}));}
-    checks.extend(previous["isolatedEvidence"].as_array().into_iter().flatten().cloned());
-    let inventory=read_inventory(&id_path(&dir,latest["id"].as_str().ok_or_else(||io::Error::other("HOST_UPDATE_REPORT_PENDING"))?)?)?;
-    let (_,report)=anchor_from(&dir,&latest,&inventory)?;
-    let mut result=publish(&dir,&report,&latest,previous["identity"].clone(),&checks,document.clone(),true)?;
-    if scope=="live-dot" { result["liveOutcome"]=json!(live_outcome); }
+    let mut result = if advanced {
+        checks.extend(previous["isolatedEvidence"].as_array().into_iter().flatten().cloned());
+        let inventory=read_inventory(&id_path(&dir,latest["id"].as_str().ok_or_else(||io::Error::other("HOST_UPDATE_REPORT_PENDING"))?)?)?;
+        let (_,report)=anchor_from(&dir,&latest,&inventory)?;
+        publish(&dir,&report,&latest,previous["identity"].clone(),&checks,document.clone(),true)?
+    } else { json!({"status":"unchanged"}) };
+    if scope=="live-dot" {
+        let total = latest_view["requested"].as_array().map_or(0,Vec::len);
+        let rows = latest_view["checks"].as_array().into_iter().flatten()
+            .filter(|row|latest_view["requested"].as_array().is_some_and(|ids|ids.contains(&row["id"])));
+        let checked = rows.clone().filter(|row| row["status"]=="passed" || row["status"]=="issue").count();
+        let outcome = if checked == 0 { if latest_view["checks"].as_array().is_some_and(Vec::is_empty) { "not_started" } else { "manual" } }
+            else if rows.into_iter().any(|row| row["status"]=="issue") { "issue" }
+            else if checked == total { "passed" } else { "manual" };
+        result["liveOutcome"]=json!(outcome);
+        result["liveChecked"]=json!(checked);
+        result["liveTotal"]=json!(total);
+        crate::runtime_log::record("compatibility","host-update.live",outcome,
+            json!({"checked":checked,"requested":total,"reportStatus":result["status"]}));
+    }
     Ok(result)
 }
 fn publish(dir:&Path,report:&Value,latest:&Value,identity:Value,checks:&[Value],document:Value,host_observed:bool)->io::Result<Value>{

@@ -71,6 +71,12 @@ enum Source {
     #[cfg(test)]
     Fixture,
 }
+impl Source {
+    // A managed connection cannot be repaired by refreshing the host login.
+    fn client_status(&self, status: u16) -> u16 {
+        if status == 401 && matches!(self, Self::Managed(_)) { 403 } else { status }
+    }
+}
 fn request_body_limit(api: bool) -> usize {
     if api { MAX_BODY } else { MAX_OFFICIAL_REQUEST_BODY }
 }
@@ -555,6 +561,24 @@ impl Route {
             let Some(challenge) = challenge else {return reject(&mut io,403,"ACCOUNT_LOCAL_ROUTE_PROBE: A valid local challenge is required; no upstream request was sent.").await;};
             return io.write_all(format!("HTTP/1.1 204 No Content\r\nx-code-codex-route-probe: {challenge}\r\nx-code-codex-route-id: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",self.route_id).as_bytes()).await.map_err(|_|fault("probe-response"));
         }
+        if request.path.starts_with("/models") {
+            if !self.ready.load(Ordering::Acquire) || matches!(selection.source, Source::Api(_)) {
+                return reject(&mut io, 403, "Model discovery requires a committed official route.").await;
+            }
+            let auth = self.credential(&selection).await?;
+            let mut headers = upstream_headers(&HeaderMap::new(), &auth)?;
+            for name in ["user-agent", "originator", "version", "accept"] {
+                if let Some(value) = request.headers.get(name) { headers.insert(name, value.clone()); }
+            }
+            let response = self.client.get(format!("{}{}", self.upstream, request.path))
+                .headers(headers).timeout(Duration::from_secs(15)).send().await
+                .map_err(|_| fault("models-connect"))?;
+            let status = selection.source.client_status(response.status().as_u16());
+            let bytes = response.bytes().await.map_err(|_| fault("models-body"))?;
+            if selection.cancel.is_cancelled() { return Err(fault("credential-selection-superseded")); }
+            io.write_all(format!("HTTP/1.1 {status} Relayed\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len()).as_bytes()).await.map_err(|_| fault("models-header"))?;
+            return io.write_all(&bytes).await.map_err(|_| fault("models-response"));
+        }
         let mut operation = crate::runtime_log::Operation::start(
             "accounts",
             "account.relay",
@@ -569,7 +593,7 @@ impl Route {
             Err(error) => {
                 reject(
                     &mut io,
-                    401,
+                    selection.source.client_status(401),
                     &format!(
                         "{}: Account authentication failed. Re-authorize this account.",
                         error.code
@@ -791,7 +815,8 @@ impl Route {
                 correlation.push_str(&format!("{name}: {value}\r\n"));
             }
         }
-        io.write_all(format!("HTTP/1.1 {status} Relayed\r\nContent-Type: {content_type}\r\n{correlation}Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n").as_bytes()).await.map_err(|_|fault("response-header"))?;
+        let client_status = selection.source.client_status(status);
+        io.write_all(format!("HTTP/1.1 {client_status} Relayed\r\nContent-Type: {content_type}\r\n{correlation}Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n").as_bytes()).await.map_err(|_|fault("response-header"))?;
         let mut body_evidence=super::relay_diagnostics::ErrorBody::default();let mut received=0u64;
         let sse=content_type.contains("text/event-stream");let mut observation=ResponseObservation::default();let mut model_failure:Option<Value>=None;
         loop {
@@ -1029,7 +1054,7 @@ pub(super) struct Request {
     pub websocket: bool,
 }
 fn parse_relay_header(raw: &str, authority: &str, key: &str, limit: usize) -> Result<Request> {
-    parse_header_with_limit(raw, authority, key, &["/responses", "/responses/compact", "/health"], limit)
+    parse_header_with_limit(raw, authority, key, &["/responses", "/responses/compact", "/health", "/models"], limit)
 }
 #[cfg(test)]
 fn parse_header(raw: &str, authority: &str, key: &str) -> Result<Request> {
@@ -1046,7 +1071,9 @@ fn parse_header_with_limit(raw: &str, authority: &str, key: &str, paths: &[&str]
     }
     let path = start[1]
         .strip_prefix(&format!("/{key}"))
-        .filter(|p| paths.contains(p))
+        .filter(|p| paths.contains(p) || paths.contains(&"/models") &&
+            p.strip_prefix("/models?client_version=").is_some_and(|v|
+                !v.is_empty() && v.len() <= 64 && v.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'+'))))
         .ok_or_else(|| fault("request-route"))?
         .to_owned();
     let mut headers = HeaderMap::new();
@@ -1077,10 +1104,11 @@ fn parse_header_with_limit(raw: &str, authority: &str, key: &str, paths: &[&str]
         .get("upgrade")
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
+    let read_only = path == "/health" || path.starts_with("/models");
     let method = match start[0] {
-        "POST" if !websocket && path != "/health" => reqwest::Method::POST,
+        "POST" if !websocket && !read_only => reqwest::Method::POST,
         "GET" if websocket && path == "/responses" => reqwest::Method::GET,
-        "GET" if !websocket && path == "/health" => reqwest::Method::GET,
+        "GET" if !websocket && read_only => reqwest::Method::GET,
         _ => return Err(fault("request-method")),
     };
     let length = match headers.get("content-length") {
@@ -1093,10 +1121,10 @@ fn parse_header_with_limit(raw: &str, authority: &str, key: &str, paths: &[&str]
             }
             length
         }
-        None if websocket || path == "/health" => 0,
+        None if websocket || read_only => 0,
         None => return Err(fault("request-body-length")),
     };
-    if path == "/health" && length != 0 { return Err(fault("probe-body")); }
+    if read_only && length != 0 { return Err(fault("probe-body")); }
     Ok(Request {
         method,
         path,
@@ -1205,7 +1233,14 @@ pub(super) fn check_relay_header_contract() -> bool {
     let Ok(without_lite) = upstream_headers(&input, &auth) else { return false; };
     input.insert(RESPONSES_LITE_HEADER, HeaderValue::from_static("true"));
     let mut response = String::new();
-    !without_lite.contains_key(RESPONSES_LITE_HEADER)
+    let model_read = |method, path| parse_relay_header(
+        &format!("{method} /k/{path} HTTP/1.1\r\nHost: localhost:1\r\nContent-Length: 0\r\n\r\n"),
+        "localhost:1", "k", MAX_BODY,
+    ).is_ok();
+    model_read("GET", "models?client_version=0.179.0")
+        && !model_read("POST", "models")
+        && !model_read("GET", "models?client_version=1&url=other")
+        && !without_lite.contains_key(RESPONSES_LITE_HEADER)
         && NATIVE.into_iter().all(|name| official.get(name) == input.get(name) && !api.contains_key(name))
         && !official.contains_key("cookie") && !api.contains_key("cookie")
         && !append_turn_state(&mut response, &input, false) && response.is_empty()
@@ -1230,6 +1265,25 @@ fn api_body(bytes:&[u8],settings:&super::api::Settings)->Result<Vec<u8>>{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    #[cfg(windows)]
+    async fn managed_auth_status_is_local_to_the_selected_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("worker.ps1");
+        std::fs::write(&script, r#"param($FixtureRoot)
+while ($line = [Console]::ReadLine()) {
+ $r = $line | ConvertFrom-Json
+ if ($null -ne $r.id) { @{id=$r.id;result=@{}} | ConvertTo-Json -Compress }
+}"#).unwrap();
+        let worker = super::super::Worker::spawn_fixture(dir.path(), &script, None).await.unwrap();
+        let child = Source::Managed(worker.clone());
+        assert_eq!(child.client_status(401), 403);
+        assert_eq!(Source::Official.client_status(401), 401);
+        for status in [101, 200, 403, 429, 500] {
+            assert_eq!(child.client_status(status), status);
+        }
+        worker.stop_checked().await.unwrap();
+    }
     #[tokio::test]
     async fn shared_listener_keeps_conversations_isolated_and_survives_one_route_closing() {
         let upstream = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
@@ -1619,6 +1673,30 @@ mod tests {
             assert_eq!(response.status(),200);assert_eq!(response.headers().contains_key(TURN_STATE_HEADER),name=="official");assert_eq!(response.text().await.unwrap(),"{}");if name!="official"{assert!(route.status()["quota"].is_null());}
         }
         backend.await.unwrap();assert_eq!(route.base_url,url);route.close();
+    }
+    #[tokio::test]
+    async fn official_models_read_is_not_a_turn() {
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let route = Route::listen("fixture".into(), "thread".into(), credential("A"),
+            format!("http://{}", server.local_addr().unwrap()), client.clone()).await.unwrap();
+        let url = format!("{}/models?client_version=0.179.0", route.base_url);
+        assert_eq!(client.get(&url).send().await.unwrap().status(), 403);
+        route.ready.store(true, Ordering::Release);
+        let backend = tokio::spawn(async move {
+            let mut io = BufReader::new(server.accept().await.unwrap().0);
+            let raw = read_header(&mut io).await.unwrap().to_ascii_lowercase();
+            assert!(raw.starts_with("get /models?client_version=0.179.0 http/1.1"));
+            assert!(raw.contains("authorization: bearer fixture-a") && !raw.contains("private"));
+            io.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\n{\"models\":[]}").await.unwrap();
+        });
+        let response = client.get(&url).header("Cookie","private").header("thread-id","private").send().await.unwrap();
+        assert_eq!(response.text().await.unwrap(),r#"{"models":[]}"#);
+        backend.await.unwrap();
+        route.commit_credential(Route::prepare_api("api".into(),super::super::api::Settings::parse("https://example.invalid/v1","mock").unwrap(),"private".into()).unwrap());
+        assert_eq!(client.get(&url).send().await.unwrap().status(),403);
+        assert_eq!(route.requests.load(Ordering::Relaxed),0);
+        route.close();
     }
     #[test]
     fn update_probe_exercises_live_relay_header_policy() {

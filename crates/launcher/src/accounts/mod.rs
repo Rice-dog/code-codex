@@ -5,7 +5,6 @@ mod model_catalog;
 pub(crate) mod host;
 pub(crate) use primary::apply_primary_restart;
 pub(crate) use primary::promotion_receipt;
-pub(crate) use primary::official_threads_idle;
 mod api;
 mod routing;
 mod environment;
@@ -35,6 +34,7 @@ mod relay_diagnostics;
 
 pub(crate) async fn check_relay_stream_contract() -> bool { relay::check_stream_contract().await }
 pub(crate) fn check_relay_header_contract() -> bool { relay::check_relay_header_contract() }
+pub(crate) fn check_credential_contract() -> bool { credentials::credential_contract_ok() }
 pub(crate) fn check_relay_payload_contract() -> bool { relay::check_relay_payload_contract() }
 pub(crate) fn check_context_checkpoint() -> bool { official_context::checkpoint_contract_ok() }
 pub(crate) fn check_context_recovery() -> bool { context_recovery::recovery_contract_ok() }
@@ -81,7 +81,7 @@ impl From<AccountError> for BridgeError {
     }
 }
 type Result<T> = std::result::Result<T, AccountError>;
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Connection {
     #[serde(default,skip_serializing_if="Option::is_none")]
@@ -146,6 +146,10 @@ impl Default for AccountService {
     }
 }
 impl AccountService {
+    pub(crate) async fn has_lease(&self) -> bool {
+        !self.state.lock().await.is_empty()
+    }
+
     pub async fn decode_payload(
         &self,
         params: Value,
@@ -368,6 +372,7 @@ impl AccountService {
             .ok_or_else(|| AccountError::protocol("Owner state unavailable."))?;
         if root.join("ended-session.json").exists() {
             session::complete_pending(state, &root).await?;
+            retention::attach(&root,&mut state.registry,&owner.label)?;
         }
         preparing::admit(self, &owner.id, &params)?;
         if action=="shared.prepare" {
@@ -413,7 +418,7 @@ impl AccountService {
             if !current(){return Err(AccountError::new("ACCOUNT_STALE_SESSION","The API edit belongs to an inactive document. No connection was saved."));}
             let old_key=if updating&&!key.is_empty(){api::read(&home).ok()}else{None};
             if !key.is_empty(){api::store(&home,key)?;}
-            if let Err(error)=save(&root,&registry){
+            if let Err(error)=retention::save_connection(&root,&state.registry,&registry,&id){
                 let restored=if let Some(old_key)=old_key{api::store(&home,&old_key)}else if !updating||!key.is_empty(){credentials::delete(&home)}else{Ok(())};
                 if restored.is_err(){return Err(AccountError::new("ACCOUNT_API_STORAGE_PENDING","The API metadata write and credential restoration failed. Re-enter this connection before use. No inference was sent."));}return Err(error);
             }
@@ -431,6 +436,7 @@ impl AccountService {
                 let state=all.get_mut(&owner.id).ok_or_else(||AccountError::protocol("Account state changed before logout cleanup."))?;
                 self.relays.close_owner(&owner.id);
                 session::end_with_policy(state, &root).await?;
+                all.remove(&owner.id);
                 Ok(json!({"ended":true}))
             }
             action if action.starts_with("shared.") => {
@@ -444,6 +450,33 @@ impl AccountService {
                     progress.as_ref(),
                 )
                 .await
+            }
+            "prewarm" => {
+                let id = text(&params, "connectionId")?.to_string();
+                let auth = if id == "host" {
+                    drop(all);
+                    credentials::read_primary(&credentials::official_home()?, &owner.label).await?
+                } else {
+                    let expected = state.registry.connections.iter().find(|c| c.id == id && c.api.is_none())
+                        .and_then(|c| c.email.clone()).ok_or_else(|| AccountError::new("ACCOUNT_AUTH_REQUIRED", "Authorize this connection before prewarming."))?;
+                    if presentation::reauthorization_required(&root, &id)? {
+                        return Err(AccountError::new("ACCOUNT_AUTH_REQUIRED", "Sign in again before prewarming."));
+                    }
+                    drop(all);
+                    let broker = credential_worker::acquire(self, &root, &owner.id, &id, &current).await?;
+                    credentials::managed(&broker, &expected).await?
+                };
+                let home = tempfile::tempdir().map_err(|_| AccountError::protocol("Temporary profile unavailable."))?;
+                let worker = Worker::spawn(home.path()).await?;
+                let result = async {
+                    worker.request("account/login/start", auth).await?;
+                    if !current() || host::observe(endpoint).await?.id != owner.id {
+                        return Err(AccountError::new("ACCOUNT_QUERY_STALE", "Account changed before prewarming."));
+                    }
+                    prewarm_worker(&worker).await
+                }.await;
+                worker.stop_checked().await?;
+                result
             }
             "usage" | "reset.consume" => {
                 let id = text(&params, "connectionId")?.to_string();
@@ -459,13 +492,17 @@ impl AccountService {
                             "Authorize this connection before reading its quota.",
                         )
                     })?;
+                // A revoked connection waits for explicit verification or completed sign-in.
+                if presentation::reauthorization_required(&root,&id)? {
+                    return Err(AccountError::new("ACCOUNT_AUTH_REQUIRED","Sign in again to check this connection."));
+                }
                 // Startup and reads share the connection-local lane, never the registry lock.
                 drop(all);
                 let observe=async {
                 let worker=credential_worker::acquire(self,&root,&owner.id,&id,&current).await?;
                 // Verify the native backend's current credential without forcing
                 // network workspace discovery for an already fresh identity.
-                let observed=credentials::observe_managed(&worker,&expected,None,presentation::reauthorization_required(&root,&id)?).await;
+                let observed=credentials::observe_managed(&worker,&expected,None,false).await;
                 if !current()||host::observe(endpoint).await?.id!=owner.id{return Err(AccountError::new("ACCOUNT_QUERY_STALE","The account owner changed during the quota identity check."))}
                 {
                     let all=tokio::time::timeout(std::time::Duration::from_secs(15),self.state.lock()).await.map_err(|_|AccountError::new("ACCOUNT_REQUEST_BUSY","The identity observation could not acquire its account state."))?;
@@ -475,7 +512,17 @@ impl AccountService {
                 }
                 let account=observed?;
                 identity::check(&account,Some(&expected))?;
-                let raw = worker.request("account/rateLimits/read", json!({})).await?;
+                let quota = worker.request("account/rateLimits/read", json!({})).await;
+                if quota.as_ref().is_err_and(|e| e.code=="ACCOUNT_AUTH_REQUIRED") {
+                    let all=self.state.lock().await;
+                    let state=all.get(&owner.id).filter(|s| current()
+                        && s.workers.get(&id).is_some_and(|w|Arc::ptr_eq(w,&worker))
+                        && !s.login.as_ref().is_some_and(|v|v.0==id)
+                        && s.registry.connections.iter().any(|c|c.id==id && c.email.as_ref()==Some(&expected)))
+                        .ok_or_else(||AccountError::new("ACCOUNT_QUERY_STALE","The quota connection changed during the read."))?;
+                    presentation::observe(&root,&id,&quota,Some(&expected),&state.registry.connections)?;
+                }
+                let raw = quota?;
                 let consumed = if action=="reset.consume" {
                     let card=text(&params,"cardId")?;let key=text(&params,"idempotencyKey")?;
                     if card.len()>256||(key.len()!=36||key.chars().enumerate().any(|(i,c)|if matches!(i,8|13|18|23){c!='-'}else{!c.is_ascii_hexdigit()})){return Err(AccountError::protocol("Invalid reset redemption identity."));}
@@ -853,8 +900,8 @@ pub(crate) fn check_saved_selection_contract() -> bool {
         const CHILD: &str = "11111111111111111111111111111111";
         const API: &str = "22222222222222222222222222222222";
         let folder = tempfile::tempdir().map_err(|_| AccountError::protocol("Account fixture directory is unavailable."))?;
-        let primary = folder.path().join("primary");
-        let other = folder.path().join("other");
+        let primary = folder.path().join("a".repeat(64));
+        let other = folder.path().join("b".repeat(64));
         directory(&primary)?;
         directory(&other)?;
         let mut registry = Registry {
@@ -875,15 +922,31 @@ pub(crate) fn check_saved_selection_contract() -> bool {
             api: None, id: CHILD.into(), label: "Fixture child".into(),
             email: Some("child@example.invalid".into()), plan: None,
         });
-        save(&primary, &registry)?;
-        let restored = load(&primary)?;
-        let isolated = load(&other)?;
+        retention::save_connection(&primary,&Registry::default(),&registry,API)?;
+        let former = Connection { api: None, id: "3".repeat(32), label: "Former".into(),
+            email: Some("former@example.invalid".into()), plan: None };
+        retention::remember(&primary,&[registry.connections[1].clone(),former])?;
+        let mut isolated = load(&other)?;
+        retention::attach(&other,&mut isolated,"CHILD@example.invalid")?;
+        if !isolated.selected.is_empty() || isolated.connections.len()!=2
+            || isolated.connections.iter().any(|c|c.id==CHILD) || retention::home(&other,API)?!=primary.join(API){return Ok(false)}
+        let mut updated=isolated.clone();
+        let added=Connection {api:None,id:"4".repeat(32),label:"New".into(),email:Some("new@example.invalid".into()),plan:None};
+        updated.connections.push(added.clone());
+        retention::save_connection(&other,&isolated,&updated,&added.id)?;
+        let mut restored=load(&primary)?;
+        retention::attach(&primary,&mut restored,"former@example.invalid")?;
+        if restored.connections.len()!=3 || !restored.connections.contains(&added)
+            || retention::home(&primary,&added.id)?!=other.join(&added.id){return Ok(false)}
+        retention::forget(&primary,&added.id)?;
+        let mut again=load(&other)?;
+        retention::attach(&other,&mut again,"child@example.invalid")?;
         Ok(restored.selected == registry.selected
             && restored.connections.iter().any(|connection| connection.id == API
                 && connection.api.as_ref().is_some_and(|settings| settings.model == "fixture-model"
                     && settings.models.as_ref().is_some_and(|models| models == &["fixture-model", "fixture-alternative"])))
             && restored.active.is_empty() && restored.shared.is_empty()
-            && isolated.selected.is_empty() && isolated.connections.is_empty())
+            && again.connections==isolated.connections && again.selected.is_empty())
     }
     exercise().unwrap_or(false)
 }
@@ -907,6 +970,44 @@ fn nonce() -> String {
 }
 fn valid_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+async fn prewarm_worker(worker: &Worker) -> Result<Value> {
+    // Use the official app-server's ephemeral thread. It is intentionally
+    // separate from every user conversation and has no history path.
+    let cwd = tempfile::tempdir().map_err(|_| AccountError::new("ACCOUNT_PREWARM_CWD", "A temporary prewarm workspace could not be created."))?;
+    let started = worker.request("thread/start", json!({
+        "cwd": cwd.path(), "approvalPolicy": "never", "sandbox": "read-only", "ephemeral": true, "model": "gpt-5.6-luna", "baseInstructions": ""
+    })).await?;
+    let thread = started["thread"]["id"].as_str().ok_or_else(|| AccountError::new("ACCOUNT_PREWARM_PROTOCOL", "The official ephemeral thread was not returned."))?.to_owned();
+    if started["thread"]["ephemeral"] != true || !started["thread"]["path"].is_null() {
+        return Err(AccountError::new("ACCOUNT_PREWARM_PROTOCOL", "The official prewarm thread was not ephemeral."));
+    }
+    let mut cursor = worker.cursor().await;
+    let mut tokens = None;
+    let turn = worker.request("turn/start", json!({
+        "threadId": thread, "input": [{"type": "text", "text": "x"}], "effort": "low"
+    })).await?;
+    let turn_id = turn["turn"]["id"].as_str().ok_or_else(|| AccountError::new("ACCOUNT_PREWARM_PROTOCOL", "The official prewarm turn was not returned."))?.to_owned();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(90);
+    loop {
+        let batch = worker.events(cursor).await?;
+        for entry in batch["events"].as_array().into_iter().flatten() {
+            let message = &entry["message"];
+            if message["params"]["threadId"] != thread { continue; }
+            if message["method"] == "thread/tokenUsage/updated" {
+                tokens = message["params"]["tokenUsage"]["last"]["totalTokens"].as_u64();
+            }
+            if message["method"] == "turn/completed" && message["params"]["turn"]["id"] == turn_id {
+                let status = message["params"]["turn"]["status"].as_str().unwrap_or("unknown");
+                if status != "completed" { return Err(AccountError::new("ACCOUNT_PREWARM_FAILED", "The official prewarm turn did not complete.")); }
+                return Ok(json!({"sent": true, "ephemeral": true, "totalTokens": tokens, "status": status}));
+            }
+        }
+        cursor = batch["cursor"].as_u64().unwrap_or(cursor);
+        if tokio::time::Instant::now() >= deadline { return Err(AccountError::new("ACCOUNT_PREWARM_TIMEOUT", "The official prewarm turn did not reach a terminal state.")); }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
 }
 fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str> {
     p[key]
@@ -955,7 +1056,7 @@ fn validate_fields(params: &Value, action: &str) -> Result<()> {
         "api.catalog" => &["baseUrl","apiKey"],
         "api.model" => &["connectionId","model"],
         "select" => &["conversationId", "connectionId"],
-        "login" | "verify" | "remove" | "reconcile" | "usage" => &["connectionId"],
+        "login" | "verify" | "remove" | "reconcile" | "usage" | "prewarm" => &["connectionId"],
         "reset.consume" => &["connectionId", "cardId", "idempotencyKey"],
         "login.cancel" => &["connectionId", "loginId"],
         "events" => &["connectionId", "after"],

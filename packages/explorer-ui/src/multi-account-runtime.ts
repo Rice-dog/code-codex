@@ -7,7 +7,7 @@ import {NativeUsageBanner} from './features/accounts/native-usage-banner';
 import {NativeAccountAdapter} from './features/accounts/native-adapter';
 import {hostProfileQuotaRead} from './features/accounts/host-assets';
 import {AccountUsageStore} from './features/accounts/quota';
-import {ACCOUNT_ENABLED_KEY,ACCOUNT_AUTO_CONTINUE_KEY,ACCOUNT_UI_CHANGED,type AccountsInfo} from './features/accounts/contracts';
+import {ACCOUNT_ENABLED_KEY,ACCOUNT_AUTO_CONTINUE_KEY,ACCOUNT_AUTO_PREWARM_KEY,ACCOUNT_AUTO_RESUME_KEY,ACCOUNT_UI_CHANGED,type AccountsInfo} from './features/accounts/contracts';
 import {runtimeEvent} from './runtime-events';
 import {primaryStatusText} from './features/accounts/primary-status';
 import {accountActionMessage,logAccountError} from './features/accounts/error-presentation';
@@ -19,8 +19,8 @@ import {accountAvatarEffectsCss,accountAvatarKey,accountInitial,HIDE_COMPOSER_EM
 // Document ownership is independent of the market/file-tree panel's lifetime.
 const key=Symbol.for('code-codex:multi-account-runtime:v1');
 interface Session {selector?:ComposerAccountSelector;selectorRevision?:string;adapter?:NativeAccountAdapter;enabled:boolean;pending?:Promise<void>;error?:string|undefined;viewRevision?:string;generation?:number;}
-const REVISION='account-native-routing-v29';
-const SELECTOR_REVISION='account-composer-home-identity-v16';
+const REVISION='account-native-routing-v35';
+const SELECTOR_REVISION='account-composer-quota-sync-v20';
 const session=():Session=>((window as unknown as Record<symbol,Session>)[key]??={enabled:localStorage.getItem(ACCOUNT_ENABLED_KEY)==='true'});
 const emit=()=>window.dispatchEvent(new Event(ACCOUNT_UI_CHANGED));
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
@@ -63,6 +63,8 @@ export class MultiAccountPlugin {
   this.#el('.accounts-enable').addEventListener('click',()=>void this.#toggle().catch(this.#error),options);
   this.#el('.accounts-settings-trigger').addEventListener('click',()=>this.open(),options);
   this.#el<HTMLInputElement>('.accounts-auto-continue')?.addEventListener('change',event=>{const enabled=(event.currentTarget as HTMLInputElement).checked;try{localStorage.setItem(ACCOUNT_AUTO_CONTINUE_KEY,String(enabled));session().adapter?.setAutoContinue(enabled);this.render();}catch(error){this.#error(error);}},options);
+  this.#el<HTMLInputElement>('.accounts-auto-prewarm')?.addEventListener('change',event=>{const enabled=(event.currentTarget as HTMLInputElement).checked;try{localStorage.setItem(ACCOUNT_AUTO_PREWARM_KEY,String(enabled));session().adapter?.setAutoPrewarm(enabled);this.render();}catch(error){this.#error(error);}},options);
+  this.#el<HTMLInputElement>('.accounts-auto-resume')?.addEventListener('change',event=>{const enabled=(event.currentTarget as HTMLInputElement).checked;try{localStorage.setItem(ACCOUNT_AUTO_RESUME_KEY,String(enabled));session().adapter?.setAutoResume(enabled);this.render();}catch(error){this.#error(error);}},options);
   this.#el<HTMLInputElement>('.accounts-follow-logout')?.addEventListener('change',()=>void this.#policy().catch(this.#error),options);
   this.#el<HTMLInputElement>('.accounts-hide-email')?.addEventListener('change',event=>{
    try{localStorage.setItem(HIDE_COMPOSER_EMAIL_KEY,String((event.currentTarget as HTMLInputElement).checked));emit();}catch(error){this.#error(error);}
@@ -233,9 +235,8 @@ export class MultiAccountPlugin {
    const status=state.adapter?.status();
    if(state.adapter&&state.viewRevision===REVISION&&state.adapter.info.owner.id===info.owner.id&&status?.active&&status.supported){
     state.adapter.setEnabled(true);state.adapter.updateInfo(info);
-    // A view-only upgrade reuses the verified adapter/routes. Wait for idle
-    // rather than replacing an in-flight composer preflight or active task.
-    if(!state.selector||state.selectorRevision!==SELECTOR_REVISION&&!status.busy&&!status.preparing){state.selector?.dispose();state.selector=new ComposerAccountSelector(state.adapter,this.#accountNotice);state.selectorRevision=SELECTOR_REVISION;}
+    // A running turn belongs to the retained adapter. Only preparation owns the composer.
+    if(!state.selector||state.selectorRevision!==SELECTOR_REVISION&&!status.preparing){state.selector?.dispose();state.selector=new ComposerAccountSelector(state.adapter,this.#accountNotice);state.selectorRevision=SELECTOR_REVISION;}
     return;
    }
    // Hot upgrades retain document ownership. Retire only an idle old adapter;
@@ -254,7 +255,16 @@ export class MultiAccountPlugin {
   try{
    const state=session();state.error=undefined;
    if(state.enabled){await state.adapter?.useOfficialIdentity();this.#check(epoch,generation);state.adapter?.setEnabled(false);state.selector?.dispose();delete state.selector;state.enabled=false;localStorage.setItem(ACCOUNT_ENABLED_KEY,'false');}
-    else{try{await this.#enable();state.enabled=true;localStorage.setItem(ACCOUNT_ENABLED_KEY,'true');}catch(error){state.enabled=false;state.adapter?.setEnabled(false);state.selector?.dispose();delete state.selector;localStorage.setItem(ACCOUNT_ENABLED_KEY,'false');throw error;}}
+    else{
+    try{await this.#enable();}
+    catch(error){
+     this.#check(epoch,generation);
+     if(accountErrorCode(error)!=='ACCOUNT_HOST_TIMEOUT')throw error;
+     // Remember intent only. Reopening settings retries the authenticated read.
+     this.#error(error);
+    }
+    state.enabled=true;localStorage.setItem(ACCOUNT_ENABLED_KEY,'true');
+   }
   }finally{this.#busy=false;this.render();}
  }
  async #refresh(fresh=false):Promise<void>{
@@ -265,11 +275,14 @@ export class MultiAccountPlugin {
  }
  async #readInfo():Promise<void>{
   if(this.#refreshing)return;this.#refreshing=true;const epoch=this.#epoch,generation=session().generation??0,operationId=++this.#operation,started=performance.now(),refreshEpoch=++this.#refreshEpoch;
-  try{const state=session(),info=await requestAccounts<AccountsInfo>({action:'info'});this.#check(epoch,generation);this.#knownInfo=info;
+  try{const state=session(),info=await requestAccounts<AccountsInfo>({action:'info'});this.#check(epoch,generation);
+   const usage=state.enabled?state.adapter?.usage:this.#panelQuota?.store;
+   if(info.verifiedLogin)usage?.invalidate(info.verifiedLogin);
+   this.#knownInfo=info;
    if(state.adapter&&state.adapter.info.owner.id!==info.owner.id){state.adapter.endSession();state.selector?.dispose();delete state.adapter;delete state.selector;}
    if(!state.enabled)state.adapter?.updateInfo(info);
-   if(state.enabled){const status=state.adapter?.status();if(!state.adapter||!status?.supported||!status.active||(state.viewRevision!==REVISION||state.selectorRevision!==SELECTOR_REVISION)&&!status.busy&&!status.preparing)await this.#enable(info);else state.adapter.updateInfo(info);}
-   this.#check(epoch,generation);if(this.#queryError&&state.error===this.#queryError)state.error=undefined;this.#queryError=undefined;
+   if(state.enabled){const status=state.adapter?.status();if(!state.selector||!state.adapter||!status?.supported||!status.active||(state.viewRevision!==REVISION?!status.busy:state.selectorRevision!==SELECTOR_REVISION)&&!status.preparing)await this.#enable(info);else state.adapter.updateInfo(info);}
+   this.#check(epoch,generation);if(state.error==='ACCOUNT_HOST_TIMEOUT'||(this.#queryError&&state.error===this.#queryError))state.error=undefined;this.#queryError=undefined;
    runtimeEvent('accounts','account.query','confirmed',{operationId,stage:'info',durationMs:Math.round(performance.now()-started),taskSent:false});this.render();
   }catch(error){if(this.#current(epoch,generation)){this.#queryError=error instanceof Error?error.message:String(error);runtimeEvent('accounts','account.query','failed',{operationId,stage:'info',durationMs:Math.round(performance.now()-started),error:String(error),taskSent:false});}throw error;}
   finally{if(refreshEpoch===this.#refreshEpoch)this.#refreshing=false;}
@@ -449,7 +462,8 @@ export class MultiAccountPlugin {
    else await requestAccounts({action,owner:info.owner.id,connectionId:id});
    check();
    const usage=session().enabled?adapter?.usage:this.#panelQuota?.store;
-   if(action==='login'||action==='remove'){usage?.forgetCreditEvidence(id);usage?.invalidate(id);}
+   if(action==='login'||action==='remove')usage?.forgetCreditEvidence(id);
+   if(action==='remove')usage?.invalidate(id);
    await this.#refresh(true);check();return feedback;
   }
   catch(error){if(action==='primary.start')this.#primaryStatus=undefined;if(String(error).includes('ACCOUNT_AUTH_REQUIRED'))await this.#refresh().catch(()=>{});throw error;}
@@ -469,14 +483,16 @@ export class MultiAccountPlugin {
  }
  render():void{
   if(!this.#abort)return;
-  const state=session(),adapter=state.adapter,info=adapter?.info??this.#knownInfo,ready=state.enabled&&!!adapter?.status().active&&!!adapter.status().supported;
-  this.#usageBanner.setEnabled(state.enabled);
+  const state=session(),adapter=state.adapter,info=adapter?.info??this.#knownInfo,ready=state.enabled&&!!state.selector&&!!adapter?.status().active&&!!adapter.status().supported;
+  this.#usageBanner.setEnabled(ready);
   const text=(selector:string,value:string)=>{const node=this.#el(selector);if(node.textContent!==value)node.textContent=value;};
   const button=this.#el<HTMLButtonElement>('.accounts-enable'),caption=t(state.enabled?'accounts.disable':'accounts.enable');if(button.textContent!==caption)button.textContent=caption;const pressed=String(state.enabled);if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);if(button.disabled!==(this.#busy||!!state.pending))button.disabled=this.#busy||!!state.pending;
   text('.accounts-status',state.enabled?(ready?t('accounts.enabled'):state.error?'Unavailable':t('accounts.connecting')):t('accounts.disabled'));
   text('[data-tool-plugin="code-codex.multi-account"] h4',t('plugin.name.multi-account'));
-  const auto=adapter?.autoStatus(),toggle=this.#el<HTMLInputElement>('.accounts-auto-continue');
+  const auto=adapter?.autoStatus(),toggle=this.#el<HTMLInputElement>('.accounts-auto-continue'),prewarm=this.#el<HTMLInputElement>('.accounts-auto-prewarm'),resume=this.#el<HTMLInputElement>('.accounts-auto-resume');
   if(toggle){toggle.checked=localStorage.getItem(ACCOUNT_AUTO_CONTINUE_KEY)==='true';toggle.disabled=!state.enabled||!!state.pending||!adapter;}
+  if(prewarm){prewarm.checked=localStorage.getItem(ACCOUNT_AUTO_PREWARM_KEY)==='true';prewarm.disabled=!state.enabled||!!state.pending||typeof adapter?.setAutoPrewarm!=='function';}
+  if(resume){resume.checked=localStorage.getItem(ACCOUNT_AUTO_RESUME_KEY)==='true';resume.disabled=!toggle.checked||!state.enabled||!!state.pending||typeof adapter?.setAutoResume!=='function';}
   const follow=this.#el<HTMLInputElement>('.accounts-follow-logout');if(follow){const checked=info?.followLogout!==false,disabled=this.#busy||!!state.pending||!info;if(follow.checked!==checked)follow.checked=checked;if(follow.disabled!==disabled)follow.disabled=disabled;}
   const hideEmail=this.#el<HTMLInputElement>('.accounts-hide-email');if(hideEmail)hideEmail.checked=localStorage.getItem(HIDE_COMPOSER_EMAIL_KEY)==='true';
   const starting=this.#primaryStartedAt!==undefined;
@@ -487,7 +503,7 @@ export class MultiAccountPlugin {
   cancel.disabled=this.#busy;
   const primaryText=starting?primaryStatusText(waiting?primary:{state:'pending'}):primaryStatusText(waiting?primary:displayed);
   const notice=state.error??adapter?.status().recoveryNotice;
-  const message=primaryText||(notice?accountActionMessage(notice):state.pending?t('accounts.connecting'):auto?t(auto==='checking'?'accounts.autoChecking':auto==='preparing'?'accounts.autoPreparing':'accounts.autoContinuing'):'');
+  const message=primaryText||(notice?accountActionMessage(notice):state.pending?t('accounts.connecting'):auto?t(auto==='checking'?'accounts.autoChecking':auto==='preparing'?'accounts.autoPreparing':auto==='waiting'?'accounts.autoWaiting':'accounts.autoContinuing'):'');
   text('.accounts-message',message);
   this.#renderPrimaryElapsed(waiting?primary.elapsedMs:undefined);
   this.#el('.accounts-feedback').hidden=!message;
@@ -498,7 +514,7 @@ export class MultiAccountPlugin {
   const usage=ready?adapter?.usage:preview;
   this.#watchPrimary(open&&(starting||waiting));
   if(open)this.#list?.render(info,this.#busy||!!state.pending||waiting,usage??adapter?.usage);
-  if(open&&info&&!starting&&!waiting&&!state.pending)usage?.refresh(['host',...info.connections.filter(c=>c.email&&(!preview||!c.reauthorizationRequired)).map(c=>c.id)]);
+  if(open&&info&&!starting&&!waiting&&!state.pending)usage?.refresh(['host',...info.connections.filter(c=>c.email&&!c.reauthorizationRequired).map(c=>c.id)]);
   if(open)this.#position();
  }
  open():void{
@@ -521,6 +537,20 @@ export class MultiAccountPlugin {
  stop():void{this.#usageBanner.setEnabled(false);this.#apiEditor?.dispose();this.#epoch++;this.#refreshEpoch++;this.#refreshing=false;this.#refreshJob=undefined;this.close();this.#knownInfo=undefined;this.#releasePanelQuota();this.#panelResize?.disconnect();this.#panelResize=undefined;this.#list?.dispose();this.#list=undefined;this.#abort?.abort();this.#abort=undefined;this.#unsubscribe?.();}
  #installStyles():void{
   if(this.shadow.querySelector('[data-account-styles]'))return;
-  const style=element('style');style.dataset.accountStyles='';style.textContent=accountListCss+accountAvatarEffectsCss+'.accounts-global-controls{margin-top:16px;padding-top:12px;border-top:1px solid var(--cle-rule)}.accounts-connections-group{margin-bottom:0}.accounts-auto-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}.accounts-auto-row span{min-width:0}.accounts-auto-row input{appearance:none;position:relative;flex:none;margin:0;width:30px;height:17px;border:1px solid var(--cle-rule-strong);border-radius:999px;background:var(--cle-hover);cursor:pointer}.accounts-auto-row input::before{content:"";position:absolute;width:11px;height:11px;left:2px;top:2px;border-radius:50%;background:var(--cle-muted);transition:transform 120ms ease}.accounts-auto-row input:checked{background:var(--cle-signal)}.accounts-auto-row input:checked::before{transform:translateX(13px);background:#fff}.accounts-auto-row input:focus-visible{outline:2px solid var(--cle-focus);outline-offset:2px}.accounts-auto-row input:disabled{opacity:.5;cursor:default}@media(prefers-reduced-motion:reduce){.accounts-auto-row input::before{transition:none}}';this.shadow.append(style);
+  const style=element('style');style.dataset.accountStyles='';style.textContent=accountListCss+accountAvatarEffectsCss+`
+.accounts-advanced{margin-top:14px;border-radius:12px;background:color-mix(in srgb,var(--cle-hover) 55%,transparent);interpolate-size:allow-keywords}
+.accounts-advanced>summary{display:flex;align-items:center;gap:9px;padding:12px 16px;border-radius:12px;cursor:pointer;font-weight:500;outline:none}
+.accounts-advanced>summary:hover{background:var(--cle-hover)}
+.accounts-advanced>summary:focus-visible{outline:2px solid var(--cle-focus);outline-offset:-2px}
+.accounts-advanced>summary svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;color:var(--cle-muted)}
+.accounts-advanced>summary svg:last-child{margin-left:auto;transform:rotate(90deg)}
+.accounts-advanced[open]>summary svg:last-child{transform:rotate(-90deg)}
+.accounts-global-controls{padding:4px 16px 2px}
+@media(prefers-reduced-motion:no-preference){
+ .accounts-advanced>summary svg:last-child{transition:transform 160ms ease}
+ .accounts-advanced::details-content{height:0;overflow:clip;transition:height 160ms ease,content-visibility 160ms allow-discrete}
+ .accounts-advanced[open]::details-content{height:auto}
+}
+`+'.accounts-connections-group{margin-bottom:0}.accounts-auto-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}.accounts-auto-row span{min-width:0}.accounts-auto-row input{appearance:none;position:relative;flex:none;margin:0;width:30px;height:17px;border:1px solid var(--cle-rule-strong);border-radius:999px;background:var(--cle-hover);cursor:pointer}.accounts-auto-row input::before{content:"";position:absolute;width:11px;height:11px;left:2px;top:2px;border-radius:50%;background:var(--cle-muted);transition:transform 120ms ease}.accounts-auto-row input:checked{background:var(--cle-signal)}.accounts-auto-row input:checked::before{transform:translateX(13px);background:#fff}.accounts-auto-row input:focus-visible{outline:2px solid var(--cle-focus);outline-offset:2px}.accounts-auto-row input:disabled{opacity:.5;cursor:default}@media(prefers-reduced-motion:reduce){.accounts-auto-row input::before{transition:none}}';this.shadow.append(style);
  }
 }

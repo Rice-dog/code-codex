@@ -6,7 +6,7 @@ import {resolve} from 'node:path';
 import {launchFixture} from './browser-fixture.mjs';
 const ui=resolve('packages/explorer-ui'),{build}=createRequire(resolve(ui,'package.json'))('esbuild');
 const out=resolve('artifacts/host-update-probes-test');mkdirSync(out,{recursive:true});
-await build({stdin:{contents:"export * from './src/host-update-probes'; export {NATIVE_DOT_BACKGROUND_CSS} from './src/native-workspace-background';",resolveDir:ui},bundle:true,format:'iife',globalName:'probe',outfile:resolve(out,'probe.js'),define:{__CODE_CODEX_VERSION__:JSON.stringify('0.0.1'),'location.href':JSON.stringify('app://-/index.html'),'location.protocol':JSON.stringify('app:'),'location.host':JSON.stringify('-')}});
+await build({stdin:{contents:"export * from './src/host-update-probes'; export {NATIVE_DOT_BACKGROUND_CSS,NATIVE_WORKSPACE_BACKGROUND_CSS} from './src/native-workspace-background';",resolveDir:ui},bundle:true,format:'iife',globalName:'probe',outfile:resolve(out,'probe.js'),define:{__CODE_CODEX_VERSION__:JSON.stringify('0.0.1'),'location.href':JSON.stringify('app://-/index.html'),'location.protocol':JSON.stringify('app:'),'location.host':JSON.stringify('-')}});
 const manager=`class Manager{getConversation(){} startTurn(){} getStreamRole(){} onNotification(){} onRequest(){} executeTurnStart(){} sendAppServerResponse(){}}`;
 const server=createServer((req,res)=>{res.setHeader('Content-Type',req.url.endsWith('.js')?'text/javascript; charset=utf-8':'text/html; charset=utf-8');
  if(req.url==='/probe.js')res.end(readFileSync(resolve(out,'probe.js')));
@@ -49,8 +49,55 @@ try{
  assert.equal(state('host.dot-background-paint',await run()),'issue');
  await browser.evaluate(`(() => {const s=document.createElement('style');s.id='dot-fixture-css';s.textContent=probe.NATIVE_DOT_BACKGROUND_CSS;document.head.append(s)})()`);
  assert.equal(state('host.dot-background-paint',await run()),'passed');
+ // A painted aria-hidden badge is already mounted. The probe should not wait for another DOM change.
+ assert.equal(await browser.evaluate(`(async()=>{
+  const owner=Symbol.for('code-codex:document-connection-owner:v2');
+  window[owner]={};
+  document.hasFocus=()=>true;
+  try {
+   const batch=await Promise.race([probe.runLiveDotCheck(['host.dot-background-paint']),new Promise(resolve=>requestAnimationFrame(()=>resolve(null)))]);
+   return batch?.checks[0].status;
+  } finally { delete window[owner];delete document.hasFocus; }
+ })()`),'passed');
+ await browser.evaluate(`(()=>{
+  const main=document.querySelector('main'),row=main.parentElement;
+  row.dataset.appShellWorkspace='true';
+  main.insertAdjacentHTML('beforebegin','<div data-app-shell-active-page="false"><div data-app-shell-surface-backing="true" style="height:2px;background:black"></div></div><div data-app-shell-active-page="true"><div data-app-shell-page-surface="true"><div data-app-shell-surface-backing="true" class="pointer-events-none" style="height:2px"></div></div></div>');
+  main.previousElementSibling.firstChild.append(main);
+  document.querySelector('#dot-fixture-css').textContent+='[data-app-shell-surface-backing]::before{content:"";background:black}';
+ })()`);
+ assert.equal(state('host.dot-background-paint',await run()),'issue');
+ await browser.evaluate(`document.querySelector('#dot-fixture-css').textContent+=probe.NATIVE_WORKSPACE_BACKGROUND_CSS`);
+ assert.equal(state('host.dot-background-paint',await run()),'passed');
+ await browser.evaluate(`(()=>{
+  const row=document.querySelector('[data-app-shell-workspace]'),main=document.querySelector('main');
+  row.append(main);row.querySelectorAll('[data-app-shell-active-page]').forEach(n=>n.remove());
+  delete row.dataset.appShellWorkspace;document.querySelector('#dot-fixture-css').textContent=probe.NATIVE_DOT_BACKGROUND_CSS;
+ })()`);
  assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('.composer-wrap')).borderBottomWidth`),'16px');
  assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('.composer-wrap')).borderBottomColor`),'rgba(0, 0, 0, 0)');
+ const setup=await browser.evaluate(`(()=>{
+   const layer=document.createElement('div');
+   layer.className='relative isolate h-full min-h-0 w-full overflow-hidden bg-surface';
+   layer.style.background='black';
+   document.body.append(layer);
+   const sample=()=>probe.observeHostUpdate('surfaces').checks.find(c=>c.id==='host.dot-onboarding-paint')?.status;
+   const results=[];
+   for(const marker of ['<figure data-dot-computer-preview data-dot-copy>Browser</figure>','<h2 id="dot-connector-title">Connect</h2>','<h2 id="dot-notifications-title">Notify</h2>','<h2 id="orbit-introduction-title">Welcome</h2>']){
+    layer.innerHTML='<section class="h-full bg-surface" aria-labelledby="step" style="background:black">'+marker+'<button style="background:white">Continue</button><footer class="bg-surface" style="background:black">Info</footer></section>';
+    results.push(sample(),getComputedStyle(layer.querySelector('button')).backgroundColor);
+   }
+   layer.style.setProperty('background-color','black','important');
+   results.push(sample());
+   layer.style.background='black';
+   document.documentElement.removeAttribute('data-code-codex-custom-background');
+   results.push(getComputedStyle(layer).backgroundColor);
+   document.documentElement.setAttribute('data-code-codex-custom-background','true');
+   layer.remove();
+   return results;
+ })()`);
+ assert.deepEqual(setup,[...Array(4).fill(['passed','rgb(255, 255, 255)']).flat(),'issue','rgb(0, 0, 0)']);
+ checks.push('Dot setup backings and footer clear for computer, connectors, notifications and introduction. Native controls, disabled state and opaque regression checked.');
  assert.equal(state('host.dot-panels-paint',await run()),'manual');
  await browser.evaluate(`(() => {
   const rail=document.querySelector('aside');rail.setAttribute('aria-hidden','true');
@@ -97,6 +144,13 @@ try{
  })()`);
  assert.equal(state('host.dot-panels-paint',await run()),'passed');
  assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('#dot-video')).backgroundColor`),'rgb(0, 0, 0)');
+ await browser.evaluate(`document.querySelector('#dot-tools-fixture').innerHTML='<div data-summary-panel-variant="summary" data-summary-panel-density="default" style="background:black">Other</div>'`);
+ assert.equal(state('host.dot-panels-paint',await run()),'manual');
+ await browser.evaluate(`document.querySelector('#dot-tools-fixture > div').setAttribute('data-dot-sidebar','')`);
+ assert.equal(state('host.dot-panels-paint',await run()),'passed');
+ await browser.evaluate(`document.querySelector('#dot-tools-fixture > div').style.setProperty('background-color','black','important')`);
+ assert.equal(state('host.dot-panels-paint',await run()),'issue');
+ checks.push('Floating Dot sidebar requires an owned panel and the correct opacity, even without a dialog role or ID');
  await browser.evaluate(`document.querySelector('#dot-tools-fixture').remove()`);
  await browser.evaluate(`document.querySelector('.composer-wrap').style.setProperty('border-bottom-color','#171717','important')`);
  const insetOnly=await run();
@@ -123,11 +177,12 @@ try{
  checks.push('Dot visibility stays manual off Dot and differentiates a hidden tree from a visible tree on Dot');
  checks.push('Native Dot transcript, composer fade, bottom inset and profile badge are transparent with an active background; residual border and gradient are detected independently');
  const observe=async(binding,retained,actual,sendBlocked,adapterBinding,nativeRouting)=>{
-  await browser.evaluate(`(()=>{const owner={nativeBinding:'new',retainedAccounts:${JSON.stringify(retained?{nativeBinding:'old'}:null)}};const request=()=>{window.rpc++;throw Error('never call');};request.runtimeIdentity=${JSON.stringify(binding)};window[Symbol.for('code-codex:document-connection-owner:v2')]=owner;window[Symbol.for('code-codex:accounts-capability:v1')]={request};window[Symbol.for('code-codex:multi-account-runtime:v1')]={enabled:true,adapter:{request:{runtimeIdentity:${JSON.stringify(adapterBinding??binding)}},status:()=>({active:true,supported:true,conversationId:'fixture',sendBlocked:${sendBlocked}}),info:{nativeRouting:${nativeRouting??true},selected:{fixture:'api'},nativeRoutes:{fixture:${JSON.stringify(actual)}}}}};})()`);
+  await browser.evaluate(`(()=>{const owner={nativeBinding:'new',retainedAccounts:${JSON.stringify(retained?{nativeBinding:'old'}:null)}};const request=()=>{window.rpc++;throw Error('never call');};request.runtimeIdentity=${JSON.stringify(binding)};window[Symbol.for('code-codex:document-connection-owner:v2')]=owner;window[Symbol.for('code-codex:accounts-capability:v1')]={request};window[Symbol.for('code-codex:multi-account-runtime:v1')]={enabled:true,adapter:{request:{runtimeIdentity:${JSON.stringify(adapterBinding??binding)}},status:()=>({active:true,supported:true,conversationId:'fixture',sendBlocked:${sendBlocked===true||typeof sendBlocked==='string'},error:${JSON.stringify(typeof sendBlocked==='string'?sendBlocked:null)}}),info:{nativeRouting:${nativeRouting??true},selected:{fixture:'api'},nativeRoutes:{fixture:${JSON.stringify(actual)}}}}};})()`);
   return await run();
  };
  for(const [binding,retained,actual,blocked,ownerStatus,routeStatus,adapterBinding,nativeRouting] of [
-  ['new',false,'api',false,'passed','passed'],['new',false,[],false,'passed','issue'],['new',false,'host',true,'passed','issue'],['new',false,'host',false,'passed','issue'],
+  ['new',false,'api',false,'passed','passed'],['new',false,[],false,'passed','issue'],['new',false,'host','ACCOUNT_SELECTION_RESTORING: pending','passed','manual'],
+  ['new',false,'host','ACCOUNT_NATIVE_ROUTE_UNAVAILABLE: failed','passed','issue'],['new',false,'host',true,'passed','issue'],['new',false,'host',false,'passed','issue'],
   ['old',true,'api',false,'manual','manual'],['old',false,'api',false,'issue','manual'],
   ['new',false,'api',false,'issue','manual','old'],['new',false,'host',false,'passed','manual','new',false]]){
   const observed=await observe(binding,retained,actual,blocked,adapterBinding,nativeRouting);
@@ -227,8 +282,8 @@ try{
  for(const id of backgroundIds)assert.equal(state(id),'passed',JSON.stringify(r.checks.find(c=>c.id===id)));
  assert.equal(state('host.market-scroll'),'manual');assert.equal(state('host.split-layout'),'manual');
  const sceneEvidence=r.checks.filter(check=>check.scope==='isolated-mounted-regression'&&check.evidenceFor?.startsWith('host.'));
- assert.equal(sceneEvidence.length,27);
- assert.equal(new Set(sceneEvidence.map(item=>item.evidenceFor)).size,27);
+ assert.equal(sceneEvidence.length,28);
+ assert.equal(new Set(sceneEvidence.map(item=>item.evidenceFor)).size,28);
  for(const item of sceneEvidence){
   assert.equal(item.status,item.evidenceFor==='host.menu-closed-indicators'?'manual':'passed',JSON.stringify(item));
  }
@@ -533,7 +588,18 @@ try{
   const capability=Symbol.for('code-codex:application-menu-capability:v1');
   window[owner]={version:'test'};
   const calls=[];
-  window[capability]={request:async(method,params)=>{calls.push({method,params});return {status:'unchanged'};}};
+  const save=async(method,params)=>{
+   calls.push({method,params});
+   const queue=window[Symbol.for('code-codex:compatibility-live-queue:v1')];
+   const receipt=queue.receipt(params.report);
+   if(queue.receipt('stale')||receipt?.requested.length!==1||receipt?.checks[0]?.id!=='host.market-scroll-action')throw Error('Invalid receipt');
+   return {status:'updated',liveOutcome:'manual',liveChecked:2,liveTotal:3};
+  };
+  window[capability]={request:async(method,params)=>{
+   calls.push({method,params});
+   window[capability].request=save;
+   return {status:'ready',ids:['host.market-scroll-action']};
+  }};
   const button=selector=>document.querySelector('dialog[data-code-codex-application-dialog] div')?.shadowRoot?.querySelector(selector);
   probe.offerLiveDotCheck('cancel-report');
   button('[data-cancel]').click();
@@ -541,45 +607,51 @@ try{
   const cancelled=calls.length;
   probe.offerLiveDotCheck('cancel-report');
   const reoffered=!!document.querySelector('dialog:modal');
-  probe.offerLiveDotCheck('confirm-report',true);
+  probe.offerLiveDotCheck('confirm-report');
   const rail=document.querySelector('aside.app-shell-left-panel');
   rail.innerHTML='<div data-app-action-sidebar-thread-active="true" data-app-action-sidebar-thread-id="same"><button data-interactive-row-button>Original</button></div><div data-app-action-sidebar-thread-active="true" data-app-action-sidebar-thread-id="same"><button data-interactive-row-button>Pinned copy</button></div>';
-  document.querySelector('main').insertAdjacentHTML('beforeend','<div data-codex-composer-root><textarea>Unsent draft</textarea><button data-testid="stop-button">Stop</button></div>');
+  document.querySelector('main').insertAdjacentHTML('beforeend','<div data-codex-composer-root><textarea>Unsent draft</textarea><span data-attachment-id="file"></span><button data-testid="stop-button">Stop</button></div>');
   button('[data-accept]').click();
   await Promise.resolve();
   const showedProgress=Boolean(document.querySelector('[data-compatibility-progress]'));
-  const requestedWhileBusy=calls.length;
-  document.querySelector('[data-testid="stop-button"]').remove();
-  await Promise.resolve();
-  const requestedWithDraft=calls.length;
-  const editor=document.querySelector('[data-codex-composer-root] textarea');
-  editor.value='';
-  editor.dispatchEvent(new InputEvent('input',{bubbles:true}));
   await new Promise(resolve=>setTimeout(resolve,0));
+  const editor=document.querySelector('[data-codex-composer-root] textarea');
+  const preserved=editor.value==='Unsent draft' && !!editor.parentElement.querySelector('[data-attachment-id="file"]') && !!editor.parentElement.querySelector('[data-testid="stop-button"]');
   editor.parentElement.remove();
   const status=document.querySelector('[data-compatibility-progress]')?.shadowRoot?.querySelector('i')?.textContent;
-  return {cancelled,reoffered,calls,showedProgress,requestedWhileBusy,requestedWithDraft,status};
+  const row=document.querySelector('[data-compatibility-progress]').shadowRoot.querySelector('.row');
+  const spacing=getComputedStyle(row).paddingInline;
+  const counted=row.textContent.endsWith('2/3');
+  const duration=row.getRootNode().host.getAnimations().at(-1).effect.getTiming().duration;
+  row.getRootNode().host.remove();
+  return {duration,spacing,counted,cancelled,reoffered,calls,showedProgress,preserved,status};
  })()`);
- assert.deepEqual(consent,{cancelled:0,reoffered:false,showedProgress:true,requestedWhileBusy:0,requestedWithDraft:0,status:'–',calls:[{
+ assert.deepEqual(consent,{duration:9000,spacing:'14px',counted:true,cancelled:0,reoffered:false,showedProgress:true,preserved:true,status:'–',calls:[{
   method:'explorer.host.updates.observe',params:{scope:'live-dot',report:'confirm-report'}
+ },{
+  method:'explorer.host.updates.observe',params:{scope:'live-dot',report:'confirm-report',save:true}
  }]});
- checks.push('Confirmed live navigation waits for Stop and unsent draft, then accepts two rows for the same conversation once');
+ checks.push('Confirmed checks request and save once through the replacement connection while a task, draft and attachment remain');
  const liveDot=await browser.evaluate(`(async()=>{
   const rail=document.querySelector('aside.app-shell-left-panel');
   const main=document.querySelector('main');
   for(const tree of document.querySelectorAll('[data-code-codex-owned][data-placement]'))tree.remove();
-  rail.innerHTML='<div data-app-action-sidebar-thread-active="true" data-app-action-sidebar-thread-id="example"><button data-interactive-row-button aria-current="page">Original</button></div><button data-sidebar-cycle-item data-sidebar-destination="builtin:orbit:example">Dot</button>';
+  rail.innerHTML='<div role="button" data-app-action-sidebar-thread-active="true" data-app-action-sidebar-thread-id="example" aria-current="page">Original</div><button data-sidebar-destination="builtin:orbit:example">Dot</button>';
   const [original,dot]=rail.children;
   const actions=[];
   document.hasFocus=()=>true;
+  let sidebar=false;
+  const conversation=document.createDocumentFragment();
   dot.onclick=()=>{
+    conversation.append(...main.childNodes);
     actions.push('dot');
     original.dataset.appActionSidebarThreadActive='false';
     dot.setAttribute('aria-current','page');
     main.innerHTML='<div class="messaging-root messaging-embedded"></div><button data-orbit-profile-trigger aria-expanded="false">Dot profile</button>';
-    const profile=main.querySelector('[data-orbit-profile-trigger]');
+    if(sidebar)main.insertAdjacentHTML('beforeend','<button data-dot-sidebar aria-expanded="false">Activity</button>');
+    const profile=main.querySelector(sidebar?'button[data-dot-sidebar]':'[data-orbit-profile-trigger]');
     profile.onclick=()=>{
-      const panel=main.querySelector('[data-orbit-profile]');
+      const panel=main.querySelector('[data-orbit-profile],[data-dot-sidebar][data-summary-panel-variant]');
       if(panel){
         actions.push('profile close');
         panel.remove();
@@ -587,33 +659,44 @@ try{
       }else{
         actions.push('profile open');
         profile.setAttribute('aria-expanded','true');
-        main.insertAdjacentHTML('beforeend','<div data-orbit-profile><div data-summary-panel-variant="dynamic-isle" data-summary-panel-density="compact" style="background-color:rgba(0,0,0,0.66)">Profile</div></div>');
+        main.insertAdjacentHTML('beforeend',sidebar
+         ? '<div data-dot-sidebar data-summary-panel-variant="summary" data-summary-panel-density="default" style="background-color:rgba(0,0,0,0.66)">Floating Activity</div>'
+         : '<div data-orbit-profile><div data-summary-panel-variant="dynamic-isle" data-summary-panel-density="compact" style="background-color:rgba(0,0,0,0.66)">Profile</div></div>');
       }
     };
   };
-  original.querySelector('button').onclick=()=>{
+  original.onclick=()=>{
     actions.push('restore');
     dot.removeAttribute('aria-current');
     original.dataset.appActionSidebarThreadActive='true';
-    main.replaceChildren();
+    main.replaceChildren(conversation);
   };
   main.innerHTML='<div data-codex-composer-root><textarea>Unsent draft</textarea></div>';
   const draft=await probe.runLiveDotCheck();
-  main.replaceChildren();
+  main.innerHTML='<div data-codex-composer-root><button data-testid="stop-button">Stop</button></div>';
   document.documentElement.setAttribute('data-code-codex-glow-horizon-background','true');
-  const result=await probe.runLiveDotCheck(['host.dot-tree-visibility','host.dot-panels-paint']);
+  const result=await probe.runLiveWindowChecks(['host.dot-tree-visibility','host.dot-panels-paint']);
+  sidebar=true;
+  original.dataset.appActionSidebarThreadId='local:example-thread';
+  main.insertAdjacentHTML('beforeend','<div data-above-composer-conversation-id="other-thread"></div><div data-codex-composer-root data-composer-placement="thread"><div data-codex-composer contenteditable="true">Draft<img></div></div>');
+  const mismatch=await probe.runLiveDotCheck();
+  main.querySelector('[data-above-composer-conversation-id]').dataset.aboveComposerConversationId='example-thread';
+  const editor=main.querySelector('[data-codex-composer]');
+  const current=await probe.runLiveWindowChecks(['host.dot-tree-visibility','host.dot-panels-paint']);
+  if(!editor.isConnected||editor.textContent!=='Draft'||!editor.querySelector('img'))throw Error('Thread composer lost');
+  main.replaceChildren();
   document.documentElement.removeAttribute('data-code-codex-glow-horizon-background');
-  return {draft:draft.checks[0].status,check:result.checks[0].status,panel:result.checks[1].status,actions,restored:original.dataset.appActionSidebarThreadActive==='true'};
+  return {mismatch:mismatch.checks[0].status,current:current.checks.map(c=>c.status),draft:draft.checks[0].status,check:result.checks[0].status,panel:result.checks[1].status,actions,restored:original.dataset.appActionSidebarThreadActive==='true'};
  })()`);
- assert.deepEqual(liveDot,{draft:'manual',check:'passed',panel:'passed',actions:['dot','profile open','profile close','restore'],restored:true});
- checks.push('Confirmed Dot uses the native destination contract, restores the prior row, and skips an unsent draft');
+ assert.deepEqual(liveDot,{mismatch:'manual',current:['passed','passed'],draft:'manual',check:'passed',panel:'passed',actions:['dot','profile open','profile close','restore','dot','profile open','profile close','restore'],restored:true});
+ checks.push('Dot uses the current sidebar or legacy profile, restores thread-bound drafts and skips unbound input');
  const livePreview=await browser.evaluate(`(async()=>{
   const main=document.querySelector('main');
   main.innerHTML='<header data-app-shell-titlebar="true" data-pip-obstacle="app-shell-header" style="height:26px"></header>';
   const tree=document.createElement('div');
   tree.dataset.codeCodexOwned='true';
   tree.dataset.placement='inline';
-  tree.attachShadow({mode:'open'}).innerHTML='<div class="preview-market-popover"></div><button class="tree-row" data-node-kind="file" aria-selected="true" data-path="sample.txt">Test file</button>';
+  tree.attachShadow({mode:'open'}).innerHTML='<div class="preview-market-popover"></div><button class="tree-row" data-node-kind="file" aria-selected="true" data-path="AGENTS.md">Test file</button>';
   main.before(tree);
   let open=0,close=0;
   tree.shadowRoot.querySelector('button').onclick=()=>{
@@ -621,14 +704,45 @@ try{
     const host=document.createElement('code-codex-main-preview-vlocal');
     host.style.display='block';
     const pane=host.attachShadow({mode:'open'});
-    pane.innerHTML='<div class="tab-strip"><button data-tab-kind="file" data-path="sample.txt">File</button><button data-close-path="sample.txt">Close</button></div><div class="preview-content"><pre class="literal-text">Fixture</pre></div>';
-    pane.querySelector('[data-close-path]').onclick=()=>{close++;host.remove();};
+    pane.innerHTML='<div class="tab-strip"><button data-tab-kind="file" data-path="AGENTS.md">File</button><button data-close-path="AGENTS.md">Close</button></div><div class="preview-content"><div class="view-state loading" aria-busy="true"></div></div>';
+    const pending=pane.querySelector('.loading');
+    requestAnimationFrame(()=>pending.outerHTML='<pre class="literal-text">Fixture</pre>');
+    pane.querySelector('[data-close-path]').onclick=()=>{if(!pending.isConnected)close++;host.remove();};
     main.append(host);
   };
-  const check=await probe.runLiveWindowChecks(['host.preview-titlebar-clearance']);
+  const dotButton=document.querySelector('aside [data-sidebar-destination^="builtin:orbit:"]');
+  dotButton.click();
+  const draft=document.createElement('div');
+  draft.innerHTML='<div data-codex-composer-root><textarea>draft</textarea></div>';
+  main.append(draft);
+  const blocked=await probe.runLiveWindowChecks(['host.preview-titlebar-clearance']);
+  if(blocked.reason!=='draft'||dotButton.ariaCurrent!=='page')throw Error('Unbound Dot draft was not preserved');
+  draft.remove();
+  const first=await probe.runLiveWindowChecks(['host.preview-titlebar-clearance']);
+  if(dotButton.ariaCurrent!=='page')throw Error('Dot not restored after preview');
+  document.querySelector('aside [data-app-action-sidebar-thread-id]').click();
+  if(first.checks[0].status!=='passed')throw Error('Legacy preview check failed');
+  tree.compatibilityPreviewReady=false;
+  tree.dataset.state='loading';
+  tree.openCompatibilityPreview=(index,path)=>{
+    if(!tree.compatibilityPreviewReady||index!==3||path!=='AGENTS.md')throw Error('Stale or unavailable file');
+    tree.shadowRoot.querySelector('[data-index="3"]').click();
+  };
+  requestAnimationFrame(()=>{
+    const file=tree.shadowRoot.querySelector('button');
+    file.dataset.index='3';
+    file.ariaSelected='false';
+    file.insertAdjacentHTML('beforebegin','<button class="tree-row" data-node-kind="file" data-inaccessible="true" data-path="locked.md"></button><button class="tree-row" data-node-kind="file" data-change="deleted" data-path="gone.md"></button>');
+    tree.compatibilityPreviewReady=true;
+    tree.dataset.state='ready';
+  });
+  main.insertAdjacentHTML('beforeend','<form><div data-codex-composer-root><textarea></textarea><button data-testid="stop-button">Stop</button></div><span data-attachment-id="file"></span></form>');
+  const check=await probe.runLiveWindowChecks(['host.preview-titlebar-clearance','host.dot-tree-visibility','host.live-appearance-setting','host.settings-paint']);
+  if(!main.querySelector('form [data-attachment-id]'))throw Error('Attachment lost');
+  main.querySelector('form').remove();
   return {open,close,checks:check.checks.map(({id,status})=>({id,status}))};
  })()`);
- assert.deepEqual(livePreview,{open:1,close:1,checks:[{id:'host.preview-titlebar-clearance',status:'passed'}]});
+ assert.deepEqual(livePreview,{open:2,close:2,checks:[{id:'host.preview-titlebar-clearance',status:'passed'},{id:'host.dot-tree-visibility',status:'manual'},{id:'host.settings-paint',status:'manual'},{id:'host.live-appearance-setting',status:'manual'}]});
  checks.push('Confirmed native preview opens the selected file through the file-tree row and closes just the test tab');
  const liveAppearance=await browser.evaluate(`(async()=>{
   const tree=[...document.querySelectorAll('[data-code-codex-owned="true"]')].find(e=>e.shadowRoot?.querySelector('.preview-market-popover'));
@@ -639,6 +753,8 @@ try{
     return {status:'passed',detail:'Restored'};
   };
   const original=document.querySelector('[data-app-action-sidebar-thread-id]');
+  original.removeAttribute('aria-current');original.removeAttribute('role');
+  original.innerHTML='<button data-interactive-row-button>Original</button>';
   const bar=document.createElement('div');
   bar.dataset.appShellApplicationMenuBar='true';
   bar.dataset.appShellActivePage='true';
@@ -679,19 +795,19 @@ try{
   const valid=await probe.runLiveWindowChecks(['host.live-appearance-setting','host.live-background-switch']);
   const idleCalls=calls.splice(0);
   document.querySelector('main').insertAdjacentHTML('beforeend','<div data-codex-composer-root><button data-testid="stop-button">Stop</button></div>');
+  document.querySelector('main').insertAdjacentHTML('beforeend','<div data-above-composer-conversation-id="example-thread"></div><div data-codex-composer-root data-composer-placement="thread"><div data-codex-composer contenteditable="true">Draft<img></div></div>');
   const active=await probe.runLiveWindowChecks(['host.live-appearance-setting','host.live-background-switch']);
   const activeCalls=calls.splice(0);
-  document.querySelector('[data-codex-composer-root]').remove();
   tree.checkCompatibilityAppearance=async kind=>{
     calls.push(kind);
     if(kind==='background')throw Error('Fixture failure before dependent views');
     return {status:'passed',detail:'Restored'};
   };
-  const partial=await probe.runLiveWindowChecks(['host.live-appearance-setting','host.live-background-switch','host.market-scroll']);
+  const partial=await probe.runLiveWindowChecks(['host.live-appearance-setting','host.live-background-switch','host.market-scroll-action']);
   const afterFailureCalls=calls.splice(0);
   const restored=original.dataset.appActionSidebarThreadActive==='true';
   bar.hidden=true;
-  const failedReturn=await probe.runLiveWindowChecks(['host.live-appearance-setting','host.market-scroll']);
+  const failedReturn=await probe.runLiveWindowChecks(['host.live-appearance-setting','host.market-scroll-action']);
   original.hidden=false;
   original.dataset.appActionSidebarThreadActive='true';
   document.querySelector('main').replaceChildren();
@@ -716,9 +832,9 @@ try{
    afterFailureCalls,partial:partial.checks.map(({id,status})=>[id,status]),restored,
    failedReturn:failedReturn.checks.map(({id,status})=>[id,status]),homeCalls,homeReturn:homeReturn.checks.map(c=>c.status)};
  })()`);
- assert.deepEqual(liveAppearance,{idleCalls:['background','native-back','settings'],checks:['host.live-background-switch','host.live-appearance-setting'],activeCalls:[],activeChecks:0,
-  afterFailureCalls:['background','native-back','settings'],partial:[['host.live-background-switch','issue'],['host.live-appearance-setting','passed'],['host.market-scroll','manual']],restored:true,
-  failedReturn:[['host.live-appearance-setting','issue'],['host.market-scroll','manual']],
+ assert.deepEqual(liveAppearance,{idleCalls:['background','native-back','settings'],checks:['host.live-background-switch','host.live-appearance-setting'],activeCalls:['background','native-back','settings'],activeChecks:2,
+  afterFailureCalls:['background','native-back','settings'],partial:[['host.market-scroll-action','manual'],['host.live-background-switch','issue'],['host.live-appearance-setting','passed']],restored:true,
+  failedReturn:[['host.market-scroll-action','manual'],['host.live-appearance-setting','issue']],
   homeCalls:['native-home','native-original-row','settings'],homeReturn:['passed']});
  checks.push('The active shell Back wins over in-page buttons. When it is unavailable, native Home exposes the original conversation row and restores the exact conversation. Failed steps preserve later results.');
  const result={scope:'isolated browser fixtures; not real-host acceptance',passed:checks.length,checks};writeFileSync(resolve(out,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));

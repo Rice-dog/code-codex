@@ -82,6 +82,7 @@ pub struct Worker {
     retiring:std::sync::atomic::AtomicBool,
     auth_transition:std::sync::atomic::AtomicBool,
     login_watch: std::sync::Mutex<Option<LoginWatch>>,
+    pub(super) credential_lane: Mutex<()>,
     credential_refresh:std::sync::Mutex<(u64,u64)>,
     retained_home_lease: std::sync::RwLock<Option<Arc<std::fs::File>>>,
     selection:std::sync::RwLock<Option<String>>,
@@ -98,6 +99,9 @@ pub struct Worker {
     #[cfg(test)] fixture:Option<std::path::PathBuf>,
 }
 impl Worker {
+    pub(super) fn login_pending(&self) -> bool {
+        self.auth_transition.load(Ordering::Acquire)
+    }
     pub(super) fn watch_login(&self, id: String, notification: Option<LoginNotification>) {
         *self.login_watch.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
             notification.map(|notification| LoginWatch { id, notification });
@@ -261,7 +265,7 @@ impl Worker {
             });
         }
         let worker = Arc::new(Self {
-            health:super::worker_health::Health::default(),lifecycle:tokio::sync::RwLock::new(()),health_gate:Mutex::new(()),replacement:std::sync::RwLock::new(None),home:home.to_owned(),sqlite:sqlite.to_owned(),retiring:std::sync::atomic::AtomicBool::new(false),auth_transition:std::sync::atomic::AtomicBool::new(false),login_watch:Default::default(),credential_refresh:std::sync::Mutex::new((0,0)),
+            health:super::worker_health::Health::default(),lifecycle:tokio::sync::RwLock::new(()),health_gate:Mutex::new(()),replacement:std::sync::RwLock::new(None),home:home.to_owned(),sqlite:sqlite.to_owned(),retiring:std::sync::atomic::AtomicBool::new(false),auth_transition:std::sync::atomic::AtomicBool::new(false),login_watch:Default::default(),credential_lane:Mutex::new(()),credential_refresh:std::sync::Mutex::new((0,0)),
             retained_home_lease:std::sync::RwLock::new(None),
             selection:std::sync::RwLock::new(None),
             auth_source: std::sync::RwLock::new(None),
@@ -298,8 +302,10 @@ impl Worker {
                 };
                 worker.evidence.stdout();
                 if message["method"] == "account/login/completed" {
-                    worker.auth_transition.store(false, Ordering::Release);
                     let mut watch = worker.login_watch.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    if watch.as_ref().is_none_or(|v|message["params"]["loginId"].as_str()==Some(&v.id)) {
+                        worker.auth_transition.store(false, Ordering::Release);
+                    }
                     if let Some(success) = consume_login(&mut watch, &message["params"]) {
                         crate::runtime_log::record("accounts", "account.oauth", if success { "completed" } else { "rejected" },
                             json!({"backendInstance":worker.evidence.id,"taskSent":false}));

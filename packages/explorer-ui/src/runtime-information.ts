@@ -13,11 +13,11 @@ interface Listing { runs: Run[]; currentRun: string; storageError?: string; }
 interface LogConnection { request?: Request | undefined; sending?: Promise<void>; syncError: string; timer?: ReturnType<typeof setInterval>; }
 // A same-version reinjection may reuse the registered element class but replace the menu.
 // Both module instances must use the latest authenticated connection and a single pump.
-const connectionKey=Symbol.for("code-codex:runtime-log-connection:v2");
+const connectionKey=Symbol.for("code-codex:runtime-log-connection:v3");
 const connectionHost=window as unknown as Record<symbol,LogConnection|undefined>;
-// v1's non-configurable dispatcher only allows list/read/append. A live upgrade must
+// Older dispatchers cannot reveal log files. A live upgrade must
 // retire its pump and adopt a fresh restricted capability, rather than bypass its gate.
-const legacyConnection=connectionHost[Symbol.for("code-codex:runtime-log-connection:v1")];
+for(const legacyConnection of [connectionHost[Symbol.for("code-codex:runtime-log-connection:v1")],connectionHost[Symbol.for("code-codex:runtime-log-connection:v2")]])
 if(legacyConnection){
   clearInterval(legacyConnection.timer);delete legacyConnection.timer;
   if(Object.getOwnPropertyDescriptor(legacyConnection,"request")?.set)legacyConnection.request=undefined;
@@ -27,7 +27,7 @@ if (!Object.getOwnPropertyDescriptor(connection,"request")?.get) {
   // Share a logging-only dispatcher, never the general authenticated Bridge capability.
   let send=connection.request;
   const loggingRequest:Request=(method,params)=>{
-    if(!["explorer.runtime.list","explorer.runtime.read","explorer.runtime.append","explorer.runtime.check"].includes(method))
+    if(!["explorer.runtime.list","explorer.runtime.read","explorer.runtime.append","explorer.runtime.check","explorer.runtime.open"].includes(method))
       return Promise.reject(new Error("The shared logging connection only supports runtime information."));
     if(!send)return Promise.reject(new Error("The native logging connection is unavailable."));
     return send(method,params);
@@ -150,7 +150,7 @@ export async function openRuntimeInformation(): Promise<void> {
   shadow.innerHTML = `<style>
     :host{display:block;box-sizing:border-box;width:100%;height:100%;font:13px/1.5 system-ui;color:inherit;background:transparent}
     :host::backdrop{background:#0005}*{box-sizing:border-box}section{height:100%;display:flex;flex-direction:column}header{padding:18px 20px;border-bottom:1px solid #8883;display:flex;justify-content:space-between;align-items:center}h2{margin:0;font-size:18px}button,select,input{font:inherit;color:inherit;border:1px solid #8885;border-radius:7px;background:transparent;padding:7px 10px}button{cursor:pointer}button:hover{background:#8882}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #408cda;outline-offset:2px}.tools{display:flex;gap:8px;padding:12px 20px;flex-wrap:wrap}input{flex:1;min-width:140px}select{max-width:100%}.summary{padding:0 20px 12px;color:var(--text-secondary,#777)}.events{flex:1;overflow:auto;padding:0 20px 20px}.event{display:grid;grid-template-columns:85px 130px 1fr;gap:12px;padding:10px 0;border-bottom:1px solid #8882}.time{font:12px/1.5 ui-monospace,monospace;color:var(--text-secondary,#777)}.source{color:var(--text-secondary,#777);overflow-wrap:anywhere}strong{font-weight:600}.detail{margin-top:3px;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace}.failed{color:#d45252}footer{padding:10px 20px;border-top:1px solid #8883;color:var(--text-secondary,#777)}@media(prefers-color-scheme:dark){:host{background:var(--surface-primary,#202020);color:var(--text-default,#eee)}}@media(max-width:600px){.event{grid-template-columns:72px 1fr}.source{grid-column:2}.body{grid-column:1/-1}}
-    </style><section><header><h2>Runtime Information</h2><button class="close" aria-label="Close runtime information">✕</button></header><div class="tools"><select aria-label="Run"></select><input type="search" placeholder="Filter events" aria-label="Filter events"><button class="refresh">Refresh</button><button class="checks">Run Checks</button><button class="copy">Copy Details</button><button class="export">Export</button></div><div class="summary" role="status">Loading…</div><div class="events" tabindex="0" aria-label="Runtime events"></div><footer><button class="older">Load Older Events</button> Latest 10 runs · Maximum 5 MB per run · Oldest events are removed when the limit is reached.</footer></section>`;
+    </style><section><header><h2>Runtime Information</h2><button class="close" aria-label="Close runtime information">✕</button></header><div class="tools"><select aria-label="Run"></select><input type="search" placeholder="Filter events" aria-label="Filter events"><button class="refresh">Refresh</button><button class="checks">Run Checks</button><button class="copy">Copy Details</button><button class="reveal">Show in Folder</button></div><div class="summary" role="status">Loading…</div><div class="events" tabindex="0" aria-label="Runtime events"></div><footer><button class="older">Load Older Events</button> Latest 10 runs · Maximum 5 MB per run · Oldest events are removed when the limit is reached.</footer></section>`;
   const languageCleanup=localizeOwnedUi(shadow);
   document.body.append(host); host.showModal();
   const select = shadow.querySelector("select")!;
@@ -169,7 +169,7 @@ export async function openRuntimeInformation(): Promise<void> {
     const scrollTop = container.scrollTop;
     const following = container.scrollHeight - container.scrollTop - container.clientHeight < 30;
     container.replaceChildren();
-    // Bound DOM work; Copy/Export always contains the complete retained log.
+    // Bound DOM work; Copy always contains the complete retained log.
     for (const event of matching.slice(-visibleLimit)) {
       const row = document.createElement("div"); row.className = "event";
       const time = document.createElement("span"); time.className="time"; time.textContent=`+${event.elapsedMs} ms`;
@@ -233,8 +233,8 @@ export async function openRuntimeInformation(): Promise<void> {
     } catch(error){runtimeEvent("renderer-health","support checks","failed",runtimeErrorDetails(error));summary.textContent=error instanceof Error ? redactRuntimeText(error.message) : "Support checks failed.";}
     finally{checks.disabled=false;}
   });
-  shadow.querySelector(".copy")!.addEventListener("click",async()=>{try {if(!await load()){summary.textContent+=' · '+translate('Copy cancelled: the selected log could not be refreshed.');return;} await navigator.clipboard.writeText(`${translate("Code-Codex runtime information")}\n${summary.textContent}\nLanguage: ${JSON.stringify(languageDiagnostics())}\n${text}`);summary.textContent="Complete retained log copied.";} catch {summary.textContent="Clipboard unavailable. Use Export to save the complete log.";}});
-  shadow.querySelector(".export")!.addEventListener("click",async()=>{if(!await load()){summary.textContent+=' · '+translate('Export cancelled: the selected log could not be refreshed.');return;}const url=URL.createObjectURL(new Blob([text],{type:"application/x-ndjson;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download=`CodeCodex-runtime-${select.value}.jsonl`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+  shadow.querySelector(".copy")!.addEventListener("click",async()=>{try {if(!await load()){summary.textContent+=' · '+translate('Copy cancelled: the selected log could not be refreshed.');return;} await navigator.clipboard.writeText(`${translate("Code-Codex runtime information")}\n${summary.textContent}\nLanguage: ${JSON.stringify(languageDiagnostics())}\n${text}`);summary.textContent="Complete retained log copied.";} catch {summary.textContent="Clipboard unavailable. Use the run-folder button to open the complete log.";}});
+  shadow.querySelector(".reveal")!.addEventListener("click",async()=>{try {if(!select.value||!connection.request)throw new Error("The native logging connection is unavailable.");await connection.request("explorer.runtime.open",{id:select.value});}catch(error){summary.textContent=error instanceof Error?redactRuntimeText(error.message):translate("Could not open the runtime information folder.");}});
   const refreshTimer = setInterval(()=>{if (select.value===currentRun) void load();},3000);
   await refresh();
 }

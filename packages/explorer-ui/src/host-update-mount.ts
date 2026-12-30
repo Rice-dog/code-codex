@@ -13,3 +13,12 @@ export function canRetainWorkspaceMount(tree: HTMLElement, width: number, forceD
   return rails.length === 1 && !!rail && rail.checkVisibility({checkVisibilityCSS:true}) &&
     Boolean(rail.compareDocumentPosition(tree) & Node.DOCUMENT_POSITION_FOLLOWING);
 }
+
+export const NATIVE_PAGE_SLOT = ':is([data-app-shell-active-page],[data-app-shell-shared-local-frame="true"])';
+
+/** Anchor before the whole page stack so an earlier cached page can become visible synchronously. */
+export function workspaceAnchor(row: Element, workspace: Element): Element {
+  return workspace.matches(NATIVE_PAGE_SLOT)
+    ? row.querySelector(`:scope > aside.app-shell-left-panel ~ ${NATIVE_PAGE_SLOT}`) ?? workspace
+    : workspace;
+}

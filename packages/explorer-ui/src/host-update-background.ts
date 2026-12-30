@@ -1,16 +1,16 @@
 import {UPDATE_MOUNT_READY} from './host-update-mount';
 import {inspectComposerBackdrop} from './native-composer-backdrop';
 import {inspectSidePanelOpacity} from './native-side-panel-opacity';
-import {nativeSettingsBackgroundCss} from './native-background-surfaces';
+import {nativeSettingsBackgroundCss,NATIVE_SETTINGS_PAGE,NATIVE_SETTINGS_PANEL} from './native-background-surfaces';
 import {NativePaintTargets} from './native-paint-targets';
-import {CONVERSATION_TRANSPARENCY_SELECTOR,NATIVE_CONVERSATION_TOP_FADE_SELECTOR,NATIVE_DOT_BACKINGS,NATIVE_DOT_BROWSER_BACKING,NATIVE_DOT_COMPOSER_INSET,NATIVE_DOT_COMPOSER_PAINT,NATIVE_DOT_CUSTOMIZE,NATIVE_DOT_EDITOR,NATIVE_DOT_EDITOR_SCRIM,NATIVE_DOT_PAINT_SCOPE,NATIVE_DOT_PROFILE_PAINT,NATIVE_DOT_TOOL_DECORATION,NATIVE_DOT_TRANSCRIPT,NATIVE_DOT_TOP_FADE,NATIVE_SHELL_FADE,NATIVE_PAGE_FRAME_SELECTOR,NATIVE_TURN_CHANGE_CARD_SELECTOR,NATIVE_TURN_CHANGE_ROW_SELECTOR,NATIVE_WORKSPACE_BACKING_SELECTOR,NATIVE_WORKSPACE_SELECTOR} from './native-workspace-background';
+import {CONVERSATION_TRANSPARENCY_SELECTOR,NATIVE_CONVERSATION_TOP_FADE_SELECTOR,NATIVE_DOT_BACKINGS,NATIVE_DOT_BROWSER_BACKING,NATIVE_DOT_COMPOSER_INSET,NATIVE_DOT_COMPOSER_PAINT,NATIVE_DOT_CUSTOMIZE,NATIVE_DOT_EDITOR,NATIVE_DOT_EDITOR_SCRIM,NATIVE_DOT_PAINT_SCOPE,NATIVE_DOT_PROFILE_PAINT,NATIVE_DOT_TOOL_DECORATION,NATIVE_DOT_TRANSCRIPT,NATIVE_DOT_TOP_FADE,NATIVE_SHELL_FADE,NATIVE_PAGE_FRAME_SELECTOR,NATIVE_TURN_CHANGE_CARD_SELECTOR,NATIVE_TURN_CHANGE_ROW_SELECTOR,NATIVE_WORKSPACE_SELECTOR} from './native-workspace-background';
 import {BACKGROUND_SURFACE_ATTRIBUTES} from './components/styles/background-surfaces';
-import {unexpectedPaint} from './host-paint-inspection';
-import {activePageElements,SPLIT_MAIN_VIEW_SELECTOR,SPLIT_MAIN_FRAME_SELECTOR} from './adapters/codex-26.715';
+import {unexpectedPaint,workspaceBackings} from './host-paint-inspection';
+import {activePageElements,MAIN_SURFACE_SELECTOR,SPLIT_MAIN_VIEW_SELECTOR,SPLIT_MAIN_FRAME_SELECTOR} from './adapters/codex-26.715';
 import {inspectNavigationDestination, inspectConversationToolbar, inspectSecondaryPaint, inspectSecondaryPaintCoverage, inspectToolbarPanelPaint} from './host-navigation-inspection';
 import {inspectClosedMenuIndicators} from './host-update-feature-inspection';
 import {nativeMenuCheckSvg} from './components/menu-check';
-import {NATIVE_DOT_BACKGROUND_CSS} from './native-workspace-background';
+import {DOT_SETUP_MARKERS,NATIVE_SECONDARY_PAINT_SCOPE,NATIVE_DOT_BACKGROUND_CSS} from './native-workspace-background';
 import {isNativeDotView} from './host/native-dot-view';
 import {inspectPreviewTitlebarClearance} from './host/native-preview-titlebar';
 import {BackgroundHoverPreview} from './components/background-hover-preview';
@@ -30,7 +30,7 @@ const sceneTargets = [
   'host.workspace-backing-paint','host.toolbar-summary','host.toolbar-share-paint','host.toolbar-summary-paint',
   'host.toolbar-tabs-paint','host.menu-closed-indicators','host.nav-page-header','host.nav-page-edge',
   'host.nav-page-content','host.nav-region-paint','host.side-panel-paint',
-  'host.dot-tree-visibility','host.dot-background-paint','host.dot-panels-paint',
+  'host.dot-tree-visibility','host.dot-onboarding-paint','host.dot-background-paint','host.dot-panels-paint',
   'host.preview-titlebar-clearance',
 ] as const;
 
@@ -43,7 +43,7 @@ export function mountedExplorer(): HTMLElement | undefined {
 export async function waitForUpdateMount(expectedVersion: string): Promise<void> {
   const ready = () => {
     const owner = Reflect.get(window, Symbol.for('code-codex:document-connection-owner:v2'));
-    return owner?.version === expectedVersion && !owner.pending && !!mountedExplorer();
+    return owner?.version === expectedVersion && !owner.pending && (isNativeDotView() || !!mountedExplorer());
   };
   if (ready()) return;
   // The existing native probe also has a deadline. This earlier limit only
@@ -100,13 +100,10 @@ export function inspectTreeTopAlignment(tree: HTMLElement | undefined): ProbeRes
 export function inspectWorkspaceBackingPaint(doc: Document, main: Element | undefined, tree: HTMLElement | undefined): ProbeResult {
   const root = doc.documentElement;
   const workspace = main?.closest(NATIVE_WORKSPACE_SELECTOR);
-  const backings = workspace ? [...workspace.children].filter(el=>el.matches(NATIVE_WORKSPACE_BACKING_SELECTOR)
-    && el.getBoundingClientRect().width>0 && el.getBoundingClientRect().height>0) : [];
-  if (!BACKGROUND_SURFACE_ATTRIBUTES.some(attribute=>root.hasAttribute(attribute))
-      || !main || backings.length!==1) {
+  const nodes = workspace ? workspaceBackings(workspace) : [];
+  if (!root.matches(NATIVE_SECONDARY_PAINT_SCOPE) || !main || nodes.length!==1) {
     return {status:'manual',detail:'An active background and a unique mounted native workspace backing are required.'};
   }
-  const nodes = backings.slice();
   if (root.hasAttribute('data-code-codex-ui-mask-active')) {
     const style = doc.defaultView!.getComputedStyle(root);
     if (style.getPropertyValue('--code-codex-mask-conversation').trim()==='0') nodes.push(main);
@@ -170,7 +167,32 @@ function paintResult(nodes: Element[], label: string, includeBottomBorder = fals
     : {status:'passed',detail:`No extra paint on ${label}.`};
 }
 
-const visibleDotPaint = (node: Element) => node.getBoundingClientRect().width > 0 && node.checkVisibility({checkVisibilityCSS:true});
+export const visibleDotPaint = (node: Element) => node.getBoundingClientRect().width > 0 && node.checkVisibility({checkVisibilityCSS:true});
+
+export function dotSetupRoot(doc:Document):Element|undefined {
+  const marker=activePageElements(doc,DOT_SETUP_MARKERS).find(node=>!node.closest('[inert],[role="dialog"],[popover]')&&visibleDotPaint(node));
+  return marker?.closest('section.h-full,div.isolate.h-full')??undefined;
+}
+
+function outerPaint(node:Element):ProbeResult|undefined {
+  const main=node.closest(MAIN_SURFACE_SELECTOR);
+  if (!main?.closest(NATIVE_WORKSPACE_SELECTOR)) return;
+  const result=inspectWorkspaceBackingPaint(node.ownerDocument,main,undefined);
+  return result.status==='passed'?undefined:result;
+}
+
+export function inspectDotSetup(doc:Document):ProbeResult {
+  const stage=dotSetupRoot(doc);
+  if(!stage||!doc.documentElement.matches(NATIVE_SECONDARY_PAINT_SCOPE))
+    return {status:'manual',detail:'Dot setup with a background has not been observed. No permissions were changed.'};
+  const nodes=[stage,...stage.querySelectorAll('footer')];
+  const bounds=stage.getBoundingClientRect();
+  for(let parent=stage.parentElement;parent&&!parent.matches('body,main,[data-app-shell-main-pane]');parent=parent.parentElement){
+    const r=parent.getBoundingClientRect();
+    if(r.width>=bounds.width*.9&&r.height>=bounds.height*.9)nodes.push(parent);
+  }
+  return outerPaint(stage) ?? paintResult(nodes,'Dot setup page, outer backings and footer');
+}
 
 export function inspectDotBackgroundPaint(doc: Document): ProbeResult {
   if (!doc.documentElement.matches(NATIVE_DOT_PAINT_SCOPE)) {
@@ -187,13 +209,15 @@ export function inspectDotBackgroundPaint(doc: Document): ProbeResult {
     [NATIVE_DOT_COMPOSER_INSET, 'Dot composer bottom inset', true],
   ] as const;
   const results = parts.map(([selector,label,includeBottomBorder]) => paintResult(activePageElements(doc,selector).filter(visibleDotPaint),label,includeBottomBorder));
+  const outer = outerPaint(transcripts[0]!);
+  if (outer) results.push(outer);
   const top = activePageElements(doc,`:is(${NATIVE_DOT_TOP_FADE},${NATIVE_SHELL_FADE})`).filter(visibleDotPaint);
   if (top.length) results.push(paintResult(top,'Dot top fade'));
   const issues = results.filter(result => result.status === 'issue');
   if (issues.length) return {status:'issue',detail:issues.map(result => result.detail).join(' ')};
   const missing = results.filter(result => result.status === 'manual');
   if (missing.length) return {status:'manual',detail:missing.map(result => result.detail).join(' ')};
-  return {status:'passed',detail:'The native Dot transcript, composer decoration, composer bottom inset and profile badge add no unwanted paint.'};
+  return {status:'passed',detail:'The native Dot page, transcript, composer decoration, composer bottom inset and profile badge add no unwanted paint.'};
 }
 
 export function inspectDotTree(doc: Document): ProbeResult {
@@ -205,11 +229,15 @@ export function inspectDotTree(doc: Document): ProbeResult {
     : {status:'passed',detail:'The active native Dot conversation has no visible file tree.'};
 }
 
+export function visibleDotPanels(doc: Document) {
+  return activePageElements<HTMLElement>(doc,`:is(${NATIVE_DOT_CUSTOMIZE},${NATIVE_DOT_EDITOR})`).filter(visibleDotPaint);
+}
+
 export function inspectDotPanelsPaint(doc: Document): ProbeResult {
   if (!doc.documentElement.matches(NATIVE_DOT_PAINT_SCOPE)) {
     return {status:'manual',detail:'An active background and native Dot conversation are required.'};
   }
-  const surfaces = activePageElements(doc,`:is(${NATIVE_DOT_CUSTOMIZE},${NATIVE_DOT_EDITOR})`).filter(visibleDotPaint);
+  const surfaces = visibleDotPanels(doc);
   const backings = activePageElements(doc,`:is(${NATIVE_DOT_TOOL_DECORATION},${NATIVE_DOT_BROWSER_BACKING},${NATIVE_DOT_EDITOR_SCRIM})`).filter(visibleDotPaint);
   if (!surfaces.length && !backings.length) return {status:'manual',detail:'Open a native Dot panel to inspect its paint.'};
   const paint = paintResult(backings,'Dot editor and tool decoration');
@@ -232,9 +260,11 @@ export function inspectDotPanelsPaint(doc: Document): ProbeResult {
 export function inspectSettingsPaint(doc:Document): ProbeResult {
   const root = doc.documentElement;
   const active = BACKGROUND_SURFACE_ATTRIBUTES.some(attribute=>root.hasAttribute(attribute));
-  const targets = [...doc.querySelectorAll('main [data-app-shell-focus-area="main"] [class~="electron:bg-surface"][class*="rounded-tl-lg"]')]
-    .filter(el => el.getBoundingClientRect().width>0 && el.getBoundingClientRect().height>0 && !el.closest('[data-app-shell-active-page="false"]'));
+  const targets = activePageElements(doc,`main :is(${NATIVE_SETTINGS_PANEL},${NATIVE_SETTINGS_PAGE})`)
+    .filter(el => el.getBoundingClientRect().width>0 && el.getBoundingClientRect().height>0);
   if (!active || !targets.length) return {status:'manual',detail:'An active supported background and a mounted native Settings shell are required for live paint validation.'};
+  const outer = outerPaint(targets[0]!);
+  if (outer) return outer;
   const painted = unexpectedPaint(targets);
   return {status:painted.length?'issue':'passed',detail:painted.length?`Unexpected Settings shell paint: ${painted.join(' | ')}`:'The mounted Settings shell and generated layers are transparent.'};
 }
@@ -278,6 +308,8 @@ function dotEvidence(doc:Document, stage:HTMLElement, evidence:(id:string,result
   addStyle(doc,NATIVE_DOT_BACKGROUND_CSS);
   const sample=doc.createElement('section');
   sample.innerHTML=`<section><aside class="app-shell-left-panel"><button data-sidebar-cycle-item data-sidebar-destination="builtin:orbit:sample" aria-current="page">Dot</button></aside>
+    <div data-app-shell-workspace-row="true"><div data-app-shell-active-page="true"><div data-app-shell-page-surface="true">
+    <div data-app-shell-surface-backing="true" class="pointer-events-none contract-viewport contract-backing"></div>
     <main class="main-surface">
       <div aria-hidden="true" class="contract-top pointer-events-none w-[anchor-size(width)] bg-[image:var(--app-shell-content-fade)]"></div>
       <div data-app-shell-main-pane="true"><div class="messaging-root messaging-embedded contract-paint">
@@ -287,7 +319,7 @@ function dotEvidence(doc:Document, stage:HTMLElement, evidence:(id:string,result
       <div class="group/orbit-profile"><button data-orbit-profile-trigger aria-expanded="false">Dot</button><button class="group/edit-appearance">Edit</button><div class="isolate">
         <span aria-hidden="true" class="pointer-events-none absolute bg-surface contract-viewport contract-paint" style="display:block;width:50px"></span>
       </div></div>
-    </main></section>
+    </main></div></div></div></section>
     <div class="codex-dialog-overlay contract-paint" data-state="open">
       <div class="codex-dialog bg-surface contract-paint" role="dialog" aria-modal="true" data-state="open">
         <div role="group" aria-label="Characters" class="grid"><button aria-pressed="true">Character</button><button aria-pressed="false">Other</button></div>
@@ -300,6 +332,12 @@ function dotEvidence(doc:Document, stage:HTMLElement, evidence:(id:string,result
   try {
     evidence('host.dot-tree-visibility',inspectDotTree(doc));
     evidence('host.dot-background-paint',inspectDotBackgroundPaint(doc));
+    const wizard=doc.createElement('div');
+    wizard.className='isolate h-full w-full overflow-hidden bg-surface contract-paint';
+    wizard.innerHTML='<section class="h-full bg-surface contract-paint" aria-labelledby="dot-connector-title"><h2 id="dot-connector-title">Connect</h2><footer class="bg-surface contract-paint">Next</footer></section>';
+    sample.querySelector('main')!.append(wizard);
+    evidence('host.dot-onboarding-paint',inspectDotSetup(doc));
+    wizard.remove();
     const overlay=sample.lastElementChild!;
     sample.firstElementChild!.setAttribute('aria-hidden','true');
     sample.firstElementChild!.setAttribute('inert','');
@@ -484,6 +522,7 @@ export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLEle
     addStyle(doc,nativeSettingsBackgroundCss(backgroundAttribute));
     addStyle(doc,`body {margin:0} .contract-view {width:260px} .MainContentFrame-contract {width:700px}
       .contract-viewport {height:20px} .contract-paint {background-color:#272727}
+      .contract-backing::before {content:'';background:black}
       .contract-footer::before {content:'';background-image:linear-gradient(black, transparent)}
       .contract-top {width:100%;height:40px;background-image:var(--app-shell-content-fade,linear-gradient(black,transparent))}`);
     doc.documentElement.setAttribute('data-code-codex-ui-mask-active','');
@@ -528,6 +567,7 @@ export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLEle
       summary.dataset.summaryPanelVariant='summary';
       summary.dataset.summaryPanelDensity='comfortable';
       summary.style.cssText='position:absolute;top:20px;left:390px;width:180px;height:100px';
+      summary.innerHTML='<header class="sticky bg-surface-elevated-secondary contract-paint">Changes</header>';
       doc.body.append(summary);
       const toolbar=inspectConversationToolbar(doc);
       evidence('host.toolbar-summary',toolbar('summary'));
@@ -628,6 +668,7 @@ export function runBackgroundChecks(requested: ReadonlySet<string>, tree:HTMLEle
       split.setAttribute('data-app-shell-workspace-layout','split');
       paintTargets.update();
       if (inspectSplitLayout(doc).status !== 'passed') return {status:'issue',detail:'The opened split clipped its conversation frame.'};
+      summary.innerHTML='<header class="sticky bg-surface-elevated-secondary contract-paint">Changes</header>';
       doc.body.append(summary);
       for (const alpha of [1,.5,0]) {
         root.style.setProperty('--code-codex-mask-utility',String(alpha));

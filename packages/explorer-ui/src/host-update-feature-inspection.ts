@@ -1,7 +1,7 @@
 import catalog from '../../../resources/plugin-definitions.json';
 import {APPLICATION_MENU_ITEMS} from './contracts/application-menu-items';
 import type {ProbeResult} from './host-update-background';
-import {NATIVE_FIXED_TITLEBAR_SELECTOR} from './adapters/codex-26.715';
+import {NATIVE_FIXED_TITLEBAR_SELECTOR,RIGHT_PANEL_SELECTOR} from './adapters/codex-26.715';
 import {readPluginPins} from './components/plugin-pins';
 import {pluginIconIds,type PluginIconId} from './components/plugin-icons';
 import type {NativeAccountAdapter} from './features/accounts/native-adapter';
@@ -11,7 +11,14 @@ const unavailable = (detail:string):ProbeResult => ({status:'manual',detail});
 
 export function inspectComposerAccountLayout(anchor: HTMLButtonElement | undefined): ProbeResult {
   const composer = anchor?.closest('[data-codex-composer-root]');
-  const selector = composer?.querySelector('[data-code-codex-account-selector] button[data-account-trigger]');
+  const trigger = '[data-code-codex-account-selector] button[data-account-trigger]';
+  const selector = composer?.querySelector(trigger);
+  const runtime = Reflect.get(window,Symbol.for('code-codex:multi-account-runtime:v1'));
+  if (runtime?.enabled && runtime.adapter && !runtime.pending && composer) {
+    const visible = Array.from(document.querySelectorAll(trigger)).filter(button => button.checkVisibility());
+    if (visible.length !== 1 || visible[0] !== selector || selector?.closest(RIGHT_PANEL_SELECTOR))
+      return result(false,'Expected exactly one visible account selector in the main composer and none in side chat.');
+  }
   if (!anchor || !composer || !selector?.checkVisibility()) {
     return unavailable('A visible account selector and native model control are required.');
   }
@@ -95,8 +102,8 @@ export function inspectAccountPanel(tree:HTMLElement|undefined,kind:'identity'|'
   if(!panel)return unavailable('The optional account settings panel is not mounted.');
   if(kind==='actions')return result([
     '.accounts-settings-trigger[aria-controls="cle-accounts-settings"]','.accounts-enable[aria-pressed]',
-    '.accounts-close','.accounts-auto-continue[role="switch"]','.accounts-follow-logout[role="switch"]','.accounts-primary-cancel',
-  ].every(selector=>tree?.shadowRoot?.querySelectorAll(selector).length===1),'Checked settings, routing switch, close, auto-continue, follow-logout and primary-cancel controls.');
+    '.accounts-close','.accounts-advanced>summary','.accounts-advanced .accounts-hide-email[role="switch"]','.accounts-auto-continue[role="switch"]','.accounts-advanced .accounts-auto-resume[role="switch"]','.accounts-auto-prewarm[role="switch"]','.accounts-follow-logout[role="switch"]','.accounts-primary-cancel',
+  ].every(selector=>tree?.shadowRoot?.querySelectorAll(selector).length===1),'Checked settings, routing, quota-resume and follow-logout controls.');
   const rows=[...panel.querySelectorAll<HTMLElement>('.accounts-connection')];
   if((!isolated&&!panel.matches(':popover-open'))||!rows.length)return unavailable('There are no materialized account cards to inspect in this document.');
   if(kind==='identity')return result(rows.filter(row=>row.dataset.host==='true').length===1&&rows.every(row=>
@@ -203,6 +210,8 @@ export function inspectAccountExecution(globals:Record<symbol,unknown>):{owner:P
     return {owner,route:result(false,'Contract mismatch: the active native selection or execution map is invalid.')};
   const selected=choices[thread]??'host';
   const actual=nativeRoutes![thread]??'host';
+  if(status.sendBlocked&&selected!==actual&&status.error?.startsWith('ACCOUNT_SELECTION_RESTORING:'))
+    return {owner,route:unavailable('The saved account is being restored. The execution route is not confirmed yet.')};
   if(status.sendBlocked)return {owner,route:result(false,'The account adapter has blocked sending. Verify route recovery.')};
   if(actual!==selected||status.executionSelected&&status.executionSelected!==actual||!status.deferredSelection&&status.selected&&status.selected!==actual)return {owner,route:result(false,'The saved account differs from the mounted route while sending is allowed.')};
   return {owner,route:result(true,'The visible conversation’s saved account and mounted route agree. No request was sent.')};

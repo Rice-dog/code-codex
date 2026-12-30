@@ -32,7 +32,17 @@ export function startApplication(): void {
   if(documentBindingRetired(binding)||newerActivationCommitted(activationEpoch))return;
   const key=Symbol.for('code-codex:application-startup:v1'),globals=window as unknown as Record<symbol,{version:string;binding?:string|undefined;cancel():void}>;
   const prior=globals[key],version=__CODE_CODEX_VERSION__;
-  if(prior?.version===version&&prior.binding===getBootstrapConfig().binding)return;
+  if(prior?.version===version&&prior.binding===binding){
+    // The same document can survive a native session loss. Keep its account
+    // and application owners, but restore the workspace revoked on disconnect.
+    const owner = window.__codeCodexRuntimeOwner;
+    if (binding && owner?.version === version) {
+      const tree = owner.inject() as import('./explorer-element').CodeCodexElement | null;
+      runtimeEvent('file-tree', 'lifecycle', 'reconnected', { mounted: !!tree });
+      void tree?.recoverWorkspace();
+    }
+    return;
+  }
   if(prior){const a=prior.version.split('.').map(Number),b=version.split('.').map(Number);let comparison=0;for(let i=0;i<3;i++){if(a[i]!==b[i]){comparison=a[i]!>b[i]!?1:-1;break;}}if(comparison>0)return;prior.cancel();}
   let cancelled=false,timer:ReturnType<typeof setTimeout>|undefined,finishAccounts:(()=>Promise<void>)|undefined;
   const previousAccount = Reflect.get(window,Symbol.for('code-codex:accounts-capability:v1'))?.request?.runtimeVersion;
@@ -75,7 +85,13 @@ async function startOwnedApplication(current:()=>boolean,commitAccounts:()=>void
     // candidate transport before retiring the previous connection or its tasks.
     await storageBridge.request('explorer.language.get',{},5000);
     if(!current()||newerActivationCommitted(bootstrap.activationEpoch)){storageBridge.dispose();return;}
-    if(!await replaceDocumentConnection(()=>({dispose:()=>storageBridge.dispose()}),async()=>{
+    if(!await replaceDocumentConnection(()=>({dispose(){
+      // The owner marks the old binding retired at the end of the commit.
+      queueMicrotask(()=>{
+        if(documentBindingRetired(bootstrap.binding))storageBridge.retire();
+        storageBridge.dispose();
+      });
+    }}),async()=>{
       if(!current())throw Error('CC-START-HANDOFF-RETIRED: A newer activation owns startup.');
     },bootstrap.token,true,bootstrap.binding,true)){storageBridge.dispose();return;}
   }catch(error){

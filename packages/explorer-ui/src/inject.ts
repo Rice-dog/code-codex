@@ -15,6 +15,7 @@ import { disposeQuickTour, openQuickTour } from './quick-tour';
 import { getBootstrapConfig } from "./bridge";
 import { languagePreference } from "./i18n";
 import { prepareStartupTransitionHandoff, getEarlyStartupTransition } from "./startup-transition-plugin";
+import { showDeveloperScenes } from './components/developer-scenes';
 import { reconcileApplicationMenu, showFeedbackMenuInTour } from "./application-menu";
 import { disposeProblemFeedback, openProblemFeedback } from './problem-feedback';
 import { requestApplicationMenu } from './host/bridge/application-menu';
@@ -37,20 +38,14 @@ import { isWorkspaceDestination } from "./host/sidebar-navigation";
 import { isNativeDotView } from './host/native-dot-view';
 import { LOGIN_BACKGROUND_CSS, reconcileLoginBackground, isNativeLoginView } from "./native-login";
 import {observeNativeStructure} from './native-structure-changes';
-import {canRetainWorkspaceMount, UPDATE_MOUNT_READY} from './host-update-mount';
+import {canRetainWorkspaceMount, NATIVE_PAGE_SLOT, workspaceAnchor, UPDATE_MOUNT_READY} from './host-update-mount';
 import {
   clearExplorerDismissalForSession,
-  dismissExplorerForSession,
   isExplorerDismissedForSession,
 } from "./session-state";
 
-declare const __CODE_CODEX_VERSION__: string;
-declare const __CODE_CODEX_BUILD_ID__: string;
-
-const UI_VERSION = __CODE_CODEX_VERSION__;
-const UI_BUILD=typeof __CODE_CODEX_BUILD_ID__==='string'&&/^[a-f0-9]{12}$/.test(__CODE_CODEX_BUILD_ID__)?`-b${__CODE_CODEX_BUILD_ID__}`:'';
-export const EXPLORER_TAG = `code-codex-v${UI_VERSION.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}${UI_BUILD}`;
-const DISMISS_EVENT = "code-codex:dismiss";
+import { UI_TAG_SUFFIX, UI_VERSION } from "./core/configuration/ui-identity";
+export const EXPLORER_TAG = `code-codex-${UI_TAG_SUFFIX}`;
 const RESELECTION_LISTENER_STATE = Symbol.for("code-codex:reselection-listener:v1");
 const SHELL_LAYOUT_STYLE_SELECTOR = 'style[data-code-codex-shell-layout="codex-26.715"]';
 const PARTICLE_BACKGROUND_STYLE_SELECTOR = 'style[data-code-codex-particle-background="v1"]';
@@ -83,7 +78,7 @@ ${NATIVE_WORKSPACE_BACKGROUND_CSS}
 ${NATIVE_PREVIEW_RESERVATION_CSS}
 /* Native split motion width is based on the shell, before our inline tree.
  * Let the native frame fit its actual viewport; preserve native single/full views. */
-${CURRENT_LAYOUT_EXPLORER_SELECTOR} + * ${MAIN_SURFACE_SELECTOR} ${SPLIT_MAIN_VIEW_SELECTOR} > [data-code-codex-native-split-frame] {
+${CURRENT_LAYOUT_EXPLORER_SELECTOR} ~ :not([data-app-shell-active-page="false"]) ${MAIN_SURFACE_SELECTOR} ${SPLIT_MAIN_VIEW_SELECTOR} > [data-code-codex-native-split-frame] {
   max-width: 100% !important;
 }
 
@@ -103,7 +98,7 @@ ${CURRENT_LAYOUT_EXPLORER_SELECTOR} {
 /* Cached pages can mount while Chromium pauses their animation timeline.
  * Keep the inline tree at its flex position instead of leaving it at the
  * entrance animation's translated, transparent first frame. */
-:is([data-app-shell-workspace-row="true"], [data-app-shell-workspace="true"]):has(> [data-app-shell-active-page]) > ${CURRENT_LAYOUT_EXPLORER_SELECTOR} {
+:is([data-app-shell-workspace-row="true"], [data-app-shell-workspace="true"]):has(> ${NATIVE_PAGE_SLOT}) > ${CURRENT_LAYOUT_EXPLORER_SELECTOR} {
   animation: none !important;
 }
 
@@ -117,7 +112,7 @@ html:is([data-code-codex-particle-image-background], [data-code-codex-glow-horiz
   background-clip: border-box !important;
 }
 
-html:is([data-code-codex-particle-image-background], [data-code-codex-glow-horizon-background]) body ${OWNED_EXPLORER_SELECTOR}[data-placement="inline"][data-collapsed="true"][data-mount-strategy="known:workspace-row"] + * ${MAIN_SURFACE_SELECTOR} {
+html:is([data-code-codex-particle-image-background], [data-code-codex-glow-horizon-background]) body ${OWNED_EXPLORER_SELECTOR}[data-placement="inline"][data-collapsed="true"][data-mount-strategy="known:workspace-row"] ~ :not([data-app-shell-active-page="false"]) ${MAIN_SURFACE_SELECTOR} {
   border-left-color: transparent !important;
   background-clip: border-box !important;
 }
@@ -330,8 +325,6 @@ html[${GLOW_HORIZON_BACKGROUND_ATTRIBUTE}] [data-code-codex-glow-horizon-layer] 
 const nativePaintTargets=new NativePaintTargets(document);
 let remountObserver: {disconnect():void} | undefined;
 let remountFrame: number | undefined;
-let remountEnabled = true;
-let dismissListenerInstalled = false;
 
 function versionParts(version: string): number[] {
   return version.split(".").map((part) => {
@@ -412,7 +405,7 @@ function stableInlineMount(mainSurface: HTMLElement | null): MountPoint | null {
     if (current && isVisibleMount(current.row) && isVisibleMount(current.workspace)) {
       return {
         parent: current.row,
-        before: current.workspace,
+        before: workspaceAnchor(current.row, current.workspace),
         placement: "inline",
         strategy: "known:workspace-row",
         mainSurface,
@@ -485,7 +478,9 @@ let currentLayoutWidthObserver: ResizeObserver | null = null;
 function updateCurrentLayoutHeader(explorer: CodeCodexElement): void {
   const main = qualifiedMainSurface();
   if (!explorer.isConnected || explorer.hasAttribute("data-home-view-hidden") || !main) return;
-  document.documentElement.style.setProperty(CURRENT_LAYOUT_HEADER_LEFT_PROPERTY, `${main.getBoundingClientRect().left}px`);
+  const style=document.documentElement.style;
+  const left=`${main.getBoundingClientRect().left}px`;
+  if(style.getPropertyValue(CURRENT_LAYOUT_HEADER_LEFT_PROPERTY)!==left)style.setProperty(CURRENT_LAYOUT_HEADER_LEFT_PROPERTY,left);
 }
 
 function reconcileCurrentLayoutHeader(explorer: CodeCodexElement | null, strategy: string): void {
@@ -502,14 +497,18 @@ function reconcileCurrentLayoutHeader(explorer: CodeCodexElement | null, strateg
   }
   currentLayoutWidthObserver?.disconnect();
   currentLayoutObservedExplorer = explorer;
+  let frame=0;
   const update = () => {
-    updateCurrentLayoutHeader(explorer);
+    if(!frame)frame=requestAnimationFrame(()=>{
+      frame=0;
+      if(currentLayoutObservedExplorer===explorer)updateCurrentLayoutHeader(explorer);
+    });
   };
   currentLayoutWidthObserver = new ResizeObserver(update);
   currentLayoutWidthObserver.observe(explorer);
   const sidebar = explorer.parentElement?.querySelector<HTMLElement>(":scope > aside.app-shell-left-panel");
   if (sidebar) currentLayoutWidthObserver.observe(sidebar);
-  update();
+  updateCurrentLayoutHeader(explorer);
 }
 
 function installTransparentBackgroundStyle(): void {
@@ -540,8 +539,10 @@ function installGlowHorizonBackgroundStyle(): void {
 
 function revealExplorer(): CodeCodexElement | null {
   if (isNativeDotView()) return null;
-  if (sessionDismissed()) clearExplorerDismissalForSession();
-  remountEnabled = true;
+  if (sessionDismissed()) {
+    clearExplorerDismissalForSession();
+    runtimeEvent("file-tree", "lifecycle", "reopened", { reason: "menu" });
+  }
   installRemountObserver();
   const explorer = injectExplorer();
   if (canShowExplorer() && explorer?.isConnected && explorer.dataset.collapsed === "true") explorer.collapse(false);
@@ -557,6 +558,10 @@ function startQuickTour(): void {
 }
 
 const applicationMenuActions = {
+  openDeveloperScenes: (dialog: Parameters<typeof showDeveloperScenes>[0]) => {
+    const explorer = document.querySelector<CodeCodexElement>(EXPLORER_TAG);
+    showDeveloperScenes(dialog, explorer?.developerPreviews(), () => revealExplorer(), startQuickTour);
+  },
   openQuickTour: () => {
     disposeQuickTour();
     openWelcomeFromMenu(getBootstrapConfig().welcomeBanner ?? '', startQuickTour);
@@ -645,7 +650,6 @@ export function injectExplorer(): CodeCodexElement | null {
   }
   const mount = chooseMount();
   if (!mount) return existing;
-  if (mount.strategy === "known:main.main-surface" || mount.strategy === "known:workspace-row") installShellLayoutStyle();
 
   if (existing) {
     if (mount.strategy === "safe-drawer" && !mount.mainSurface &&
@@ -685,14 +689,14 @@ function retireRemountObserver(): void {
   nativePaintTargets.clear();
   if (remountFrame !== undefined) cancelAnimationFrame(remountFrame);
   remountFrame = undefined;
-  if (dismissListenerInstalled) {
-    window.removeEventListener(DISMISS_EVENT, disableRemount);
-    dismissListenerInstalled = false;
-  }
+  document.removeEventListener("visibilitychange", resumeExplorer);
+  window.removeEventListener("focus", resumeExplorer);
 }
 
-function disableRemount(): void {
-  dismissExplorerForSession();
+function resumeExplorer(): void {
+  if (document.hidden || sessionDismissed()) return;
+  const tree = document.querySelector(EXPLORER_TAG);
+  if (!tree || tree.hasAttribute("data-home-view-hidden")) scheduleMountReconciliation();
 }
 
 function sessionDismissed(): boolean {
@@ -725,7 +729,7 @@ function isValidatedLocalSidebarClick(event: MouseEvent): boolean {
 function restoreAfterConversationReselection(event: MouseEvent): void {
   if (!sessionDismissed() || !isValidatedLocalSidebarClick(event)) return;
   clearExplorerDismissalForSession();
-  remountEnabled = true;
+  runtimeEvent("file-tree", "lifecycle", "reopened", { reason: "sidebar" });
   installRemountObserver();
   scheduleMountReconciliation();
 }
@@ -754,7 +758,7 @@ function installReselectionListener(): void {
 }
 
 function scheduleMountReconciliation(): void {
-  if (remountFrame !== undefined || !remountEnabled) return;
+  if (remountFrame !== undefined) return;
   remountFrame = requestAnimationFrame(() => {
     remountFrame = undefined;
     if (window.__codeCodexInject !== injectExplorer) {
@@ -766,12 +770,10 @@ function scheduleMountReconciliation(): void {
 }
 
 function installRemountObserver(): void {
-  if (remountObserver || !document.documentElement || !remountEnabled) return;
+  if (remountObserver || !document.documentElement) return;
   remountObserver = observeNativeStructure(scheduleMountReconciliation);
-  if (!dismissListenerInstalled) {
-    dismissListenerInstalled = true;
-    window.addEventListener(DISMISS_EVENT, disableRemount);
-  }
+  document.addEventListener("visibilitychange", resumeExplorer);
+  window.addEventListener("focus", resumeExplorer);
 }
 
 export function installInjector(): void {
@@ -785,6 +787,7 @@ export function installInjector(): void {
   installTransparentBackgroundStyle();
   installParticleBackgroundStyle();
   installGlowHorizonBackgroundStyle();
+  installShellLayoutStyle();
   installReselectionListener();
   const start = () => {
     const startupTransitionPromise = getEarlyStartupTransition();

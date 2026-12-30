@@ -84,7 +84,7 @@ export async function retireLegacyAccountAdapter(recovery?:AccountRequest,curren
      event('retired-uninitialized',{reason:legacyRendererArchive?'legacy-renderer-archive-layout':'unsupported-account-profile',errorCode:code,accountFeatureUnavailable:accountUnavailable,accountStateLoaded:false,nativeLeaseReleased:false,previousEndpointRetired:true});
     }else{
      const previousReleased=code==='ACCOUNT_RUNTIME_RETIRED'&&error instanceof Error&&error.message.includes('stage=post-release-observation;');
-     if((code!=='TIMEOUT'&&!previousReleased)||!recovery)throw error;
+     if((code!=='TIMEOUT'&&code!=='ACCOUNT_HOST_TIMEOUT'&&!previousReleased)||!recovery)throw error;
      // A live owner still rejects the replacement's exclusive lease probe.
      stage='replacement-exclusive-check';info=await idle(recovery,await recovery<AccountsInfo>({action:'info'}));
      if(!current())throw Object.assign(Error('ACCOUNT_HANDOFF_YIELDED: A newer activation cancelled this handoff.'),{code:'ACCOUNT_HANDOFF_YIELDED'});

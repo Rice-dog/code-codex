@@ -25,6 +25,7 @@ impl BridgeHandler for NativeBridge {
         let log_operation = !method.starts_with("explorer.runtime.")
             && method != "explorer.startup.examples.status"
             && method != "explorer.plugins.status"
+            && method != "explorer.pulse.read"
             && method != "explorer.feedback.status"
             && !method.ends_with(".chunk")
             && !method.ends_with(".resource.chunk");
@@ -45,6 +46,7 @@ impl BridgeHandler for NativeBridge {
         let result = async {
             self.ensure_epoch(epoch)?;
             match request.method.as_str() {
+                "explorer.pulse.read" => crate::pulse::read(request.params).await,
                 "explorer.lan.request" => self.lan_request(request.params, epoch).await,
                 "explorer.accounts.request"=>self.account_request(request.params,epoch).await,
                 "explorer.storage.request" => {
@@ -54,6 +56,17 @@ impl BridgeHandler for NativeBridge {
                     BridgeError::new("STORAGE_FAILED",format!("Code-Codex storage failed: {e}"))
                   })
                 },
+                "explorer.runtime.retire" => {
+                    super::require_empty_object(&request.params)?;
+                    let leased = self.inner.accounts.has_lease().await;
+                    let room = lock_unpoisoned(&self.inner.lan_remote).as_ref().is_some_and(|engine| !engine.is_closed());
+                    let importing = lock_unpoisoned(&self.inner.state).import_session.is_some();
+                    let busy = leased || room || importing;
+                    crate::runtime_log::record("launcher", "runtime handoff", if busy { "retained" } else { "retired" },
+                        json!({"lease":leased,"room":room,"import":importing,"runtimePid":std::process::id()}));
+                    if !busy { self.inner.retirement.cancel(); }
+                    Ok(json!({"retired":!busy}))
+                }
                 "explorer.runtime.check" => Ok(crate::support_checks::run().await),
                 "explorer.feedback.open" => {
                     if request.params.as_object().is_none_or(|params| params.keys().any(|key| !matches!(key.as_str(), "codexVersion" | "language" | "deviceInPanel" | "session"))) {
@@ -114,13 +127,13 @@ impl BridgeHandler for NativeBridge {
                         .map_err(|e|BridgeError::new("HOST_UPDATE_PREFERENCE",e.to_string()))
                 }
                 "explorer.host.updates.observe" => {
-                    let scope=request.params["scope"].as_str().filter(|scope|matches!(*scope,"account"|"market"|"live-dot"))
+                    let scope=request.params["scope"].as_str().filter(|scope|matches!(*scope,"account"|"market"|"surfaces"|"live-dot"))
                         .ok_or_else(BridgeError::invalid_request)?;
                     self.ensure_epoch(epoch)?;
                     if !crate::host_updates::preference().is_ok_and(|value|value.enabled) {
                         return Ok(json!({"status":"disabled"}));
                     }
-                    crate::host_updates::validation::observe(scope,request.params["report"].as_str()).await
+                    crate::host_updates::validation::observe(scope,request.params["report"].as_str(),request.params["save"]==true).await
                         .map_err(|e|BridgeError::new("HOST_UPDATE_OBSERVATION",e.to_string()))
                 }
                 "explorer.host.updates.status" => {if !request.params.as_object().is_some_and(serde_json::Map::is_empty){return Err(BridgeError::invalid_request())}crate::host_updates::status().map_err(|_|BridgeError::new("HOST_UPDATE_REPORT","The local update status is unavailable."))},
@@ -139,6 +152,12 @@ impl BridgeHandler for NativeBridge {
                         .and_then(Value::as_str)
                         .ok_or_else(BridgeError::invalid_request)?;
                     crate::runtime_log::read(id).map_err(|e| BridgeError::new("RUNTIME_LOG", e))
+                }
+                "explorer.runtime.open" => {
+                    let id = request.params.get("id").and_then(Value::as_str).ok_or_else(BridgeError::invalid_request)?;
+                    let path = crate::runtime_log::path(id).map_err(|e| BridgeError::new("RUNTIME_LOG", e))?;
+                    reveal_in_file_explorer(&path).map_err(|_| BridgeError::new("RUNTIME_LOG", "The runtime information file could not be opened."))?;
+                    Ok(json!({"opened":true}))
                 }
                 "explorer.runtime.append" => {
                     let events = request

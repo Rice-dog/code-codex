@@ -9,8 +9,10 @@ const ownerKey=Symbol.for('code-codex:document-connection-owner:v2'),startupKey=
 globalThis.fixture={binding:'A',calls:[],cancelled:0,fail:false};
 const file=resolve(out,'production.mjs');
 await build({stdin:{contents:`export * from './core/document-capability-owner';export {startApplication} from './app/composition';`,resolveDir:resolve('packages/explorer-ui/src'),loader:'ts'},bundle:true,platform:'node',format:'esm',outfile:file,define:{__CODE_CODEX_VERSION__:'"0.6.12"'},plugins:[{name:'startup-host',setup(b){
+ b.onResolve({filter:/account-host-capabilities\.js$/},a=>a.importer.replaceAll('\\','/').endsWith('/app/composition.ts')?{path:a.path,namespace:'dispatcher'}:undefined);
+ b.onLoad({filter:/.*/,namespace:'dispatcher'},()=>({contents:'export const discoverSharedDispatcher=async()=>({});'}));
  b.onResolve({filter:/^\.\.\/(bridge|inject|renderer-storage|features\/accounts\/legacy-handoff)$/},a=>a.importer.replaceAll('\\','/').endsWith('/app/composition.ts')?{path:a.path,namespace:'host'}:undefined);
- b.onLoad({filter:/.*/,namespace:'host'},a=>({contents:a.path==='../bridge'?`export const getBootstrapConfig=()=>({token:'capability',binding:fixture.binding,activationEpoch:fixture.epoch});export class ExplorerBridge extends EventTarget{async request(method){fixture.calls.push(method);if(fixture.fail)throw Error('candidate-unavailable');return{};}connectServices(){}dispose(){fixture.calls.push('dispose');}}`:a.path.includes('legacy-handoff')?`export const retireLegacyAccountAdapter=async()=>{};`:a.path==='../inject'?`export const installInjector=()=>{};`:`export const initializeRendererStorage=async()=>{};`}));
+ b.onLoad({filter:/.*/,namespace:'host'},a=>({contents:a.path==='../bridge'?`export const getBootstrapConfig=()=>({token:'capability-'+fixture.binding,binding:fixture.binding,activationEpoch:fixture.epoch});export class ExplorerBridge extends EventTarget{binding=fixture.binding;retire(){fixture.calls.push('retire:'+this.binding);}async request(method){fixture.calls.push(method);if(fixture.fail)throw Error('candidate-unavailable');return{};}connectServices(){}dispose(){fixture.calls.push('dispose');}}`:a.path.includes('legacy-handoff')?`export const retireLegacyAccountAdapter=async()=>{};`:a.path==='../inject'?`export const EXPLORER_TAG="test-explorer";export const installInjector=()=>{};`:`export const initializeRendererStorage=async()=>{};`}));
 }}]});
 const api=await import(pathToFileURL(file));const checks=[];let before=0,disposed=0;
 assert.equal(await api.replaceDocumentConnection(()=>({dispose(){disposed++;}}),async()=>{before++;},'token-A',true,'A'),true);
@@ -90,5 +92,11 @@ api.startApplication();
 await new Promise(resolve=>setImmediate(resolve));
 assert.equal(window[ownerKey].nativeBinding,'newest');
 checks.push('A recreated document preserves the latest committed activation and rejects stale bootstrap before any request');
+fixture.binding='successor';fixture.epoch=201;
+api.startApplication();
+await new Promise(resolve=>setImmediate(resolve));
+assert.deepEqual(fixture.calls.filter(x=>x.startsWith('retire:')),['retire:newest']);
+assert.equal(window[ownerKey].nativeBinding,'successor');
+checks.push('A committed replacement sends one retirement notice only to the displaced bridge');
 await writeFile(resolve(out,'result.json'),JSON.stringify({passed:true,scope:'Production ownership/startup with controlled host; no real account or inference',checks},null,2));
 console.log(JSON.stringify({passed:true,checks}));

@@ -15,7 +15,7 @@ function accountHostReadChannel(namespace, dispatcherExport) {
     const result=await deadline.call(()=>client.sendRequest(method,params,{timeoutMs}),{timeoutMs,code:'ACCOUNT_HOST_TIMEOUT'});
     return {message:{result}};
    }catch(error){
-    return error?.message==='ACCOUNT_HOST_TIMEOUT'?{timeout:true}:{message:{error:error??{}}};
+    return error?.message==='ACCOUNT_HOST_TIMEOUT'?{timeout:true,phase:client?'manager-request':'manager-open'}:{message:{error:error??{}}};
    }finally{
     for(const value of [client,opened,registry])value?.[Symbol.dispose]?.();
    }
@@ -26,7 +26,7 @@ function accountHostReadChannel(namespace, dispatcherExport) {
   return new Promise(resolve=>{
    const id='code-codex-read-'+crypto.randomUUID();let unsubscribe,done=false;
    const finish=value=>{if(done)return;done=true;clearTimeout(timer);unsubscribe?.();resolve(value);};
-   const timer=setTimeout(()=>finish({timeout:true}),timeoutMs);
+   const timer=setTimeout(()=>finish({timeout:true,phase:'dispatcher-response'}),timeoutMs);
    try{
     unsubscribe=dispatcher.subscribe('mcp-response',event=>{if(event.message?.id===id)finish({message:event.message});});
     dispatcher.dispatchMessage('mcp-request',{hostId:'local',request:{id,method,params},priority:'interactive',timeoutMs});

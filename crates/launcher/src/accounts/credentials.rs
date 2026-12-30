@@ -116,11 +116,16 @@ pub(super) async fn observe_managed(worker:&super::worker::Worker,email:&str,pla
     Ok(json!({"account":{"type":"chatgpt","email":email,"planType":plan}}))
 }
 pub(super) async fn managed_observed(worker:&super::worker::Worker,email:&str,progress:Option<&super::preparation::Preparation>)->Result<Value>{
+    // Serialize the local read and any resulting native refresh per connection.
+    // The quota HTTP request runs outside this lane.
+    let effective=worker.effective()?;
+    let worker=effective.as_deref().unwrap_or(worker);
+    let _lane=worker.credential_lane.lock().await;
+    let refresh_ticket=worker.credential_refresh_ticket();
     if let Some(p)=progress {p.step("credential-token-read",json!({"method":"getAuthStatus","refreshToken":false}));}
     let exported=worker.cached_credential().await?;
     let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_|AccountError::protocol("The credential observation clock is unavailable."))?.as_secs();
     let reusable=managed_token(&exported,email,now,false)?;
-    let refresh_ticket=worker.credential_refresh_ticket();
     if let Some(auth)=reusable.filter(|_|!refresh_ticket.2) {
         crate::runtime_log::record("accounts","account.credential","reused",json!({"source":"native-getAuthStatus","identityMatched":true,"freshnessConfirmed":true,"forcedRefresh":false,"taskSent":false}));return Ok(auth);
     }
@@ -140,6 +145,18 @@ pub(super) async fn managed_observed(worker:&super::worker::Worker,email:&str,pr
     let auth=managed_token(&exported,email,refreshed_now,true)?.ok_or_else(||AccountError::new("ACCOUNT_CREDENTIAL_STALE","The official backend did not provide a usable credential after refresh. Check this connection; no task was sent."))?;
     worker.credential_refreshed(refresh_ticket);Ok(auth)
 }
+pub(super) fn credential_contract_ok()->bool {
+    let sample=|email:&str,exp:u64|{
+        let claims=json!({"email":email,"exp":exp,"https://api.openai.com/auth":{"chatgpt_account_id":"fixture"}});
+        let encoded=base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims.to_string());
+        managed_token(&json!({"authToken":format!("fixture.{encoded}.fixture")}),"a@example.invalid",100,false)
+    };
+    matches!(sample("a@example.invalid",1000),Ok(Some(_)))
+        && matches!(sample("a@example.invalid",101),Ok(None))
+        && sample("b@example.invalid",1000).is_err()
+        && matches!(managed_token(&Value::Null,"a@example.invalid",100,false),Ok(None))
+}
+
 fn managed_token(exported:&Value,email:&str,now:u64,identity_confirmed:bool)->Result<Option<Value>>{
     let token = exported["authToken"]
         .as_str()

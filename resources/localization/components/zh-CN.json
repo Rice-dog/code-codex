@@ -874,5 +874,6 @@
   "text.fd046ecab3fa": "在主视图打开 {name} 的更改",
   "text.fe689170440f": "辉光",
   "text.fe866e8ee2ac": "支持检查失败。",
-  "text.ffedb1c8424a": "复制报告"
+  "text.ffedb1c8424a": "复制报告",
+  "text.runtime.open-folder": "打开文件位置"
 }

@@ -23,8 +23,11 @@ runtime.m.combined=function(){let z=[x('reserve-limit'),x('usage-limit')].filter
 runtime.c.related={exports:{helper:()=>{}}};
 runtime.m.related=function(){return 'hardBlocked luna_reserve rate_limit_upsell';};
 runtime.m.legacy=function(){let z=0,h=(0,a.b)(x,(k,{get:g})=>g(q,k).hardBlocked),r=(0,a.b)(x,(k,{get:g})=>g(q,k).active);a.d(t,{h:h,r:r});return 'luna_reserve rate_limit_upsell';};
+runtime.m.direct=function(){let z=0,h=a.b(x,(k,{get:g})=>g(q,k).hardBlocked),r=a.b(x,(k,{get:g})=>g(q,k).active);a.d(t,{h:()=>h,r:()=>r});return 'luna_reserve rate_limit_upsell';};
 `;
 const fixture=`
+import {takeRuntimeEvents} from './runtime-events';
+window.takeEvents=takeRuntimeEvents;
 import {NativeComposerQuota,capabilities} from './features/accounts/native-composer-quota';
 import {ComposerAccountSelector} from './features/accounts/composer-selector';
 import {NativeUsageBanner} from './features/accounts/native-usage-banner';
@@ -34,11 +37,13 @@ window.verifyQuotaRoles=async()=>{
  const getter=runtime.m.q;
  runtime.m.q=runtime.m.legacy;
  const legacy=await capabilities('./assets/123.fixture.js');
+ runtime.m.q=runtime.m.direct;
+ const direct=await capabilities('./assets/123.fixture.js');
  runtime.m.q=getter;
  runtime.c.duplicate={exports:runtime.c.q.exports};
  runtime.m.duplicate=runtime.m.q;
  try{await capabilities('./assets/123.fixture.js');return false;}
- catch(error){return match.gates.length===3&&legacy.gates.length===3&&String(error).includes('stage=quota-family-ambiguous');}
+ catch(error){return match.gates.length===3&&legacy.gates.length===3&&direct.gates.length===3&&String(error).includes('stage=quota-family-ambiguous');}
  finally{delete runtime.c.duplicate;delete runtime.m.duplicate;}
 };
 window.verifyUsageBanner=async()=>{
@@ -97,7 +102,7 @@ window.make=async(options={})=>{
  const ids=options.combined?[1,3]:[0,1,2];
  const snapshots=ids.map(id=>({getSnapshot:()=>id===3?(options.badStatus?'unrelated-limit':'usage-limit'):true,subscribe:()=>{},prepare:()=>{}}));
  window.snapshots=snapshots;window.originals=snapshots.map(s=>s.getSnapshot);
- window.recompute=()=>{native.effects++;send.disabled=native.permission||native.auth||native.busy||snapshots.some(s=>!!s.getSnapshot());};
+ window.recompute=()=>{native.effects++;send.disabled=native.permission||native.auth||native.busy||native.uploading||snapshots.some(s=>!!s.getSnapshot());};
  const identity=options.identity??(conversationId?{placement:'main',kind:'local',conversationId}:{kind:'new',entrypoint:'home',routeConversationId:null,browserTabMentionConversationId:null});
  if(options.wrongIdentity)identity.conversationId='other';
  const composerNode={value:identity};
@@ -109,19 +114,21 @@ window.make=async(options={})=>{
  const hooks=snapshots.map((s,index)=>{const id=ids[index],store=options.duplicateScope?context.get([...gates,combined][id].scope.id).store:new Map([[atoms[id],s.getSnapshot()]]),derived={read:get=>get(atoms[id])};const mode=options.combined?'current':options.subscriptions==='mixed'?(index===0?'store':'holder'):options.subscriptions;return {memoizedState:[s,mode==='current'?[{atom:derived,store},undefined,true]:mode==='holder'?[{atom:derived,store},undefined]:mode==='store'?[store,derived]:[atoms[id]]]};});
  if(options.signal){
   const readKey=Symbol.for('octane.signal-binding-read'),handleKey=Symbol.for('octane.signal-handle');
-  window.signalHandles=[];
+  window.signalHandles=[];window.committed=[];
   const modern=snapshots.flatMap((snapshot,index)=>{
    const {getSnapshot}=snapshot;
    const handle=Object.create({[handleKey]:true,[readKey]:getSnapshot});
-   const link={dep:handle,sub:{node:handle,native:true,notify:window.recompute}};
+   const queue={value:getSnapshot(),getSnapshot:()=>handle[readKey]()};
+   window.committed.push(queue);
+   const link={dep:handle,sub:{node:handle,native:true,notify:()=>{queue.value=queue.getSnapshot();window.recompute();}}};
    handle.subs=link;handle.subsTail=options.ambiguousSignal?{}:link;
-   const read=()=>handle[readKey]();
+   const read=queue.getSnapshot;
    snapshot.getSnapshot=read;
    window.signalHandles.push(handle);
    return [
     {memoizedState:[handle,['local',[],null,index===0?gates[1]:combined,null]]},
     {memoizedState:[{handle,read,binding:{subscribe:snapshot.subscribe}},[handle]]},
-    {queue:{getSnapshot:read}}
+    {queue}
    ];
   });
   hooks.splice(0,hooks.length,...modern);
@@ -163,6 +170,15 @@ try{
  for(const subscriptions of ['holder','store','mixed'])await check(`Native ${subscriptions} subscription dependencies bind on real home identity`, `(async()=>{await make({subscriptions:${JSON.stringify(subscriptions)}});return quota.diagnostics().ready&&!send.disabled&&snapshots.every(s=>s.getSnapshot()===false);})()`);
  await check('Current combined status and boolean reserve are projected and restored by exact mounted subscription',`(async()=>{await make({combined:true,existing:true});const ok=quota.diagnostics().subscriptions===2&&!send.disabled&&snapshots[0].getSnapshot()===false&&snapshots[1].getSnapshot()==='';quota.dispose();return ok&&snapshots.every((s,i)=>s.getSnapshot===originals[i]);})()`);
  await check('Scoped signal subscriptions refresh the native composer and restore original readers',`(async()=>{await make({combined:true,signal:true,existing:true});const key=Symbol.for('octane.signal-binding-read');const observed=!send.disabled&&quota.diagnostics().subscriptions===2&&signalHandles.every(h=>Object.hasOwn(h,key));quota.dispose();return observed&&send.disabled&&signalHandles.every(h=>!Object.hasOwn(h,key));})()`);
+ await check('Same child recovers a stale committed host usage limit after temporary inactivity without changing the draft or sending',`(async()=>{
+  await make({combined:true,signal:true,existing:true});
+  const page=anchor.closest('main');page.dataset.appShellActivePage='false';
+  signalHandles[1].subs.sub.notify();page.dataset.appShellActivePage='true';
+  if(!send.disabled||committed[1].value!=='usage-limit')return false;
+  quota.update(anchor);await Promise.resolve();
+  const effects=native.effects;quota.update(anchor);await Promise.resolve();
+  return committed[1].value===''&&!send.disabled&&effects===native.effects&&!native.sent&&document.querySelector('textarea').value==='preserved draft';
+ })()`);
  await check('Ambiguous signal subscribers refuse projection',`(async()=>{try{await make({combined:true,signal:true,ambiguousSignal:true});return false;}catch(e){return String(e).includes('stage=signal-subscriber')&&signalHandles.every(h=>!Object.hasOwn(h,Symbol.for('octane.signal-binding-read')));}})()`);
  await check('New duplicated scope resolves to the store used by the mounted subscriptions',`(async()=>{await make({combined:true,duplicateScope:'inactive'});return quota.diagnostics().subscriptions===2;})()`);
  await check('An ambiguous set of mounted scope stores remains rejected',`(async()=>{try{await make({duplicateScope:'also-subscribed',subscriptions:'holder'});return false;}catch(e){return String(e).includes('stage=scope')&&snapshots.every((s,i)=>s.getSnapshot===originals[i]);}})()`);
@@ -178,6 +194,62 @@ try{
  await check('Wrong conversation context remains rejected',`(async()=>{try{await make({wrongIdentity:true});return false;}catch(e){return String(e).includes('stage=composer-identity');}})()`);
  await check('Foreign snapshot replacement survives disposal',`(async()=>{await make();const foreign=()=>true;snapshots[0].getSnapshot=foreign;quota.dispose();return snapshots[0].getSnapshot===foreign&&snapshots.slice(1).every((s,i)=>s.getSnapshot===originals[i+1]);})()`);
  for(const options of [{},{existing:true},{subscriptions:'mixed',alias:true},{existing:true,combined:true},{combined:true}])await check(`Original Send callback executes once with preserved draft: ${JSON.stringify(options)}`,`(async()=>{await make({...${JSON.stringify(options)},selector:true});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const editor=document.querySelector('textarea');editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await new Promise(r=>setTimeout(r,100));return native.sent===1&&native.prepared===1&&editor.value==='preserved draft'&&native.notices.length===0;})()`);
+ for(const via of ['click','Enter'])await check(`Reused child recovers after a host quota commit with a ready attachment via ${via}`,`(async()=>{
+  await make({combined:true,signal:true,selector:true,existing:true});
+  const paint=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+  await paint();
+  const editor=document.querySelector('textarea'),attachment=document.createElement('span');
+  attachment.dataset.attachmentId='ready-file';editor.after(attachment);
+  const page=anchor.closest('main');page.dataset.appShellActivePage='false';
+  signalHandles[1].subs.sub.notify();page.dataset.appShellActivePage='true';
+  if(!send.disabled)return false;
+  await paint();
+  if(send.disabled||native.sent||committed[1].value!=='')return false;
+  if('${via}'==='click')send.click();else editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+  await paint();
+  return native.sent===1&&native.prepared===1&&editor.value==='preserved draft'&&attachment.isConnected;
+ })()`);
+ await check('Preparing a new draft preserves its child quota even with no execution route yet',`(async()=>{
+  await make({combined:true,signal:true});
+  Object.assign(state,{executionSelected:'host',busy:true,preparing:true});
+  quota.update(anchor);signalHandles[1].subs.sub.notify();
+  return !send.disabled&&committed[1].value===''&&!native.sent;
+ })()`);
+ await check('A modal hiding the toolbar from accessibility does not commit primary quota over the same local draft',`(async()=>{
+  await make({combined:true,signal:true,existing:true,selector:true});
+  const paint=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+  await paint();
+  const page=anchor.closest('main');page.setAttribute('aria-hidden','true');page.inert=true;
+  await paint();signalHandles[1].subs.sub.notify();
+  const retained=committed[1].value==='';
+  page.inert=false;page.removeAttribute('aria-hidden');await paint();
+  return retained&&!send.disabled&&!native.sent;
+ })()`);
+ await check('Disabled Send with no DOM transition recovers on edit and reports real reason codes without draft data',`(async()=>{
+  await make({combined:true,signal:true,existing:true,selector:true});
+  const paint=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+  await paint();
+  const editor=document.querySelector('textarea');
+  const node={stateNode:send,return:fiber,memoizedProps:{sendBlockReasons:'usage-limit,secret-custom-reason',submitBlockReason:'file-uploads',disabledReason:'private-data'}};
+  fiber.child.sibling=node;send.__reactFiber$fixture=node;
+  native.uploading=true;recompute();await paint();takeEvents();
+  committed[1].value='usage-limit';
+  native.uploading=false;
+  editor.dispatchEvent(new Event('input',{bubbles:true}));await paint();
+  if(send.disabled||native.sent||committed[1].value!=='')return false;
+  native.uploading=true;recompute();await paint();
+  send.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+  editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await paint();
+  const log=takeEvents(),blocked=log.find(e=>e.details.stage==='disabled-pointer')?.details;
+  return send.disabled&&!native.sent&&blocked?.nativeState?.submit==='file-uploads'&&blocked.nativeState.reasons.join(',')==='usage-limit,unknown'&&log.some(e=>e.details.stage==='native-quota-commit'&&e.outcome==='committed')&&log.some(e=>e.details.stage==='disabled-keydown')&&!/secret-custom-reason|private-data|preserved draft|child@example/.test(JSON.stringify(log));
+ })()`);
+ await check('Refresh does not bypass attachment processing or route mismatch',`(async()=>{
+  await make({combined:true,signal:true,existing:true});state.sendBlocked=true;
+  signalHandles[1].subs.sub.notify();quota.update(anchor);await Promise.resolve();
+  if(!send.disabled||quota.diagnostics().ready)return false;
+  state.sendBlocked=false;native.uploading=true;quota.update(anchor);await Promise.resolve();
+  return send.disabled&&committed[1].value===''&&!native.sent;
+ })()`);
  await check('Native permission denial still prevents forwarded Send',`(async()=>{await make({selector:true});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));native.permission=true;recompute();document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await new Promise(r=>setTimeout(r,100));return native.sent===0&&send.disabled&&native.notices.some(s=>s.includes('ACCOUNT_NATIVE_SEND_DISABLED'));})()`);
  await writeFile(resolve(out,'result.json'),JSON.stringify({passed:true,scope:'Production quota adapter and selector in Chromium with controlled mounted host/runtime; no real account, billing or inference',checks},null,2));
  console.log(JSON.stringify({passed:true,checks:checks.length}));

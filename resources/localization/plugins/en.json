@@ -64,6 +64,7 @@
   "accounts.switchConversation": "Preparing conversation…",
   "accounts.switchFirstPreparation": "First-time connection setup may take longer",
   "accounts.autoContinue": "Continue with the next account when quota runs out",
+  "accounts.autoPrewarm": "Prewarm a full 5-hour window",
   "accounts.autoChecking": "Checking the next account’s quota…",
   "accounts.autoPreparing": "Preparing the next account…",
   "accounts.autoContinuing": "Continuing the unfinished task…",
@@ -118,5 +119,8 @@
   "accounts.apiFetchingModels": "Fetching models…",
   "accounts.apiDefaultHint": "Blue outline = default model",
   "accounts.apiRemoveModel": "Remove model",
-  "accounts.apiAddModel": "Add model ID, then press Enter"
+  "accounts.apiAddModel": "Add model ID, then press Enter",
+  "accounts.advanced": "Advanced settings",
+  "accounts.autoResume": "Automatically continue unfinished tasks when quota recovers",
+  "accounts.autoWaiting": "Waiting for quota to recover…"
 }

@@ -1,3 +1,5 @@
+import { findCodexNumberedRuntimes, findCodexAppInitialModules } from "../../host/appearance/appearance-actions";
+import { loadHostNamespace, nativeAccountServices } from "../../../../../resources/account-host-capabilities.js";
 import { BridgeUnavailableError,WorkspaceBridge } from "../../bridge";
 import { mediaPreviewRoute } from "../../components/plugin-templates";
 import { type ExplorerContext,type ExplorerSettings,type ExplorerViewState,type FlatTreeRow } from "../../contracts/bridge";
@@ -132,6 +134,36 @@ openPreviewTab(row: FlatTreeRow): void {
             return;
         }
         this.openPreviewPath(node.relativePath, node.name);
+    }
+openMarkdownDocument(path: string): void {
+        const context = this.host.context;
+        if (!context) return;
+        if (/^[a-z]:\//i.test(path)) {
+            const root = context.rootPath.replaceAll("\\", "/").replace(/\/$/, "");
+            if (!isPathWithin(root.toLowerCase(), path.toLowerCase())) {
+                if (/\.(?:md|markdown|txt|rst|pdf)$/i.test(path)) {
+                    void this.openNativeDocument(path).catch(() => this.host.announce("Could not open the linked document in Codex."));
+                } else this.host.announce("Only document links can open outside this workspace.");
+                return;
+            }
+            path = path.slice(root.length + 1);
+        }
+        if (path) this.openPreviewPath(path, path.split("/").pop()!);
+    }
+private async openNativeDocument(path: string): Promise<void> {
+        const runtimes = findCodexNumberedRuntimes();
+        const modules = runtimes.length ? runtimes : findCodexAppInitialModules();
+        if (modules.length !== 1) throw Error("Ambiguous or missing host module");
+        const entry = modules[0]!;
+        const namespace = runtimes.length ? await loadHostNamespace(entry + "#cc-host=appearance") : await import(/* @vite-ignore */entry);
+        const services = nativeAccountServices(namespace).filter(s => typeof s.openIn?.open === "function");
+        if (services.length !== 1) throw Error("Official file opener unavailable");
+        const request = services[0]!.openIn.open({ path: path.replaceAll("/", "\\"), hostId: "local", cwd: null });
+        try {
+            if (!(await request)?.success) throw Error("Document open failed");
+        } finally {
+            request[Symbol.dispose]?.();
+        }
     }
 openPreviewPath(relativePath: string, name: string): void {
         if ((this.host.state !== "ready" && this.host.state !== "empty") ||

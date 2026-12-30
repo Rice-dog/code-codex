@@ -4,7 +4,7 @@ import type {AccountUsageStore} from './quota';
 import {accountFailureMessage} from './error-presentation';
 export function quotaElement(id:string,showReset=false):HTMLSpanElement {const e=document.createElement('span');e.className='account-quota';e.dataset.accountQuota=id;if(showReset)e.dataset.quotaResets='';return e;}
 export function resetTimeLabel(reset:number|null,remaining:number|null,now=Date.now()):string {
- if(remaining===100)return t('accounts.quotaFull');
+ if(remaining===100&&!reset)return t('accounts.quotaFull');
  if(!reset||reset*1000<=now)return t('accounts.resetUnknown');
  const date=new Date(reset*1000),today=new Date(now),locale=getLocale();
  const time=new Intl.DateTimeFormat(locale,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);
@@ -19,7 +19,8 @@ export function updateQuota(element:HTMLElement,store:AccountUsageStore|undefine
  const labels=showReset?[resetTimeLabel(resets.fiveHour,values.fiveHour),resetTimeLabel(resets.weekly,values.weekly)]:[];
  const diagnostic=showReset?store?.diagnostics?.(element.dataset.accountQuota!):undefined;
  const time=diagnostic?.lastSuccessAt?new Intl.DateTimeFormat(getLocale(),{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(diagnostic.lastSuccessAt)):undefined;
- const observation=diagnostic?diagnostic.phase==='loading'?t('accounts.quotaRefreshing'):diagnostic.phase==='unavailable'?`${accountFailureMessage(diagnostic.error,'quota')}${time?' · '+t('accounts.quotaCached',{time}):''}`:time?t('accounts.quotaUpdated',{time}):'':'';
+ const status=diagnostic?.phase==='loading'?t('accounts.quotaRefreshing'):diagnostic?.phase==='unavailable'?accountFailureMessage(diagnostic.error,'quota'):'';
+ const observation=[time&&t('accounts.quotaUpdated',{time}),status].filter(Boolean).join(' · ');
  const id=element.dataset.accountQuota!;const assets=showReset?store?.assets?.(id):undefined;
  const phase=diagnostic?.phase??'unobserved';
  const signature=JSON.stringify([values,labels,getLocale(),phase,observation,assets,showReset&&!!store?.assetActions,showReset&&store?.creditAllowed?.(id)]);if(element.dataset.quotaSignature===signature)return;element.dataset.quotaSignature=signature;

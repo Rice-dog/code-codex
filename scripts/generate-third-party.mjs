@@ -18,6 +18,10 @@ const rustTarget = process.env.CLE_RUST_TARGET ?? "x86_64-pc-windows-msvc";
 const compareText = (left, right) => left === right ? 0 : left < right ? -1 : 1;
 const normalizeLicenseExpression = (value) => value?.replace(/\s*\/\s*/g, " OR ").replace(/\s+/g, " ").trim();
 const licenseOverrides = new Map([
+  // wravery/webview2-rs ships its shared LICENSE at the workspace root.
+  ...["webview2-com@0.38.2", "webview2-com-sys@0.38.2", "webview2-com-macros@0.8.1"].map(
+    id => [id, resolve(repoRoot, "scripts", "license-overrides", "webview2-rs-MIT.txt")],
+  ),
   [
     "windows-permissions@0.2.4",
     resolve(repoRoot, "scripts", "license-overrides", "windows-permissions-0.2.4-MIT.txt"),

@@ -417,7 +417,10 @@ fn safe_component(value: &str) -> bool {
 }
 fn verify_directory(directory: &Path) -> Result<(), BridgeError> {
     let meta =
-        std::fs::symlink_metadata(directory).map_err(|e| cache_io("Plugin directory", &e))?;
+        std::fs::symlink_metadata(directory).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => error("PLUGIN_NOT_INSTALLED", "Required plugin directory is missing."),
+            _ => cache_io("Plugin directory", &e),
+        })?;
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -765,7 +768,7 @@ pub(crate) fn status(include_previous_tools: bool) -> Result<Value, BridgeError>
         let closure=dependency_order(&packages,&p.id).expect("catalog dependencies were validated");
         let installed = closure.iter().all(|p|p.assets().iter().all(|asset|source_available(&root,asset)));
         let previous_download = include_previous_tools && !installed
-            && matches!(p.id.as_str(), "git-history" | "lan-remote")
+            && matches!(p.id.as_str(), "git-history" | "lan-remote" | "pulse")
             && has_previous_tool_download(&root, p);
         json!({"id":p.id,"category":p.category,"version":p.version,"installed":installed,"previousDownload":previous_download,"phase":job.map(|j|j.phase),"downloaded":job.map(|j|j.bytes).unwrap_or(0),"total":closure.iter().map(|p|p.total_size()).sum::<usize>(),"error":job.and_then(|j|j.error.as_ref()),"errorCode":job.and_then(|j|j.error_code.as_ref())})
     }).collect()))

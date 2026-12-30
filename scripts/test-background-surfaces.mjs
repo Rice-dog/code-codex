@@ -24,6 +24,7 @@ try{
    await ev(`fixtureStyles.attributes.forEach(a=>document.documentElement.removeAttribute(a));document.documentElement.setAttribute(fixtureStyles.attributes[${index}],'true');document.documentElement.removeAttribute('data-code-codex-ui-mask-active');`);
    await check(`${theme}: ${id} clears every supported preview backing`, `backings.every(s=>alpha(p.querySelector(s))===0)&&getComputedStyle(p.querySelector('.model-preview-stage')).backgroundImage==='none'`);
    await check(`${theme}: ${id} uses the shared tree backing`, `Math.abs(alpha(t.querySelector('.frame'))-.68)<.001&&alpha(t.querySelector('.tree-shell'))===0`);
+   await check(`${theme}: ${id} uses a translucent light tree scrollbar`, `getComputedStyle(t.querySelector('.tree-shell'),'::-webkit-scrollbar-thumb').backgroundColor==='rgba(255, 255, 255, 0.42)'`);
    for(const value of [0,.35,1]){
     await ev(`document.documentElement.setAttribute('data-code-codex-ui-mask-active','');for(const key of ['preview','tree','tabs'])document.documentElement.style.setProperty('--code-codex-mask-'+key,'${value}');`);
     // Persisted tabs controls the top application menu; preview tabs stay clear.
@@ -39,8 +40,53 @@ try{
  await check('Preview tabs retain actual pointer interaction',`clicks===1`);
  await ev(`document.documentElement.removeAttribute('data-code-codex-ui-mask-active');fixtureStyles.attributes.forEach(a=>document.documentElement.removeAttribute(a));`);
  await check('Stopping the background restores native preview and tree surfaces',`alpha(p.querySelector('.preview-panel'))===1&&alpha(t.querySelector('.frame'))===1`);
+ await check('Stopping the background restores the ordinary tree scrollbar',`getComputedStyle(t.querySelector('.tree-shell'),'::-webkit-scrollbar-thumb').backgroundColor!=='rgba(255, 255, 255, 0.42)'`);
  await ev(`document.documentElement.setAttribute('data-code-codex-transparent-background','true');`);
  await check('Native window transparency retains its separate clear-surface behavior',`alpha(p.querySelector('.preview-panel'))===0&&alpha(t.querySelector('.frame'))===0&&alpha(p.querySelector('.pdf-page-canvas'))===1`);
+ const point=await ev(`(()=>{
+   const html=document.documentElement;
+   html.removeAttribute('data-code-codex-transparent-background');
+   t.host.style.cssText='position:fixed;inset:30px auto auto 30px;width:280px;height:180px;z-index:50;animation:none';
+   window.row=document.createElement('div');
+   row.className='tree-row';
+   row.style.cssText='top:10px;--depth:1';
+   row.innerHTML='<span class="twisty"><svg></svg></span><span class="node-name">crates</span>';
+   t.querySelector('.tree-shell').replaceChildren(row);
+   const r=row.getBoundingClientRect();
+   return {x:r.x+r.width/2,y:r.y+r.height/2};
+ })()`);
+ const move=position=>browser.command('Input.dispatchMouseEvent',{type:'mouseMoved',...position});
+ for(const theme of ['light','dark']){
+  const tint=theme==='light'?'rgba(26,28,31,.053)':'rgba(255,255,255,.1)';
+  await ev(`document.documentElement.className=t.host.dataset.theme='${theme}';
+    document.documentElement.style.setProperty('--color-background-secondary-ghost-hover','${tint}');
+    document.body.style.backgroundColor='var(--color-background-secondary-ghost-hover)';`);
+  for(const background of [false,true]){
+   const label=theme+(background?' with background':'');
+   await ev(`document.documentElement.toggleAttribute('data-code-codex-custom-background',${background})`);
+   await move(point);
+   await check(label+': hover follows the sidebar',`row.matches(':hover')&&getComputedStyle(row).backgroundColor===getComputedStyle(document.body).backgroundColor&&Math.abs(parseFloat(getComputedStyle(row).borderRadius)*3-row.offsetHeight)<.01`);
+   await move({x:5,y:5});
+   await check(label+': selection, preview and context match hover without decoration',`(()=>{
+     const s=getComputedStyle(row);
+     if(row.matches(':hover')||alpha(row)!==0)return false;
+     return ['aria-selected','data-selected','data-context-target'].every(key=>{
+       row.setAttribute(key,'true');
+       const ok=s.backgroundColor===getComputedStyle(document.body).backgroundColor&&s.boxShadow==='none'&&s.textShadow==='none'&&getComputedStyle(row.querySelector('svg')).filter==='none';
+       row.removeAttribute(key);
+       return ok;
+     });
+   })()`);
+  }
+ }
+ await ev(`document.documentElement.style.removeProperty('--color-background-secondary-ghost-hover');row.dataset.selected='true'`);
+ await check('Missing sidebar token keeps a translucent selection',`(()=>{
+   const s=getComputedStyle(row);
+   document.body.style.backgroundColor='color-mix(in srgb, '+s.color+' 7%, transparent)';
+   return s.backgroundColor===getComputedStyle(document.body).backgroundColor;
+ })()`);
+ await ev(`row.dataset.dropTarget='true'`);
+ await check('Drop indicator takes priority over selection',`getComputedStyle(row).boxShadow.includes('0px 0px 0px 2px')`);
  report.passed=true;
 }catch(error){report.passed=false;report.error=String(error);throw error;}finally{writeFileSync(resolve(out,'result.json'),JSON.stringify(report,null,2));await browser.close();await new Promise(r=>server.close(r));}
 console.log(JSON.stringify({passed:report.passed,checks:report.checks.length,scope:report.scope}));

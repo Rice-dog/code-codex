@@ -44,6 +44,10 @@ export class AccountList {
   window.addEventListener('resize',()=>this.#positionMenu(),options);
  }
  render(info:AccountsInfo|undefined,busy:boolean,usage?:AccountUsageStore):void{
+  // The quota result can arrive while the account list and its menu are already open.
+  if(info&&usage)info={...info,connections:info.connections.map(c=>
+   c.email&&!c.api&&!c.reauthorizationRequired&&usage.diagnostics?.(c.id)?.error?.startsWith('ACCOUNT_AUTH_REQUIRED:')
+    ?{...c,reauthorizationRequired:true}:c)};
   this.#info=info;this.#busy=busy;
   const avatars=readAccountAvatars();
   const signature=JSON.stringify([info?.owner,info?.connections.slice().sort((a,b)=>a.id.localeCompare(b.id)),info?.primarySwitch,getLocale(),avatars]);

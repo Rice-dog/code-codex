@@ -1,12 +1,12 @@
 import {ConnectionModelSelector} from './model-selector';
-import {NativeComposerQuota} from './native-composer-quota';
+import {NativeComposerQuota,SEND} from './native-composer-quota';
 import {planBadge,updatePlanBadge,planBadgeCss} from './plan-badge';
 import {t,getLocale,subscribeLanguage} from '../../i18n';
 import {ACCOUNT_UI_CHANGED} from './contracts';
 import type {NativeAccountAdapter} from './native-adapter';
 import {nativeMenuCheckSvg} from '../../components/menu-check';
 import {quotaElement,updateQuota,accountQuotaCss} from './quota-view';
-import {activePageElements} from '../../adapters/codex-26.715';
+import {activePageElements,RIGHT_PANEL_SELECTOR} from '../../adapters/codex-26.715';
 import {runtimeEvent} from '../../runtime-events';
 import {accountErrorCode} from './stream-recovery';
 import {accountActionMessage} from './error-presentation';
@@ -23,12 +23,11 @@ const APPEARANCE_CSS=`
 [data-account-trigger][data-hide-account-email] .account-email-slot{max-inline-size:0;opacity:0}
 @media(prefers-reduced-motion:reduce){[data-account-trigger] .account-email-slot{transition:none}}
 `;
-const SEND='button[data-testid=send-button],button[aria-label="Send message"],button[aria-label="Send"],button[aria-label="发送消息"],button[aria-label="发送"]';
 const COMPOSER='[data-codex-composer-root]';
 const EDITOR='[contenteditable=true],textarea';
 const REASONING='button[data-composer-navigation-target="reasoning"]';
 const ANCHOR=REASONING+'[data-codex-intelligence-trigger="true"],'+COMPOSER+' '+REASONING;
-const EXCLUDED='[data-app-shell-active-page="false"],[hidden],[inert],[aria-hidden="true"]';
+const EXCLUDED=RIGHT_PANEL_SELECTOR+',[data-app-shell-active-page="false"],[hidden],[inert],[aria-hidden="true"]';
 const OWN='[data-code-codex-account-selector],[data-code-codex-account-popup],[data-account-assets-dialog],[data-code-codex-account-feedback]';
 const arrow='<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const phaseLabel=(phase?:string)=>t(phase==='check-quota'?'accounts.autoChecking':phase==='queued'?'accounts.switchQueued':phase==='validate-settings'||phase==='native-history'?'accounts.switchChecking':phase==='credentials'||phase==='authenticate'?'accounts.switchConnecting':phase==='tool-runtime'?'accounts.switchTools':phase==='apply-permissions'?'accounts.switchPermissions':phase==='commit-selection'||phase==='ready'?'accounts.switchFinishing':'accounts.switchConversation');
@@ -110,6 +109,7 @@ export class ComposerAccountSelector {
  #mountConversation:string|null|undefined;
  #discover=true;
  #sendDirty=true;
+ #draftCheck:'idle'|'pending'|'observed'='idle';
  #sendPreparing=false;
  #approvedSend=false;
  #sendEpoch=0;
@@ -145,6 +145,22 @@ export class ComposerAccountSelector {
   this.#quota=new NativeComposerQuota(adapter,this.requestUpdate);
   this.#unsubscribe=subscribeLanguage(this.requestUpdate);
   const options={capture:true,signal:this.#abort.signal};
+  // Disabled controls have no click. Reconcile once on first edit and on
+  // explicit attempts, including a reused button whose disabled bit never changed.
+  document.addEventListener('input',event=>{
+   if(this.#draftCheck!=='idle'||!(event.target instanceof Element)||!this.#composerRoot?.contains(event.target)||!event.target.closest(EDITOR))return;
+   const button=this.#composerRoot.querySelector<HTMLButtonElement>(SEND);
+   if(button?.disabled&&this.#belongs(button)){
+    this.#draftCheck='pending';this.requestUpdate();
+   }
+  },options);
+  document.addEventListener('pointerdown',event=>{
+   const button=(event.target as Element)?.closest?.<HTMLButtonElement>(SEND);
+   if(button?.disabled&&this.#belongs(button)){
+    this.#quota.traceSend('disabled-pointer',button);
+    this.update();
+   }
+  },options);
   document.addEventListener('click',event=>{const button=(event.target as Element)?.closest?.<HTMLButtonElement>(SEND);if(button&&this.#belongs(button))this.#sendGate(event,button);},options);
   document.addEventListener('keydown',event=>{const field=(event.target as Element)?.closest?.(EDITOR);if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&field&&this.#belongs(field))this.#sendGate(event);},options);
   document.addEventListener('submit',event=>{const field=(event.target as Element)?.querySelector?.(EDITOR);if(field&&this.#belongs(field))this.#sendGate(event);},options);
@@ -155,7 +171,7 @@ export class ComposerAccountSelector {
     const target=record.target instanceof Element?record.target:record.target.parentElement;
     if(target?.closest(OWN))continue;
     if(record.type==='attributes'){
-     if(target===this.#anchor||target===this.#scope||target===this.#container||target?.contains(this.#anchor??null)||target?.matches(ANCHOR)||['data-app-shell-active-page','data-codex-composer-root','data-codex-intelligence-trigger','data-composer-navigation-target'].includes(record.attributeName??''))discovery=true;
+     if(target===this.#anchor||target===this.#scope||target===this.#container||target?.contains(this.#anchor??null)||target?.matches(ANCHOR)||['data-app-shell-active-page','data-app-shell-focus-area','data-codex-composer-root','data-codex-intelligence-trigger','data-composer-navigation-target'].includes(record.attributeName??''))discovery=true;
      if(target?.matches(SEND))send=true;
     }else for(const node of [...record.addedNodes,...record.removedNodes]){
      if(node===this.#host&&!node.isConnected){discovery=true;continue;}
@@ -167,9 +183,10 @@ export class ComposerAccountSelector {
    }
    if(discovery)this.#discover=true;
    if(send)this.#sendDirty=true;
+   if(send||discovery&&this.#draftCheck==='observed')this.#draftCheck='idle';
    if(discovery||send)this.requestUpdate();
   });
-  this.#observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-app-shell-active-page','hidden','inert','aria-hidden','class','data-codex-intelligence-trigger','data-composer-navigation-target','data-codex-composer-root']});
+  this.#observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','data-app-shell-active-page','data-app-shell-focus-area','hidden','inert','aria-hidden','class','data-codex-intelligence-trigger','data-composer-navigation-target','data-codex-composer-root']});
   window.addEventListener(ACCOUNT_UI_CHANGED,this.requestUpdate);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){this.#discover=true;this.requestUpdate();}},{signal:this.#abort.signal});
   document.addEventListener('pointerdown',event=>{if(this.#popup?.matches(':popover-open')&&!event.composedPath().includes(this.#popup)&&!event.composedPath().includes(this.#host!)&&!event.composedPath().some(n=>n instanceof HTMLElement&&n.hasAttribute('data-account-assets-dialog')))this.close();},{capture:true,signal:this.#abort.signal});
@@ -179,13 +196,14 @@ export class ComposerAccountSelector {
   if(this.#approvedSend)return;
   const reject=()=>{event.preventDefault();event.stopImmediatePropagation();};
   const status=this.adapter.status();
-  if(this.#sendPreparing||this.#blockSend(status)){reject();return;}
+  if(this.#sendPreparing||this.#blockSend(status)){reject();this.#quota.traceSend('route-preparation',target,status);return;}
   // The host owns enqueue/steer while its current turn is active.
   if(status.busy||!this.adapter.requiresSendPreparation?.())return;
   reject();const buttons=target?[target]:activePageElements<HTMLButtonElement>(document,SEND).filter(b=>this.#belongs(b)&&b.checkVisibility());
   const fields=this.#editors();
   const button=buttons.length===1?buttons[0]:undefined;
   if(!button||fields.length!==1){runtimeEvent('accounts','account.send','blocked',{stage:'composer-qualification',editors:fields.length,buttons:buttons.length,taskSent:false});this.#report('ACCOUNT_SEND_CONTROL_UNAVAILABLE: The native composer could not be verified. No message was sent.');return;}
+  if(button.disabled)this.#quota.traceSend('disabled-'+event.type,button,status);
   const field=fields[0]!,id=status.conversationId,epoch=++this.#sendEpoch;
   const fingerprint=(editor:HTMLElement)=>JSON.stringify([editor instanceof HTMLTextAreaElement?editor.value:editor.innerHTML,[...(editor.closest('form')??editor.parentElement)?.querySelectorAll('img,[data-attachment-id]')??[]].map(n=>[n.getAttribute('src'),n.getAttribute('data-attachment-id')])]);
   const before=fingerprint(field),started=performance.now();this.#sendPreparing=true;
@@ -201,7 +219,7 @@ export class ComposerAccountSelector {
    const next=currentButtons.length===1?currentButtons[0]:undefined;
    if(currentFields.length!==1||!next||this.adapter.status().conversationId!==id||before!==fingerprint(currentFields[0]!))throw Error('ACCOUNT_DRAFT_CHANGED: The draft or conversation changed during account preparation. Review it and send again; no message was sent.');
    if(this.#blockSend())return;
-   if(next.disabled||next.inert){runtimeEvent('accounts','account.send','blocked',{stage:'native-composer-disabled',disabled:next.disabled,inert:next.inert,taskSent:false});throw Error('ACCOUNT_NATIVE_SEND_DISABLED: Account preparation completed, but the native composer is still disabled. No message was sent.');}
+   if(next.disabled||next.inert){this.#quota.traceSend('native-composer-disabled',next);throw Error('ACCOUNT_NATIVE_SEND_DISABLED: Account preparation completed, but the native composer is still disabled. No message was sent.');}
    this.#feedback?.remove();this.#approvedSend=true;
    try{next.click();runtimeEvent('accounts','account.send','handed-off',{stage:'native-composer',durationMs:Math.round(performance.now()-started)});}finally{this.#approvedSend=false;}
   }).catch(error=>{if(!this.#disposed){const errorCode=accountErrorCode(error);runtimeEvent('accounts','account.send','blocked',{stage:'send-preparation',errorCode,durationMs:Math.round(performance.now()-started),taskSent:false});this.#report(String(error));}}).finally(()=>{this.#sendPreparing=false;if(!this.#disposed)this.requestUpdate();});
@@ -219,7 +237,7 @@ export class ComposerAccountSelector {
   // turn notifications or a permanent UI polling loop.
   if(this.#discover||this.#mountConversation!==status.conversationId||!this.#anchor?.isConnected||!this.#anchor.matches(ANCHOR)||this.#anchor.closest(EXCLUDED)){
    this.#discover=false;
-   const anchors=activePageElements<HTMLButtonElement>(document,ANCHOR).filter(e=>!e.closest('[inert],[aria-hidden="true"]')&&e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
+   const anchors=activePageElements<HTMLButtonElement>(document,ANCHOR).filter(e=>!e.closest(EXCLUDED)&&e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
    if(anchors.length===1){
     if(this.#anchor!==anchors[0]){this.#syncSendLocks(false);this.#feedback?.remove();}
     this.#anchor=anchors[0];
@@ -244,6 +262,11 @@ export class ComposerAccountSelector {
   if(anchor)this.#models.update(anchor);
   this.#quota.update(anchor??(this.#container?.querySelector(REASONING) as HTMLButtonElement|null)??undefined);
   this.#syncSendLocks(!!status.preparing);
+  if(this.#draftCheck==='pending'){
+   this.#draftCheck='observed';
+   const button=this.#composerRoot?.querySelector<HTMLButtonElement>(SEND);
+   if(button?.disabled)this.#quota.traceSend('disabled-draft',button,status);
+  }
   if(!this.#host){
    const host=this.#host=document.createElement('span');host.dataset.codeCodexAccountSelector='';
    const button=this.#button=document.createElement('button');button.type='button';button.dataset.accountTrigger='';button.setAttribute('aria-haspopup','menu');button.setAttribute('aria-expanded','false');

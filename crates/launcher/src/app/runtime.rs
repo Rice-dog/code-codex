@@ -159,20 +159,24 @@ pub(super) async fn run(args: RunArgs) -> Result<(), AppError> {
     let endpoint = CdpEndpoint::loopback(port);
     record_startup_event("port reservation", "renderer port reserved");
     let windows_10 = needs_windows_10_surface_patch();
-    let startup_route_requested=crate::accounts::startup::enabled();
-    let startup_route_qualified=startup_route_requested&&crate::accounts::startup::qualify(&installation);
+    let startup_setting=crate::accounts::startup::requested();
+    let startup_route_requested=crate::accounts::startup::enabled(startup_setting);
+    let profile_qualified=startup_setting==Some(true)&&crate::accounts::startup::qualify(&installation);
+    let startup_route_qualified=startup_route_requested&&profile_qualified;
+    let mut native_profile=false;
     let mut startup_route_enabled=false;
     let mut native_account_restart = false;
-    let request_main_inspector = if windows_10 || startup_route_qualified {
+    let request_main_inspector = if windows_10 || profile_qualified {
         let image = installation.executable.clone();
         let capability =
             tokio::task::spawn_blocking(move || win10_compat::inspect_capability(&image)).await;
         let request = capability
             .as_ref()
             .map_or(true, |c| c.should_request_inspector());
-        native_account_restart = startup_route_qualified
+        native_profile = profile_qualified
             && installation.source == DiscoverySource::WindowsPackageManager
             && capability.as_ref().is_ok_and(|c| c.state == win10_compat::InspectCapability::NativeChromium);
+        native_account_restart = native_profile && startup_route_requested;
         startup_route_enabled = startup_route_qualified && request && !native_account_restart;
         process_diagnostics::observe(
             "Windows10 compatibility",
@@ -192,7 +196,7 @@ pub(super) async fn run(args: RunArgs) -> Result<(), AppError> {
                 "native runtime or disabled inspector; continuing without Electron surface patch or inspect-brk"
             },
         );
-        request
+        request && (windows_10 || startup_route_qualified)
     } else {
         false
     };
@@ -221,13 +225,7 @@ pub(super) async fn run(args: RunArgs) -> Result<(), AppError> {
         crate::accounts::apply_primary_restart(&installation.executable).await;
     }
     if installation.source == DiscoverySource::WindowsPackageManager {
-        // The native package must keep its own CLI for Computer Use. Its
-        // default thread retention otherwise makes the first route migration
-        // wait about a minute after every restart.
-        match crate::accounts::native_unload_config::reconcile(native_account_restart) {
-            Ok(outcome) => runtime_log::record("accounts", "account.native-unload-config", "observed", json!({"outcome":outcome,"nativePackage":true,"taskSent":false})),
-            Err(error) => runtime_log::record("accounts", "account.native-unload-config", "failed", json!({"errorCode":error.code,"nativePackage":true,"taskSent":false})),
-        }
+        crate::accounts::native_unload_config::sync(startup_setting, native_profile, "launch");
     }
     record_startup_event("launch configuration", "debugging arguments prepared");
     let launch_arguments = build_launch_arguments(port, main_inspector_port, &args.codex_args);
@@ -378,6 +376,7 @@ pub(super) async fn run(args: RunArgs) -> Result<(), AppError> {
         if !bridge.bind_verified_window_process(launched_pid) {
             tracing::warn!(event = "codex_window_process_binding_failed");
         }
+        let retirement = bridge.retirement();
         let cancellation = CancellationToken::new();
         let supervisor = supervise(
             endpoint,
@@ -395,7 +394,16 @@ pub(super) async fn run(args: RunArgs) -> Result<(), AppError> {
         tokio::pin!(supervisor);
         tokio::select! {
             biased;
-            supervisor_result = &mut supervisor => supervisor_result,
+            supervisor_result = &mut supervisor => {
+                // Dropping the original job guard would terminate Codex. The
+                // supervisor has released its services; only the guard stays.
+                if retirement.is_cancelled() {
+                    child.wait_for_exit().await.map_err(|error| LaunchFailure::ProcessWait {
+                        os_code: error.raw_os_error(), kind: error.kind(),
+                    })?;
+                }
+                supervisor_result
+            },
             job_result = child.wait_for_exit() => {
                 cancellation.cancel();
                 let supervisor_result = supervisor.await;
@@ -625,7 +633,7 @@ pub(super) async fn activate(args: ActivateArgs) -> Result<(), AppError> {
         return Ok(());
     }
     let executable = installation.executable.clone();
-    let activation_target = tokio::task::spawn_blocking(move || discover_activation_target(&executable))
+    let activation_target = tokio::task::spawn_blocking(move || discover_activation_target(&executable, args.update_port))
         .await
         .map_err(|error| {
             ProcessGuardError::OwnershipUnknown.context("activate ownership worker", error)
@@ -650,13 +658,18 @@ pub(super) async fn activate(args: ActivateArgs) -> Result<(), AppError> {
         "launcher",
         "activation lifetime",
         "attached",
-        json!({"code":"CC-SESSION-OWNER-001","pid":observed_process.pid(),"listenerProof":proof,"retainedHandle":true,"terminationRights":false,"idlePolicy":"recover-until-process-exit"}),
+        json!({"code":"CC-SESSION-OWNER-001","pid":observed_process.pid(),"listenerProof":proof,"initiatingPortMatched":args.update_port==Some(port),"retainedHandle":true,"terminationRights":false,"idlePolicy":"recover-until-retirement-or-process-exit"}),
     );
     record_renderer_port(port);
     record_listener_verified();
     record_startup_event("CDP version", "waiting for discovered listener");
     wait_for_endpoint(endpoint, Duration::from_secs(5)).await?;
     record_startup_event("CDP version", "endpoint responded");
+    let preference = crate::accounts::startup::requested();
+    let native_profile = preference == Some(true)
+        && win10_compat::inspect_capability(&installation.executable).state == win10_compat::InspectCapability::NativeChromium
+        && crate::accounts::startup::qualify(&installation);
+    crate::accounts::native_unload_config::sync(preference, native_profile, "activate");
     let suffix = format!(
         "{}_{}",
         env!("CARGO_PKG_VERSION").replace('.', "_"),
@@ -835,10 +848,12 @@ pub(super) async fn supervise(
     bridge
         .set_notification_sender(supervisor.notification_sender())
         .await;
+    let retirement = bridge.retirement();
     let signal_cancellation = cancellation.clone();
     let signal_task = tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
-            signal_cancellation.cancel();
+        tokio::select! {
+            _ = retirement.cancelled() => signal_cancellation.cancel(),
+            Ok(()) = tokio::signal::ctrl_c() => signal_cancellation.cancel(),
         }
     });
     let _update_monitor = crate::host_updates::start(cancellation.clone(), endpoint);

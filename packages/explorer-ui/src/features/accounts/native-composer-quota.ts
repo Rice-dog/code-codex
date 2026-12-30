@@ -1,12 +1,12 @@
 import {nativeFiberChain} from './native-model-menu';
 import type {NativeAccountAdapter} from './native-adapter';
-import {runtimeEvent} from '../../runtime-events';
+import {runtimeEvent,runtimeTaskLabel} from '../../runtime-events';
 
 type Native=Record<PropertyKey,any>;
 type Gate='hardBlocked'|'reserve'|'resetPending'|'usageStatus';
 type GateValue=boolean|string;
 type Capabilities={gates:Array<{ref:Native;gate:Gate}>;refreshNames:Set<string>};
-type Subscription={snapshot:Native;gate:Gate;signal?:{key:symbol;notify:()=>void}};
+type Subscription={snapshot:Native;gate:Gate;signal?:{key:symbol;notify:()=>void;readonly stale:boolean;readonly committed:GateValue}};
 type Lease=Subscription&{original:()=>GateValue;wrapped:()=>GateValue;fiber:Native};
 const unavailable=(stage:string)=>Error(`ACCOUNT_NATIVE_QUOTA_UNAVAILABLE: The native composer quota contract could not be verified. stage=${stage}; no message was sent.`);
 const families=(value:any):value is Native=>value&&typeof value==='object'&&value.kind==='readable-family'&&typeof value.resolve==='function'&&value.scope;
@@ -15,7 +15,7 @@ function quotaGates(source:string,exports:Native):Capabilities['gates']|undefine
  const compact=source.replace(/\s+/g,''),declaration=compact.slice(compact.lastIndexOf('.d('));
  const gates:Capabilities['gates']=[];
  for(const [property,gate] of [['hardBlocked','hardBlocked'],['active','reserve']] as const){
-  const pattern=new RegExp('([$\\w]+)=\\(0,[$\\w]+\\.[$\\w]+\\)\\([^,]+,\\(([$\\w]+),\\{get:([$\\w]+)\\}\\)=>\\3\\([$\\w]+,\\2\\)\\.'+property+'\\)','g');
+  const pattern=new RegExp('([$\\w]+)=(?:\\(0,[$\\w]+\\.[$\\w]+\\)|[$\\w]+\\.[$\\w]+)\\([^,]+,\\(([$\\w]+),\\{get:([$\\w]+)\\}\\)=>\\3\\([$\\w]+,\\2\\)\\.'+property+'\\)','g');
   const variables=[...compact.matchAll(pattern)];
   if(variables.length!==1)return undefined;
   const variable=variables[0]![1]!.replace(/\$/g,'\\$');
@@ -69,6 +69,23 @@ const usageStatus=(value:unknown):boolean=>typeof value==='string'&&
 const bindingRead=Symbol.for('octane.signal-binding-read');
 const signalHandle=Symbol.for('octane.signal-handle');
 
+export const SEND='button[data-testid=send-button],button[aria-label="Send message"],button[aria-label="Send"],button[aria-label="发送消息"],button[aria-label="发送"]';
+// Read only native reason codes, never disabledReason (free text) or draft data.
+const reasons=new Set(('usage-limit reserve-limit caller-disabled read-only-ssh-chat provider-blocked model-selection-unavailable environment-busy draft-tabs-restoring policy-violation collaboration-mode-loading service-tier-loading provider-limit comparison-unavailable view-only-seat orbit-access-blocked creating-page starting-state-blocked changing-model workspace-policy codex-home-policy audio-blocked send-locked '
+ +'empty-message image-uploads file-uploads pasted-text-unavailable loading-local-config permission-mode-unavailable missing-workspace missing-working-directory restorable-working-directory workspace-status-unavailable loading-team unavailable-team remote-disconnected remote-login-required loading-remote-workspace loading-cloud-environment windows-sandbox-update-required windows-sandbox-readiness-error').split(' '));
+export function nativeSendState(button:HTMLButtonElement){
+ let props:Native|undefined;
+ try{props=nativeFiberChain(button).find(f=>typeof f.memoizedProps?.sendBlockReasons==='string')?.memoizedProps;}catch{return;}
+ if(!props)return;
+ const reason=(v:string)=>reasons.has(v)?v:'unknown';
+ return {
+  reasons:props.sendBlockReasons.split(',').filter(Boolean).map(reason) as string[],
+  submit:props.submitBlockReason==null?null:reason(props.submitBlockReason),
+  history:!!props.historyBlocksSubmit,resuming:!!props.isResumePending,changingModel:!!props.modelChangePending,
+  interaction:!!props.isInteractionBlocked,stopping:!!props.isStopping
+ };
+}
+
 function signalSubscriptions(hooks:Native[],cap:Capabilities):Subscription[]|undefined {
   const found:Subscription[]=[];
   for(const {ref,gate} of cap.gates){
@@ -79,9 +96,10 @@ function signalSubscriptions(hooks:Native[],cap:Capabilities):Subscription[]|und
     const index=indices[0]!,scope=hooks[index]!.memoizedState;
     const handle=scope[0],hookWindow=hooks.slice(index+1,index+8);
     const port=hookWindow.map(hook=>hook.memoizedState?.[0]).find(value=>value?.handle===handle);
+    const stores=hookWindow.filter(hook=>hook.queue?.getSnapshot===port?.read);
     if(!handle?.[signalHandle]||typeof handle[bindingRead]!=='function'||!Object.isExtensible(handle)||
        typeof port?.read!=='function'||typeof port.binding?.subscribe!=='function'||
-       hookWindow.filter(hook=>hook.queue?.getSnapshot===port.read).length!==1)throw unavailable('signal-snapshot');
+       stores.length!==1)throw unavailable('signal-snapshot');
     const value=port.read();
     if(gate==='reserve'?typeof value!=='boolean':!usageStatus(value))throw unavailable('signal-value');
     const subscriber=()=>{
@@ -91,7 +109,15 @@ function signalSubscriptions(hooks:Native[],cap:Capabilities):Subscription[]|und
       return sub;
     };
     subscriber();
-    found.push({snapshot:handle,gate,signal:{key:bindingRead,notify:()=>subscriber().notify()}});
+    // React may have committed the host snapshot during a transient inactive page.
+    const queue=stores[0]!.queue;
+    if(gate==='reserve'?typeof queue.value!=='boolean':!usageStatus(queue.value))throw unavailable('signal-commit');
+    found.push({snapshot:handle,gate,signal:{
+      key:bindingRead,notify:()=>subscriber().notify(),
+      get committed(){return queue.value;},
+      // Compare after installing the reader, not against the previous route.
+      get stale(){return queue.value!==port.read();}
+    }});
   }
   if(!found.length)return undefined;
   if(found.length!==2||found[0]?.snapshot===found[1]?.snapshot)throw unavailable('signal-identity');
@@ -166,9 +192,19 @@ export class NativeComposerQuota {
  #anchor:HTMLButtonElement|undefined;#identity='';#refreshQueued=false;#root:Element|undefined;#conversation:string|null|undefined;#owner:string;
  constructor(private readonly adapter:NativeAccountAdapter,private readonly changed:()=>void){this.#owner=adapter.info.owner.id;}
  diagnostics():{ready:boolean;scoped:boolean;error:string|null;subscriptions:number;gates:Array<{gate:Gate;native:GateValue;projected:GateValue}>}{return {ready:this.#leases.size>0,scoped:!!this.#selection(),error:this.#error||null,subscriptions:this.#leases.size,gates:[...this.#leases.values()].map(l=>({gate:l.gate,native:l.original.call(l.snapshot),projected:l.snapshot[l.signal?.key??'getSnapshot']()}))};}
- #selection():{id:string;blocked:boolean}|undefined{
-  const status=this.adapter.status(),info=this.adapter.info;
-  const id=status.busy?status.executionSelected??status.selected:status.selected;
+ traceSend(stage:string,button:HTMLButtonElement|undefined,status=this.adapter.status()):void{
+  const state=button&&nativeSendState(button);
+  runtimeEvent('accounts','account.send','blocked',{
+   stage,task:runtimeTaskLabel(status.conversationId),disabled:button?.disabled,inert:button?.inert,
+   route:status.selected==='host'?'primary':'independent',preparing:!!status.preparing,routeBlocked:status.sendBlocked,
+   nativeState:state??null,subscriptions:[...this.#leases.values()].map(l=>({
+    gate:l.gate,committed:l.signal?.committed,stale:l.signal?.stale
+   })),taskSent:false
+  });
+ }
+ #selection(status=this.adapter.status()):{id:string;blocked:boolean}|undefined{
+  const info=this.adapter.info;
+  const id=status.conversationId&&status.busy?status.executionSelected??status.selected:status.selected;
   if(info.owner.id!==this.#owner||!status.active||!status.supported||status.sendBlocked||id==='host')return;
   const connection=info.connections.find(c=>c.id===id);
   if(!connection||!connection.api&&!connection.email||connection.reauthorizationRequired)return;
@@ -178,17 +214,32 @@ export class NativeComposerQuota {
   const q=this.adapter.usage.remaining(id);
   return {id,blocked:!connection.api&&!this.adapter.usage.creditAllowed(id)&&(q.fiveHour===0||q.weekly===0)};
  }
- #projecting():boolean{return !!this.#root?.isConnected&&this.adapter.status().conversationId===this.#conversation&&!this.#root.closest('[data-app-shell-active-page="false"],[aria-hidden="true"]')&&!!this.#selection();}
+ #projecting():boolean{
+  if(!this.#root?.isConnected||this.#root.closest('[data-app-shell-active-page="false"]'))return false;
+  const status=this.adapter.status();
+  return status.conversationId===this.#conversation&&!!this.#selection(status);
+ }
  update(anchor:HTMLButtonElement|undefined):void{
-  if(this.#disposed)return;this.#anchor=anchor;
-  if(!this.#selection()||!anchor){this.#restore();return;}
+  if(this.#disposed)return;
+  const previous=this.#anchor;this.#anchor=anchor;
+  if(!anchor||!this.#selection()){
+   // A modal can temporarily hide a mounted page from accessibility. Keep
+   // only its verified subscription; the selector and handlers stay hidden.
+   if(!anchor&&previous?.isConnected&&this.#root?.contains(previous)&&previous.closest('[aria-hidden="true"],[inert]')&&this.#projecting()){
+    this.#anchor=previous;return;
+   }
+   this.#restore();return;
+  }
   if(!this.#cap){
    if(!this.#loading&&!this.#error)this.#loading=capabilities(this.adapter.info.profile.initial).then(cap=>{if(!this.#disposed){this.#cap=cap;this.changed();}},error=>{this.#error=String(error);runtimeEvent('accounts','account.quota-adapter','unavailable',{stage:'native-quota-capability',taskSent:false});});
    return;
   }
-  try{this.#bind(anchor);}catch(error){this.#error=String(error);this.#restore();}
+  try{this.#bind(anchor);}catch(error){
+   if(this.#error!==String(error))runtimeEvent('accounts','account.quota-adapter','unavailable',{stage:String(error).match(/stage=([a-z-]+)/)?.[1]??'subscription-bind',taskSent:false});
+   this.#error=String(error);this.#restore();
+  }
  }
-  async ready(required:boolean):Promise<boolean>{
+ async ready(required:boolean):Promise<boolean>{
    if(!this.#selection())return false;
   await this.#loading;if(this.#anchor)this.update(this.#anchor);
    if(this.#error){if(required)throw Error(this.#error);return false;}
@@ -223,22 +274,41 @@ export class NativeComposerQuota {
    if(signal)Object.defineProperty(snapshot,key,{value:wrapped,configurable:true,writable:true});
    else snapshot[key]=wrapped;
    this.#leases.set(snapshot,lease);added=true;
-  }else this.#leases.get(target.snapshot)!.fiber=fiber;
+  }else Object.assign(this.#leases.get(target.snapshot)!,target,{fiber});
   const selection=this.#selection(),identity=selection?.id+':'+selection?.blocked;
-  this.#error='';if(added||identity!==this.#identity){this.#identity=identity;this.#refresh();runtimeEvent('accounts','account.quota-adapter','bound',{stage:'native-composer-quota',subscriptions:found.length,combinedStatus:found.some(item=>item.gate==='usageStatus'),hostUsageCacheChanged:false,taskSent:false});}
+  const stale=found.some(target=>target.signal?.stale);
+  this.#error='';if(added||stale||identity!==this.#identity){this.#identity=identity;this.#refresh();runtimeEvent('accounts','account.quota-adapter','bound',{stage:'native-composer-quota',task:runtimeTaskLabel(conversation),stale,subscriptions:found.length,combinedStatus:found.some(item=>item.gate==='usageStatus'),hostUsageCacheChanged:false,taskSent:false});}
  }
  #refresh():void{
   if(this.#refreshQueued)return;this.#refreshQueued=true;
   queueMicrotask(()=>{this.#refreshQueued=false;if(this.#disposed)return;
-   try{for(const lease of this.#leases.values())this.#notify(lease);}catch(error){this.#error=String(error);this.#restore();runtimeEvent('accounts','account.quota-adapter','unavailable',{stage:'native-quota-refresh',taskSent:false});}
+   try{
+    const changed=[...this.#leases.values()].filter(l=>!l.signal||l.signal.stale);
+    for(const lease of changed)this.#notify(lease);
+    if(changed.some(l=>l.signal)){
+     const conversation=this.#conversation,root=this.#root;
+     requestAnimationFrame(()=>{
+      if(this.#disposed||root!==this.#root||conversation!==this.#conversation)return;
+      if(!changed.every(l=>this.#leases.get(l.snapshot)===l))return;
+      const pending=changed.filter(l=>l.signal?.stale);
+      const send=root?.querySelector<HTMLButtonElement>(SEND);
+      runtimeEvent('accounts','account.quota-adapter',pending.length?'pending':'committed',{
+       stage:'native-quota-commit',task:runtimeTaskLabel(conversation??null),
+       changed:changed.map(l=>l.gate),pending:pending.map(l=>l.gate),
+       disabled:send?.disabled,nativeState:send?.disabled?nativeSendState(send):null,taskSent:false
+      });
+     });
+    }
+   }catch(error){this.#error=String(error);this.#restore();runtimeEvent('accounts','account.quota-adapter','unavailable',{stage:'native-quota-refresh',taskSent:false});}
   });
  }
  #notify(lease:Lease):void{
+  // A retained signal owns its subscriber independently of the toolbar node.
+  if(lease.signal){lease.signal.notify();return;}
   // Locate the effect by the exact owned subscription, then qualify the
   // adjacent snapshot-only React effect against its initialized factory.
   const fiber=this.#anchor?.isConnected?nativeFiberChain(this.#anchor).find(f=>f===lease.fiber||f===lease.fiber.alternate):undefined;
   if(!fiber)return;
-  if(lease.signal){lease.signal.notify();return;}
   const last=fiber.updateQueue?.lastEffect;let effect=last?.next;
   for(let i=0;effect&&i<2048;i++,effect=effect.next){
    if(effect.deps?.length===1&&effect.deps[0]===lease.snapshot.subscribe){

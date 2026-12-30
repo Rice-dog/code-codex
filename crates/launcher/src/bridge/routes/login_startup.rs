@@ -14,7 +14,7 @@ impl NativeBridge {
         tokio::task::spawn_blocking(move || {
             let _state = lock_unpoisoned(&this.inner.state);
             this.ensure_epoch(epoch)?;
-            crate::login_startup::status()
+            crate::login_startup::menu_status()
                 .map(|state| json!(state))
                 .map_err(|error| BridgeError::new("LOGIN_STARTUP", error.to_string()))
         })
@@ -42,7 +42,7 @@ impl NativeBridge {
             // cannot mutate OS state while queued behind another settings write.
             let _state = lock_unpoisoned(&this.inner.state);
             this.ensure_epoch(epoch)?;
-            crate::login_startup::set(patch.enabled)
+            crate::login_startup::set_from_menu(patch.enabled)
                 .map(|state| json!(state))
                 .map_err(|error| BridgeError::new("LOGIN_STARTUP", error.to_string()))
         })

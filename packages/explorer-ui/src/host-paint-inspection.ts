@@ -1,3 +1,12 @@
+import {activePageElements} from './adapters/codex-26.715';
+import {NATIVE_WORKSPACE_BACKING_SELECTOR,NATIVE_WORKSPACE_SELECTOR} from './native-workspace-background';
+
+// Inspect the semantic layer even if the host changes its classes or paint target.
+export function workspaceBackings(workspace:Element):Element[] {
+ return activePageElements(workspace,NATIVE_WORKSPACE_BACKING_SELECTOR).filter(node=>
+  node.closest(NATIVE_WORKSPACE_SELECTOR)===workspace && node.checkVisibility() && node.getBoundingClientRect().height>0 && node.getBoundingClientRect().width>0);
+}
+
 const isTransparent=(color:string)=>color==='transparent'||/rgba\([^)]*,\s*0(?:\.0+)?\)$/.test(color)||/\/\s*0(?:\.0+)?\s*\)$/.test(color);
 
 // Shared read-only paint inspection. Targets are supplied by each surface contract.

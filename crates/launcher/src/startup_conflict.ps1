@@ -406,11 +406,8 @@ function Invoke-RestartRecovery([string]$Image, [string]$PreferencePath) {
         Wait-RestartProcessExit $candidate $Image
         try { Publish-RestartUiPhase 'old-exited' 'Original instance exited' 'The original instance exited. The replacement has not yet been started or verified.' }
         catch { [Console]::Error.WriteLine('CC-START-RECOVERY-UI-003: The old instance exited; progress persistence failed. Continuing replacement startup without repeating the close request.') }
-        $remaining = Get-RestartCandidate $Image
-        if ($null -ne $remaining) {
-            if ($null -ne $remaining.Process) { $remaining.Process.Dispose() }
-            throw 'Another Codex process appeared; automatic relaunch was cancelled'
-        }
+        # The launcher checks a fresh native snapshot after this worker releases
+        # the old handle. CIM can still enumerate the exited process here.
         if ($remember) {
             try { Save-RestartPreference $PreferencePath $true }
             catch {

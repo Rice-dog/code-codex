@@ -1,6 +1,6 @@
 import { setStartupBackgroundHold } from './background-startup-hold';
 import { runtimeEvent } from './runtime-events';
-import { startupContentVisible } from './startup-readiness';
+import { monitorStartupReadiness } from './startup-readiness';
 import { settingsForStartupVideo, startupTransitionModule } from './startup-transition-plugin';
 import { startupPlaybackVideoId, type StartupTransitionSettings } from './startup-transition-settings';
 import type { StartupTransitionController } from './startup-transition';
@@ -11,32 +11,6 @@ export interface StartupPresentation {
   committed: boolean;
   prepare?: () => string;
   reveal?: () => string;
-}
-
-function watchManagedReadiness(controller: StartupTransitionController, host: HTMLElement | undefined): () => void {
-  // The full UI uses the same readiness ownership key when it arrives.
-  Reflect.set(window, Symbol.for('code-codex:startup-readiness-monitor:v1'), true);
-  let frame = 0;
-  let ready = false;
-  const check = () => {
-    if (host && !host.isConnected) document.body.append(host);
-    if (ready || frame) return;
-    if (!startupContentVisible()) return;
-    frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        if (startupContentVisible()) {
-          ready = true;
-          runtimeEvent('startup-animation','readiness evidence','native frame ready');
-          controller.signalReady();
-        }
-      });
-    });
-  };
-  const observer = new MutationObserver(check);
-  observer.observe(document.body,{subtree:true,childList:true,attributes:true});
-  check();
-  return () => { observer.disconnect(); cancelAnimationFrame(frame); };
 }
 
 /** The window owner decides when playback becomes visible. Decode can complete without rAF. */
@@ -84,11 +58,13 @@ export async function startManagedStartup(
     const active = controller;
     (window as unknown as Record<symbol,unknown>)[Symbol.for('code-codex:startup-transition:controller:v1')] = active;
     const host = document.querySelector<HTMLElement>('.code-codex-startup-host[popover]');
-    // Keep the opener in the main document's scene as the official loading view is replaced.
+    // Stay above both the native loader and the incoming root during their crossfade.
     if (host?.matches(':popover-open')) host.hidePopover();
     host?.removeAttribute('popover');
     if (host) {
       host.dataset.codeCodexStartupPresentation = '';
+      host.style.opacity = '1';
+      host.style.pointerEvents = 'auto';
       host.style.width = 'auto';
       host.style.height = 'auto';
     }
@@ -132,8 +108,6 @@ export async function startManagedStartup(
         // The cached player can reach its loading timer before loadeddata on an occluded window.
         overlay.classList.add('codex-startup--has-video');
       }
-      const loadingSurface = document.querySelector('.startup-loader__logo')?.parentElement;
-      if (host && loadingSurface) loadingSurface.append(host);
       overlay.append(marker);
       prepared = true;
       runtimeEvent('startup-animation','first media frame','prepared for composition',{
@@ -170,7 +144,7 @@ export async function startManagedStartup(
       runtimeEvent('startup-animation','first media frame','committed for reveal',{source:settings.source});
       return 'revealed';
     };
-    stopReadiness = watchManagedReadiness(active, host ?? undefined);
+    stopReadiness = monitorStartupReadiness(active);
     return active;
   } finally {
     if (!controller) {

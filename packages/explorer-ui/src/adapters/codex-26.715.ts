@@ -6,6 +6,7 @@ export const ACTIVE_THREAD_MARKER_SELECTOR = '[data-app-action-sidebar-thread-ac
 export const ACTIVE_LOCAL_THREAD_SELECTOR = '[data-app-action-sidebar-thread-id][data-app-action-sidebar-thread-active="true"]';
 export const COMPOSER_THREAD_SELECTOR = "[data-above-composer-conversation-id]";
 export const RESPONSE_THREAD_SELECTOR = "[data-response-annotation-conversation]";
+export const RIGHT_PANEL_SELECTOR = '[data-app-shell-focus-area="right-panel"]';
 export const MAIN_SURFACE_SELECTOR = 'main:is(.main-surface, [data-app-shell-main-surface="default"])';
 export const SPLIT_MAIN_VIEW_SELECTOR = '[data-app-shell-workspace-layout="split"][data-app-shell-right-panel-full-width="false"]';
 export const SPLIT_MAIN_FRAME_SELECTOR = ':is([class*="MainContentFrame-"],[class*="MainContentFrame_"],div:has([data-app-shell-focus-area="main"]))';

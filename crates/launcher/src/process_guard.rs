@@ -1754,7 +1754,7 @@ struct DebugListenerCandidates {
 /// every selected port is verified again against the canonical official
 /// executable before it can be used.
 pub(crate) fn discover_activation_target(
-    official_executable: &Path,
+    official_executable: &Path, requested_port: Option<u16>,
 ) -> Result<Option<(u16, AttachedProcess, &'static str)>, ProcessGuardError> {
     #[cfg(not(windows))]
     {
@@ -1772,6 +1772,25 @@ pub(crate) fn discover_activation_target(
         })?;
         if !official_executable.is_file() {
             return Err(ProcessGuardError::OwnershipUnknown);
+        }
+        // With an installer hint only inspect the actual listener. Other Electron
+        // processes may already have exited or deny command-line access.
+        let candidate = if let Some(port) = requested_port {
+            match crate::process_preflight::loopback_listener_pids(port).as_deref() {
+                Ok(&[pid]) => crate::process_preflight::activation_candidate(pid).ok().flatten()
+                    .filter(|&(_, browser_port, _)| browser_port == port),
+                _ => None,
+            }
+        } else {
+            crate::process_preflight::activation_candidates(&official_executable).ok()
+                .and_then(|v| (v.len() == 1).then(|| v[0]))
+        };
+        if let Some((pid, port, created)) = candidate
+            && let Ok(target) = AttachedProcess::from_identity(pid, created, &official_executable)
+            && crate::process_preflight::loopback_listener_pids(port).is_ok_and(|owners| owners == [pid])
+            && target.running().is_ok()
+        {
+            return Ok(Some((port, target, "native-snapshot")));
         }
         let output = diagnostic_query(
             "listener discovery",
@@ -1798,6 +1817,7 @@ pub(crate) fn discover_activation_target(
             let Some(port) = loopback_debugging_port(&candidate.command_line) else {
                 continue;
             };
+            if requested_port.is_some_and(|p| p != port) { continue; }
             candidates_by_port.entry(port).or_default().push(candidate);
         }
         let mut selected = None;
@@ -1820,7 +1840,7 @@ pub(crate) fn discover_activation_target(
     }
 }
 
-fn loopback_debugging_port(command_line: &str) -> Option<u16> {
+pub(crate) fn loopback_debugging_port(command_line: &str) -> Option<u16> {
     if command_line_switch(command_line, "--type").is_some() {
         return None;
     }

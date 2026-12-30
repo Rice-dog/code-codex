@@ -7,7 +7,7 @@ const object=(v:unknown):RecordValue=>v&&typeof v==='object'&&!Array.isArray(v)?
 export function isQuotaExhausted(turn:unknown):boolean {
  const t=object(turn);return t.status==='failed'&&object(t.error).codexErrorInfo==='usageLimitExceeded';
 }
-export type AutoPhase='checking'|'preparing'|'continuing';
+export type AutoPhase='checking'|'preparing'|'continuing'|'waiting';
 export type QuotaEligibility='available'|'exhausted'|'unknown';
 export function quotaEligibility(raw:unknown,model?:string):QuotaEligibility {
  if(object(raw).pluginCreditAllowed===true&&usableCredits({...emptyAssets(),...projectAssets(raw)}))return 'available';
@@ -28,6 +28,7 @@ export class AccountContinuationCycle {
   for(let i=0;i<this.order.length;i++){this.#index=(this.#index+1)%this.order.length;const id=this.order[this.#index]!;if(!this.attempted.has(id)){this.attempted.add(id);return id;}}
  }
  cancel():void{this.cancelled=true;}
+ retry(account:string):void{this.attempted.delete(account);}
 }
 export interface ContinuationPorts {
  current():boolean;

@@ -26,6 +26,7 @@ export type { CsvModel,DiagramPoint,DiagramPreviewJob,DiagramSourceKind,DiagramS
  * Downloaded first-party viewers operate against this explicit internal context.
  * _ fields are a plugin ABI, not a file-access or permission boundary. */
 export class CodeCodexMainPreviewElement extends HTMLElement {
+  openMarkdownDocument: ((path: string) => void) | undefined;
   readonly _previewLoads = new Set<string>();
   readonly _previewLoadFailures = new Map<string, string>();
   readonly _onPluginLoaded = (event: Event): void => {
@@ -449,7 +450,7 @@ export class CodeCodexMainPreviewElement extends HTMLElement {
     if (optionalId && this._state.enabledPreviewers?.includes(`code-codex.${optionalId}`)) {
       if (!isPluginPackageLoaded(optionalId)) {
         const failed = this._previewLoadFailures.get(optionalId);
-        content.append(this._statePanel(failed ? 'Preview plugin unavailable' : 'Loading preview plugin', failed || 'Loading the previously downloaded and verified local plugin.', 'unsupported', view));
+        content.append(this._statePanel(failed ? 'Preview plugin unavailable' : 'Loading preview plugin', failed || 'Loading the previously downloaded and verified local plugin.', failed ? 'unsupported' : 'loading', view));
         if (!failed && !this._previewLoads.has(optionalId)) {
           this._previewLoads.add(optionalId);
           const path = view.path;
@@ -1260,7 +1261,10 @@ export class CodeCodexMainPreviewElement extends HTMLElement {
   ): HTMLElement {
     const panel = this.ownerDocument.createElement("div");
     panel.className = `view-state ${kind}`;
-    if (kind === "loading") panel.setAttribute("role", "status");
+    if (kind === "loading") {
+      panel.setAttribute("role", "status");
+      panel.setAttribute("aria-busy", "true");
+    }
     else if (kind === "error") panel.setAttribute("role", "alert");
 
     const card = this.ownerDocument.createElement("div");
